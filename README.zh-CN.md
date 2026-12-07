@@ -82,9 +82,15 @@ ao handoff-close <issue-id> --notes "证据和结论"
 `handoff release`。超过 1 小时没有 result 或 release，维护任务加 `blocked`
 标签并保留认领者，由 owner 检查后决定下一步。
 
-owner 或 human 无论有没有外部 verdict 都可以关闭任务。没有 verdict 时，
-owner 自己写结论和证据。human 要求关闭时不得拒绝。复核是可选项，校验器只做
-诊断，不作为关闭硬门槛。
+owner 或 human 决定任务是否关闭，无论有没有外部 verdict 都可以关闭。任何
+有写权限的 actor 都可以执行这个决定，但必须先把 `handoff close` 记录写进任务，
+包含 owner、实际关闭者、worker、原因、证据和 checker 结果；记录写不进去就不
+改任务状态。没有 verdict 时，由 owner 或 human 自己写结论和证据。human 要求
+关闭时不得拒绝。复核是可选项，校验器只做诊断，不作为关闭硬门槛。
+
+人类只发一个 task ID、没有说明意图时，先只读执行
+`ao --readonly show <id> --json` 并查看看板，然后询问要做什么。裸 task ID
+不等于允许认领、修改或关闭。
 
 owner 和 worker 的署名格式是 `模型/客户端@机器名`，例如
 `deepseek-flash/codex@client-a.local`。人类创建的任务写 `owner: human`。
@@ -149,10 +155,17 @@ ao notify ao-xxxx --to reviewer
 ao stats
 ```
 
-消息正文只有 `ao-xxxx`。接收方执行 `ao show ao-xxxx`；认领或状态变化才算
-ACK。投递失败会直接返回 `no-route`、`machine-unreachable`、
-`client-not-installed`、`session-not-found` 或 `queue-rejected`。统计数据只
-用于软降级，不阻塞任务关闭。
+消息正文只有 `ao-xxxx`。接收方执行 `ao show ao-xxxx`，读取最新的 owner
+指令，只有上下文明确时才行动；认领或状态变化才算 ACK。投递失败会直接返回
+`no-route`、`machine-unreachable`、`client-not-installed`、
+`session-not-found` 或 `queue-rejected`。统计数据只用于软降级，不阻塞任务
+关闭。
+
+执行者写完 `handoff result` 后，用这个任务号通知 owner 回报结果。owner 可以
+继续写 `handoff instruction` 评论并再次通知 worker，往返多轮。要结束时，owner
+写一个 `handoff end` 块，内容包含 `status: the end`，再只发一次任务号。
+worker 收到后不回复、不 ACK、不再修改任务，直接静默结束执行会话；任务是否
+关闭仍由 owner 决定。
 
 `dispatch` 投递到已经运行或可恢复的客户端会话。它不会猜每个客户端怎样创建
 新进程，因为 Codex、OpenCode、Claude Code 和 Antigravity 的会话启动语义并

@@ -207,15 +207,9 @@ if [ "$role" = authority ]; then
                     worker_machine=${worker_machine:-${worker##*@}}
                     ;;
             esac
-            if "$bd_cmd" --actor "$actor" update "$issue_id" --claim; then
-                :
-            else
-                rc=$?
-                exit "$rc"
-            fi
             claimed_at=${AGENTOPS_NOW:-$(date -u '+%Y-%m-%dT%H:%M:%SZ')}
             if [ -n "$session" ]; then
-                if ! "$bd_cmd" --actor "$actor" update "$issue_id" \
+                if ! "$bd_cmd" --actor "$actor" update "$issue_id" --claim \
                     --set-metadata "worker=$worker" \
                     --set-metadata "worker_client=$worker_client" \
                     --set-metadata "worker_machine=$worker_machine" \
@@ -226,7 +220,7 @@ if [ "$role" = authority ]; then
                     exit 1
                 fi
             else
-                if ! "$bd_cmd" --actor "$actor" update "$issue_id" \
+                if ! "$bd_cmd" --actor "$actor" update "$issue_id" --claim \
                     --set-metadata "worker=$worker" \
                     --set-metadata "worker_client=$worker_client" \
                     --set-metadata "worker_machine=$worker_machine" \
@@ -315,20 +309,18 @@ print("%s\t%s" % (assignee, status))
                 "reason: $reason_line" \
                 "released_at: $released_at" \
                 '```')
-            if printf '%s\n' "$release_comment" |
-                "$bd_cmd" --actor "$actor" comment "$issue_id" --stdin; then
-                :
-            else
-                rc=$?
-                echo "Agent Ops release: release comment failed" >&2
-                exit "$rc"
-            fi
             if "$bd_cmd" --actor "$actor" unclaim "$issue_id" \
                 --if-assignee "$actor" --reason "$reason_line"; then
                 :
             else
                 rc=$?
                 echo "Agent Ops release: unclaim failed" >&2
+                exit "$rc"
+            fi
+            if ! printf '%s\n' "$release_comment" |
+                "$bd_cmd" --actor "$actor" comment "$issue_id" --stdin; then
+                rc=$?
+                echo "Agent Ops release: released, but release comment failed" >&2
                 exit "$rc"
             fi
             if ! issue_json=$("$bd_cmd" show "$issue_id" --json); then

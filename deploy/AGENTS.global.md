@@ -18,6 +18,20 @@ model/client@machine` to make that work visible without creating a delegation
 chain. A private record needs no coordinator or external verdict. Its owner
 writes the result and closing evidence and closes it directly.
 
+The owner or a human decides whether a task closes. Any actor may execute that
+decision, but must first write a `handoff close` record with the owner, actual
+closer, worker, reason, evidence, and checker diagnostic. A human request to
+close must not be refused.
+
+An executor reports a completed `handoff result` to the owner and remains
+available for more owner instructions. The owner writes a `handoff end` block
+with `status: the end` and sends the task ID once when the loop is over. The
+executor then sends no acknowledgement and stops silently.
+
+If a human message contains only a task ID with no stated intent, inspect the
+task read-only and ask what they want. Do not claim, edit, or close it by
+inference.
+
 For task hierarchy, a human `main` task registers one coordinator with
 `ao register-coordinator` before dispatch. The coordinator acts for the human
 and owns first-level `subtask` records; executors are workers and cannot

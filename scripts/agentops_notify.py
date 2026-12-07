@@ -381,8 +381,10 @@ def now_utc():
     )
 
 
-def update_metadata(ao, issue_id, values):
+def update_metadata(ao, issue_id, values, claim=False):
     args = ["update", issue_id]
+    if claim:
+        args.append("--claim")
     for key, value in values.items():
         args.extend(["--set-metadata", "%s=%s" % (key, value)])
     return run_ao(ao, args)
@@ -622,26 +624,18 @@ def command_private(args):
         )
         return 0
 
-    if not assignee:
-        claimed = run_ao(args.ao, ["update", args.issue, "--claim"])
-        if claimed.returncode != 0:
-            print(
-                "private: claim failed: %s"
-                % (claimed.stderr or claimed.stdout or "unknown error").strip()[:500],
-                file=sys.stderr,
-            )
-            return 2
-
-    try:
-        updated = update_metadata(args.ao, str(issue.get("id") or args.issue), values)
-        if updated.returncode != 0:
-            raise RuntimeError(
-                (updated.stderr or updated.stdout or "metadata update failed").strip()[
-                    :500
-                ]
-            )
-    except RuntimeError as exc:
-        print("private: %s" % exc, file=sys.stderr)
+    updated = update_metadata(
+        args.ao,
+        str(issue.get("id") or args.issue),
+        values,
+        claim=not assignee,
+    )
+    if updated.returncode != 0:
+        print(
+            "private: %s"
+            % (updated.stderr or updated.stdout or "metadata update failed").strip()[:500],
+            file=sys.stderr,
+        )
         return 2
 
     if args.json:

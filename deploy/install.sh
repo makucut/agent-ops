@@ -88,6 +88,31 @@ for source in "$repo_root/SKILL.md" "$repo_root/AGENTS.md" "$wrapper" "$global_r
   [ -e "$source" ] || die "Install source not found: $source"
 done
 
+if [ "$role" = authority ]; then
+  bd_cmd=${AGENTOPS_BD_BIN:-bd}
+  if ! bd_path=$(command -v "$bd_cmd" 2>/dev/null); then
+    for candidate in /opt/homebrew/bin/bd /usr/local/bin/bd; do
+      if [ -x "$candidate" ]; then
+        bd_path=$candidate
+        break
+      fi
+    done
+  fi
+  [ -n "${bd_path:-}" ] || die "Authority install requires bd on PATH or AGENTOPS_BD_BIN."
+
+  if [ ! -d "$repo_root/.beads" ]; then
+    printf 'Initializing authority task database at %s/.beads\n' "$repo_root"
+    if ! (
+      cd "$repo_root" &&
+        BEADS_ACTOR=installer "$bd_path" init \
+          --init-if-missing --non-interactive --skip-agents --skip-hooks --prefix ao
+    ); then
+      die "Could not initialize the authority task database. Install beads first."
+    fi
+  fi
+  export AGENTOPS_BD_BIN="$bd_path"
+fi
+
 mkdir -p "$(dirname "$config")"
 config_tmp="$config.tmp.$$"
 trap 'rm -f "$config_tmp"' EXIT HUP INT TERM
@@ -106,6 +131,12 @@ chmod 600 "$config"
 export AGENTOPS_CONFIG="$config"
 actual_role=$(AGENTOPS_CONFIG="$config" "$wrapper" role)
 [ "$actual_role" = "$role" ] || die "Installed role is '$actual_role', expected '$role'."
+
+if [ "$role" = authority ]; then
+  if ! AGENTOPS_CONFIG="$config" "$wrapper" --readonly list --json >/dev/null; then
+    die "Authority smoke test failed: ao --readonly list --json did not complete."
+  fi
+fi
 
 backup_stamp=$(date -u '+%Y%m%dT%H%M%SZ')
 

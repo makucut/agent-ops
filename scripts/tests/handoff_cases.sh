@@ -60,6 +60,9 @@ case "${1:-}" in
     printf '%s\n' "$FAKE_ISSUE_JSON"
     ;;
   comment)
+    if [ "${FAKE_COMMENT_RC:-0}" -ne 0 ]; then
+      exit "$FAKE_COMMENT_RC"
+    fi
     cat >>"$FAKE_COMMENT_LOG"
     ;;
   close)
@@ -233,6 +236,26 @@ if grep -q 'metadata.owner_actor is owner-actor, not other-actor' "$TMP/output" 
   ok "owner mismatch is visible and close still completes"
 else
   fail "owner mismatch warning or close action is missing"
+fi
+
+echo "== I: closure requires a written audit record =="
+RC=$(run_close env \
+  PATH="$BIN:$PATH" \
+  AGENTOPS_BD_BIN="$BIN/bd" \
+  AGENTOPS_ACTOR=delegated-closer \
+  FAKE_BD_LOG="$BD_LOG" \
+  FAKE_COMMENT_LOG="$COMMENT_LOG" \
+  FAKE_COMMENT_RC=1 \
+  FAKE_CHECKER_RC=0 \
+  FAKE_ISSUE_JSON='{"id":"ao-h9","status":"in_progress","assignee":"executor","metadata":{"owner":"human","worker":"gpt-5/codex@server.local"}}' \
+  python3 "$CLOSE" ao-h9 --notes "human requested closure with evidence")
+expect_rc 4 "$RC" "audit-comment failure leaves the task open"
+if grep -q 'close comment failed; task remains open' "$TMP/output" &&
+   ! grep -q '^close ' "$BD_LOG" &&
+   ! grep -q '^update ' "$BD_LOG"; then
+  ok "task state is unchanged when the close record cannot be written"
+else
+  fail "close continued without an audit record"
 fi
 
 printf '\nhandoff_cases: PASS=%s FAIL=%s\n' "$PASS" "$FAIL"

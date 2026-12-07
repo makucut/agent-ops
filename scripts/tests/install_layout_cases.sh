@@ -57,6 +57,15 @@ run_install() {
       --client --ssh-host agent-ops-server >"$TMP/install.out" 2>&1
 }
 
+run_authority_install() {
+  HOME="$HOME_DIR" \
+  PATH="$BIN:$PATH" \
+  AGENTOPS_BD_BIN="$BIN/bd" \
+  AGENTOPS_SKILLS_DIR="$HOME_DIR/.codex/skills" \
+    sh "$FIXTURE/deploy/install.sh" \
+      --authority >"$TMP/authority-install.out" 2>&1
+}
+
 if run_install; then
   ok "client install exits 0"
 else
@@ -119,6 +128,65 @@ if find "$HOME_DIR/.local/state/agent-ops/backups" -name '*agent-ops*' |
   ok "copied skill is backed up before migration"
 else
   fail "copied skill backup was not created"
+fi
+
+cat >"$BIN/bd" <<'SH'
+#!/bin/sh
+set -u
+printf '%s\n' "$*" >>"$FAKE_BD_LOG"
+case "${1:-}" in
+  init)
+    mkdir -p .beads
+    ;;
+  --readonly)
+    [ "${FAKE_BD_LIST_RC:-0}" -eq 0 ] || exit "$FAKE_BD_LIST_RC"
+    printf '%s\n' '[]'
+    ;;
+  *)
+    exit 98
+    ;;
+esac
+SH
+chmod +x "$BIN/bd"
+FAKE_BD_LOG="$TMP/bd-authority.log"
+export FAKE_BD_LOG
+: >"$FAKE_BD_LOG"
+
+if run_authority_install; then
+  ok "authority install exits 0"
+else
+  fail "authority install exits nonzero"
+  sed 's/^/       /' "$TMP/authority-install.out"
+fi
+
+if grep -Fxq 'init --init-if-missing --non-interactive --skip-agents --skip-hooks --prefix ao' \
+    "$FAKE_BD_LOG" &&
+   grep -Fxq -- '--readonly list --json' "$FAKE_BD_LOG"; then
+  ok "authority install initializes and smoke-tests the task database"
+else
+  fail "authority install did not initialize and read the task database"
+fi
+
+if [ -d "$FIXTURE/.beads" ] &&
+   grep -Fxq 'role=authority' "$FIXTURE/config/agentops.conf"; then
+  ok "authority install leaves a usable local database and configuration"
+else
+  fail "authority installation is incomplete"
+fi
+
+: >"$FAKE_BD_LOG"
+if run_authority_install &&
+   ! grep -q '^init ' "$FAKE_BD_LOG"; then
+  ok "authority reinstall does not reinitialize an existing database"
+else
+  fail "authority reinstall attempted to reinitialize the database"
+fi
+
+: >"$FAKE_BD_LOG"
+if FAKE_BD_LIST_RC=1 run_authority_install; then
+  fail "authority install reports success when the smoke test fails"
+else
+  ok "authority install fails when the task database cannot be read"
 fi
 
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"

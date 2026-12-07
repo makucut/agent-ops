@@ -86,10 +86,17 @@ paused task gets a `handoff release`. After one hour without either, maintenance
 marks the task `blocked` and preserves the assignee. The owner then decides what
 to do next.
 
-The owner or a human can close a task with or without an external verdict. When
-there is no verdict, the owner writes the conclusion and evidence. A human
+The owner or a human decides whether a task closes, with or without an external
+verdict. Any actor may execute that decision after writing a `handoff close`
+record with the owner, actual closer, worker, reason, evidence, and checker
+result. Closing does not proceed if that record cannot be written. When there
+is no verdict, the owner or human supplies the conclusion and evidence. A human
 request to close must not be rejected. Review is optional, and the checker only
 reports diagnostics; it is not a closure gate.
+
+When a human sends only a task ID and no intent, inspect it read-only with
+`ao --readonly show <id> --json` and read the board, then ask what they want.
+A bare task ID is not permission to claim, edit, or close.
 
 Worker and owner signatures use `model/client@machine`, for example
 `deepseek-flash/codex@client-a.local`. Human-created tasks use `owner: human`.
@@ -157,11 +164,19 @@ ao notify ao-xxxx --to reviewer
 ao stats
 ```
 
-The message body is only `ao-xxxx`. The target runs `ao show ao-xxxx`; a claim
+The message body is only `ao-xxxx`. The target runs `ao show ao-xxxx`, reads
+the latest owner instruction, and acts only when that context is clear; a claim
 or status change is the acknowledgement. Delivery failure is reported as
 `no-route`, `machine-unreachable`, `client-not-installed`,
 `session-not-found`, or `queue-rejected`. Reliability can downrank a node, but
 never blocks task closure.
+
+After writing a `handoff result`, the executor reports back by notifying the
+owner with that task ID. The owner may add a `handoff instruction` comment and
+notify the worker again as many times as useful. To stop, the owner writes a
+`handoff end` block with `status: the end` and sends the task ID once. The
+worker does not acknowledge, reply, or edit again; it ends silently. The owner
+then decides whether to close the task.
 
 `dispatch` sends to an existing or resumable client session. It deliberately
 does not guess how to start an arbitrary client process; process creation

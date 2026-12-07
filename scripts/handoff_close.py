@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Close an Agent Ops issue with a visible audit trail.
 
-The handoff checker is diagnostic. Owner and human decisions take precedence,
-so identity mismatches and checker failures never prevent closure.
+The owner or a human decides whether a task should close. Any write-capable
+actor may execute that decision. The handoff checker is diagnostic, so
+identity mismatches and checker failures never prevent closure.
 
 Usage:
     python3 scripts/handoff_close.py <issue-id> --notes "evidence and conclusion"
@@ -96,6 +97,7 @@ def checker_summary(issue):
 
 
 def close_comment(issue, actor, owner, worker, notes, checker):
+    reason = " ".join(notes.split())
     body = "\n".join([
         "```handoff close",
         "task: %s" % issue,
@@ -103,7 +105,7 @@ def close_comment(issue, actor, owner, worker, notes, checker):
         "owner: %s" % (owner or "unknown"),
         "worker: %s" % (worker or "unknown"),
         "checker: %s" % checker,
-        "why: %s" % notes,
+        "why: %s" % reason,
         "```",
         "",
     ])
@@ -132,15 +134,16 @@ def force_close(issue, actor, notes, **_ignored):
 
     metadata = data.get("metadata") or {}
     worker = str(metadata.get("worker") or "").strip()
-    reason = notes.strip()
+    reason = " ".join(notes.split())
 
     comment = close_comment(issue, actor, owner, worker, reason, checker)
     if comment.returncode != 0:
         print(
-            "warning: close comment failed; closing anyway: %s"
+            "close comment failed; task remains open: %s"
             % ((comment.stderr or comment.stdout).strip()[:500]),
             file=sys.stderr,
         )
+        return 4
 
     closed = run([
         BD,

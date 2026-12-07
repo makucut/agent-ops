@@ -32,6 +32,13 @@ Visible owner and worker signatures use `model/client@machine`, for example
 `deepseek-flash/codex@client-a.local`. Human-created tasks use
 `owner: human`; older tasks without metadata display as `legacy`.
 
+The owner is accountable for the outcome and decides whether a task closes. A
+human request to close takes precedence immediately. The actor that executes
+the close does not have to equal the owner or worker; identity mismatches are
+diagnostics, not a closure gate. Every close must write a `handoff close`
+record with the owner, actual closer, worker, reason, evidence, and checker
+result before the task status changes.
+
 A client session ID is internal routing data. Store it when known, but do not
 put it on the board or require it for ordinary task work.
 
@@ -104,6 +111,25 @@ ao ready --label project-a
 ao ready --label-any project-a project-b
 ```
 
+## Receiving a task ID
+
+When a human sends only a task ID and does not state an intent, do not claim,
+close, edit, execute, or notify anyone. First inspect it read-only:
+
+```sh
+ao --readonly show <id> --json
+ao board
+```
+
+Summarize the current state and ask what the human wants: inspect, claim,
+continue, delegate, release, or close. A bare human-supplied ID is not an
+instruction.
+
+A routed agent-to-agent handoff is different: a message containing only a task
+ID means "read this task". The receiver reads the latest owner instruction or
+assignment in the task, then acts only when that context is clear. If the
+intent is still ambiguous, ask the owner instead of guessing.
+
 ## Choose the collaboration mode
 
 Use the lightest mode that gives useful confidence:
@@ -140,24 +166,37 @@ another whole agent merely to decorate a trivial change.
    session ID may be omitted when the client does not expose one.
 3. The normal work window is one hour. Long-running steps may be recorded with
    activity, but a five-minute heartbeat is not required.
-4. On completion, add a `handoff result`. If work must pause, add a `handoff
-   release` and explain the next step.
+4. On completion, add a `handoff result`, then report it to the owner. On a
+   subtask, notify the registered coordinator route:
+
+   ```sh
+   ao notify <id> --to coordinator
+   ```
+
+   The notification body remains only the task ID. For a private or otherwise
+   self-owned task, the result comment itself is the report. If work must pause,
+   add a `handoff release` and explain the next step.
 5. If a claim remains without result or release for more than one hour,
    maintenance changes the status to `blocked` and keeps the assignee. It does
    not return the task to ready and does not dispatch it automatically.
    `private` tasks are owner-controlled and are not changed by maintenance.
-6. Review is optional. The owner may delegate execution or review, or complete
+6. The owner may send another instruction, ask a question, request a revision,
+   or end the worker loop using the blocks below. Each follow-up is written in
+   the task and then sent with a task-ID-only notification.
+7. Review is optional. The owner may delegate execution or review, or complete
    and verify the work themselves.
-7. Close with:
+8. Close with:
 
    ```sh
    ao handoff-close <id> --notes "conclusion and evidence"
    ```
 
-   Owner or human can close with or without an external verdict. If no verdict
-   exists, the owner writes the conclusion and evidence. A human request to
-   close must not be refused.
-8. A daily verified-close job only closes tasks that already have a final
+   The owner or a human decides closure, with or without an external verdict.
+   Any actor may execute that decision; it records the owner, closer, worker,
+   reason, evidence, and checker result. If no verdict exists, the owner or
+   human supplies the conclusion and evidence in `--notes` or an issue comment.
+   A human request to close must not be refused.
+9. A daily verified-close job only closes tasks that already have a final
    `result status: ok` followed by a `PASS` verdict. It does not infer approval
    for ordinary tasks and does not touch `private` tasks.
 
@@ -238,8 +277,9 @@ ao notify ao-xxxx --to reviewer
 ```
 
 The message body is only `ao-xxxx`. Do not add greetings, handshakes, or a
-second explanation. The receiving agent runs `ao show ao-xxxx` and then claims,
-ignores, or acts on the task.
+second explanation. The receiving agent runs `ao show ao-xxxx`, reads the
+latest owner instruction, and then claims, continues, or ignores according to
+that task context.
 
 Delivery states have different meanings:
 
@@ -262,6 +302,25 @@ Delivery failures are returned directly and recorded as compact metadata:
 `session-not-found`, or `queue-rejected`. Use `ao stats` to compare route
 activity and failures. Poor delivery reliability may downrank a node, but must
 not become a task-closure gate.
+
+### Owner-worker loop
+
+After a `handoff result`, the executor reports back to the owner with the
+task-ID-only notification. The owner can keep the same worker session:
+
+1. Write a `handoff instruction` comment on the task.
+2. Notify the worker with `ao notify <id> --to worker`.
+3. The worker reads the latest instruction, does the requested step, writes a
+   new `handoff result`, and notifies the owner again.
+
+Repeat while useful. When the owner wants to stop the loop, write a
+`handoff end` comment and notify the worker once with the task ID. Receiving
+`the end` means the worker performs no further work and sends no reply or
+acknowledgement; it stops that executor conversation silently. The owner then
+decides whether to close the task.
+
+Only the owner or human may send `the end`. The task ID remains the only
+message payload in every direction.
 
 ## Handoff templates
 
@@ -335,6 +394,30 @@ revision_basis: python3 scripts/tests.py | rc=0
 the original result includes `sha`; the revision sha must differ from it and
 the revision basis includes command evidence.
 
+### owner instruction
+
+```handoff instruction
+task: <issue-id>
+owner: gpt-5/codex@agent-ops-server.local
+worker: deepseek-flash/opencode@client-a.local
+instruction: Review the failing assertion and report a revised result.
+```
+
+The owner writes this comment and then notifies the worker with the task ID.
+Each new instruction replaces the previous one for the current worker turn.
+
+### end
+
+```handoff end
+task: <issue-id>
+owner: gpt-5/codex@agent-ops-server.local
+worker: deepseek-flash/opencode@client-a.local
+status: the end
+```
+
+The owner writes this block and sends the task ID once. The worker does not
+reply, acknowledge, claim, or edit the task again; it ends silently.
+
 ## Roles and evidence
 
 - Audit evidence belongs in issue comments: dispatch, result, release, verdict,
@@ -347,7 +430,8 @@ the revision basis includes command evidence.
   the human, and may close the main task. It has no extra hard power over
   unrelated tasks.
 - A subtask owner is the coordinator. The executor is a worker and reports the
-  result on the subtask; the coordinator decides the next step.
+  result on the subtask, notifies the coordinator, and continues on later owner
+  instructions until the owner sends `the end`.
 - A subagent acts only within the assigned scope and is not independent review.
   Scope changes are explained in a comment or conversation; the owner may
   continue, reassign, or close.
@@ -378,7 +462,9 @@ audit evidence in issue comments instead of creating a second report archive.
   dispatches and never changes private records.
 - `com.agentops.daily-close` runs at 09:15 local time and only closes verified
   non-private `result status: ok` plus `PASS` cases.
-- Manual owner/human closure does not wait for daily close.
+- Manual owner/human closure does not wait for daily close. Any actor may
+  execute it, but the decision and a complete `handoff close` record come
+  first.
 - If the board and database disagree, trust beads and issue comments, then
   regenerate `TASKS.md`; do not edit it by hand.
 

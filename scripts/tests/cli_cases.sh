@@ -216,11 +216,10 @@ RC=$(run_rc auth_env \
   AGENTOPS_NOW=2026-12-07T12:00:00Z \
   "$AUTH_WRAPPER" claim ao-cli --worker 'gpt-5/codex@server.local')
 expect_rc 0 "$RC" "claim with visible worker succeeds"
-if grep -Fxq 'actor=claim-actor update ao-cli --claim' "$BD_LOG" &&
-   grep -Fxq 'actor=claim-actor update ao-cli --set-metadata worker=gpt-5/codex@server.local --set-metadata worker_client=codex --set-metadata worker_machine=server.local --set-metadata work_started_at=2026-12-07T12:00:00Z --set-metadata last_heartbeat_at=2026-12-07T12:00:00Z' "$BD_LOG"; then
-  ok "claim records worker identity, work start and heartbeat timestamps"
+if grep -Fxq 'actor=claim-actor update ao-cli --claim --set-metadata worker=gpt-5/codex@server.local --set-metadata worker_client=codex --set-metadata worker_machine=server.local --set-metadata work_started_at=2026-12-07T12:00:00Z --set-metadata last_heartbeat_at=2026-12-07T12:00:00Z' "$BD_LOG"; then
+  ok "claim records identity and timestamps in one write"
 else
-  fail "claim metadata routing is incorrect"
+  fail "claim was not a single write with metadata"
 fi
 
 reset_authority
@@ -259,11 +258,11 @@ RC=$(run_rc auth_env \
   AGENTOPS_NOW=2026-12-07T12:02:00Z \
   "$AUTH_WRAPPER" release ao-cli --reason 'paused for owner review')
 expect_rc 0 "$RC" "release by current assignee succeeds"
-if grep -q '^actor=claim-actor comment ao-cli --stdin$' "$BD_LOG" &&
+if grep -q '^actor=claim-actor unclaim ao-cli --if-assignee claim-actor --reason paused for owner review$' "$BD_LOG" &&
    grep -q '```handoff release' "$COMMENT" &&
    grep -q 'reason: paused for owner review' "$COMMENT" &&
-   grep -q '^actor=claim-actor unclaim ao-cli --if-assignee claim-actor --reason paused for owner review$' "$BD_LOG"; then
-  ok "release writes a comment before guarded unclaim"
+   grep -q '^actor=claim-actor comment ao-cli --stdin$' "$BD_LOG"; then
+  ok "release performs guarded unclaim before writing the release comment"
 else
   fail "release ordering or arguments are incorrect"
 fi

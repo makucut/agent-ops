@@ -10,8 +10,8 @@ description: >
 
 # Agent Ops
 
-This file is the installable skill entry point. It is only a pointer; the
-canonical protocol lives beside it in `AGENTS.md`.
+This file is the installable skill entry point. The detailed protocol lives
+beside it in `AGENTS.md`.
 
 1. Read `AGENTS.md` completely before any task operation.
 2. If `ao` is unavailable and this checkout has not been installed on the
@@ -53,6 +53,23 @@ Choose the lightest collaboration mode:
 - External session: another model/client/machine, GUI or browser work, design
   comparison, security review, or review of a core change.
 
+The owner or human decides closure, with or without a verdict. Any actor may
+execute that decision, but `handoff-close` must first write a `handoff close`
+record containing the owner, actual closer, worker, reason, evidence, and
+checker diagnostic. A human closure request must not be refused.
+
+When a human sends only a task ID, first run `ao --readonly show <id> --json`
+and read the board, then ask what they want. A bare task ID is never permission
+to claim, edit, or close. This differs from an agent-routed task ID, which
+means "read the task and follow its owner instruction when clear."
+
+After a worker writes `handoff result`, it notifies the owner with a
+task-ID-only message. The owner may write a `handoff instruction` comment and
+notify the worker again. When the owner writes `handoff end` with
+`status: the end` and sends the task ID, the worker performs no further work
+and sends no acknowledgement; it stops silently. The owner then decides
+whether to close the task.
+
 Only a task ID is sent between sessions:
 
 ```sh
@@ -68,9 +85,10 @@ ao notify <id> --to reviewer
 ao stats
 ```
 
-The receiver runs `ao show <id>`. A claim or status change is the ACK. Session
-IDs remain routing metadata; the board shows kind and `model/client@machine`.
-External review is advisory and never a closure gate.
+The receiver runs `ao show <id>`, reads the latest owner instruction, and acts
+only when the task context is clear. A claim or status change is the ACK.
+Session IDs remain routing metadata; the board shows kind and
+`model/client@machine`. External review is advisory and never a closure gate.
 
 The root checkout is the install source for this skill. Reinstall or relink
 only when the checkout moves; normal updates are `git pull --ff-only`.

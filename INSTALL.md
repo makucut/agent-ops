@@ -27,7 +27,9 @@ cd ~/agent-ops
 
 ## Authority host
 
-The authority owns the beads database and runs maintenance:
+The authority owns the beads database and runs maintenance. Install `bd`
+first; the installer checks that it runs, initializes `.beads` when missing,
+and verifies the new database with a read-only query:
 
 ```sh
 sh deploy/install.sh --authority
@@ -39,8 +41,10 @@ Enable the optional Apple Reminders bridge only on one authority host:
 sh deploy/install.sh --authority --with-reminders
 ```
 
-The server must be able to run `bd`. The reminder bridge is never enabled on a
-client and must not have two writers.
+The authority initialization uses `bd init --init-if-missing`, skips generated
+agent instructions and git hooks, and keeps the `ao-` issue prefix. Installation
+fails if the task database cannot be initialized or read. The reminder bridge
+is never enabled on a client and must not have two writers.
 
 ## Client host
 
@@ -132,7 +136,10 @@ not maintained in a second skill or protocol copy.
   `scripts/agentops_bd.sh`.
 - The authority owns `.beads`; clients never create a local task database.
 - `TASKS.md` is a generated view, not the source of truth.
-- Owner or human closure is authoritative.
+- The owner or a human decides closure. Any actor may execute it after writing
+  a `handoff close` record with the owner, actual closer, worker, reason,
+  evidence, and checker diagnostic. A human closure request must not be
+  refused.
 - A private record is self-owned work shown on the board. It needs no
   coordinator, external worker, verdict, or automatic close. Its owner writes
   the result and closing evidence and closes it directly.
@@ -143,6 +150,11 @@ not maintained in a second skill or protocol copy.
   delegation level.
 - External review is optional, and the checker is diagnostic only.
 - A message between sessions contains only the task ID.
+- An executor reports a completed `handoff result` to the owner. The owner may
+  send further instructions until writing `handoff end` with
+  `status: the end`; the executor then stops silently without acknowledgement.
+- A human message containing only a task ID is not an instruction. Inspect the
+  task read-only and ask what the human wants before changing anything.
 - Session routing metadata is internal and is not displayed on the board.
 - Board rows are grouped by visible owner signature. Private records therefore
   appear under the agent that is doing the work.
