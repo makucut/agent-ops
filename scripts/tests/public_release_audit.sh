@@ -111,31 +111,31 @@ if command -v rg >/dev/null 2>&1; then
     . >"$matches" 2>/dev/null
   scan_rc=$?
 else
-  find . -type f \
-    ! -path './.git' \
-    ! -path './.git/*' \
-    ! -path "./$SELF" \
-    ! -path './config/agentops.conf' \
-    ! -path './.beads/*' \
-    ! -path './TASKS.md' \
-    -print0 |
-    xargs -0 grep -n -I -E \
-      -e "${scan_patterns[0]}" \
-      -e "${scan_patterns[1]}" \
-      -e "${scan_patterns[2]}" \
-      -e "${scan_patterns[3]}" \
-      -e "${scan_patterns[4]}" \
-      -e "${scan_patterns[5]}" \
-      -e "${scan_patterns[6]}" \
-      -e "${scan_patterns[7]}" \
-      -e "${scan_patterns[8]}" \
-      -e "${scan_patterns[9]}" \
-      -e "${scan_patterns[10]}" \
-      -e "${scan_patterns[11]}" \
-      -e "${scan_patterns[12]}" \
-      -e "${scan_patterns[13]}" \
-      >"$matches" 2>/dev/null
-  scan_rc=$?
+  scan_args=()
+  for pattern in "${scan_patterns[@]}"; do
+    scan_args+=(-e "$pattern")
+  done
+
+  scan_rc=1
+  while IFS= read -r file; do
+    if grep -n -I -E "${scan_args[@]}" "$file" >>"$matches" 2>/dev/null; then
+      scan_rc=0
+    else
+      grep_rc=$?
+      if [ "$grep_rc" -gt 1 ]; then
+        scan_rc=$grep_rc
+        break
+      fi
+    fi
+  done <<EOF
+$(find . -type f \
+  ! -path './.git' \
+  ! -path './.git/*' \
+  ! -path "./$SELF" \
+  ! -path './config/agentops.conf' \
+  ! -path './.beads/*' \
+  ! -path './TASKS.md')
+EOF
 fi
 
 if [ "$scan_rc" -eq 1 ] && [ ! -s "$matches" ]; then
