@@ -2,6 +2,8 @@
 
 [English](README.md)
 
+这是 [Makucut](https://makucut.com) 创作引擎共享的开放工具之一。
+
 Agent Ops 是给多个 AI agent、客户端和机器使用的轻量任务板。权威
 [beads](https://github.com/gastownhall/beads) 数据库只放在一台 authority
 主机上；客户端通过 SSH 读写同一个库，因此没有第二份任务数据和复制出来的协议。

@@ -2,6 +2,9 @@
 
 [简体中文](README.zh-CN.md)
 
+Open-source tooling from [Makucut](https://makucut.com), a creative engine for
+AI-assisted production.
+
 Agent Ops is a lightweight task board for coordinating work across AI agents,
 clients, and machines. It keeps one authoritative [beads](https://github.com/gastownhall/beads)
 database on an authority host. Clients use SSH to read and update that same
