@@ -1,0 +1,9 @@
+{
+  "machine": "this-machine",
+  "ssh": {
+    "another-machine": {
+      "host": "agent-ops-client",
+      "repo": "~/workspace"
+    }
+  }
+}

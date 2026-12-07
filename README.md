@@ -1,0 +1,191 @@
+# Agent Ops
+
+[简体中文](README.zh-CN.md)
+
+Agent Ops is a lightweight task board for coordinating work across AI agents,
+clients, and machines. It keeps one authoritative [beads](https://github.com/gastownhall/beads)
+database on an authority host. Clients use SSH to read and update that same
+database, so there is no second task store or copied protocol to drift.
+
+The board is intentionally simple. It answers:
+
+- Which task is moving?
+- Is it a human main task, a coordinator-owned subtask, a standalone task, or a
+  private record?
+- Who owns it?
+- Which worker is doing it?
+- Is it `todo`, `doing`, `review`, `blocked`, or `closed`?
+
+There is no hourly polling and no automatic dispatch.
+
+Agent Ops also has a small post office. A coordinator can send only a task ID
+to another agent session on the same machine or through SSH. The receiving
+agent reads the task and decides whether to claim it. Cross-model review is
+encouraged for uncertain plans, core business changes, and security work, but
+review remains advisory.
+
+## Model
+
+```text
+                         Git: one canonical repository
+                    ┌────────────────────────────────┐
+                    │ AGENTS.md  scripts/  config/   │
+                    └───────────────┬────────────────┘
+                                    │
+              ┌─────────────────────┴─────────────────────┐
+              │                                           │
+      authority host                              client host
+  .beads database + maintenance                 same files, client role
+              │                                           │
+              └────────────── SSH through `ao` ───────────┘
+```
+
+Both roles use the same checkout and the same `agent-ops` skill. The difference
+is local configuration only:
+
+```sh
+cp config/agentops.conf.example config/agentops.conf
+# edit config/agentops.conf
+```
+
+`config/agentops.conf` is ignored by Git. Never commit machine names, usernames,
+SSH aliases, tokens, or keys.
+
+## Install
+
+Read [INSTALL.md](INSTALL.md). The intended flow is interactive and small:
+
+1. An agent reads `INSTALL.md`.
+2. It asks whether this is a local or cross-machine setup.
+3. For a cross-machine setup it asks whether this host is the authority or a
+   client.
+4. A client only needs the SSH address of the authority.
+5. The authority runs the full installation.
+
+The installer links skills and global rules back to the Git checkout. It does
+not copy them into another directory. After the first install, update with:
+
+```sh
+git pull --ff-only
+```
+
+## Daily use
+
+```sh
+ao board
+ao --readonly ready
+ao claim <issue-id> --worker gpt-5/codex@agent-ops-server.local \
+  --session <client-session-id>
+ao private <issue-id> --owner gpt-5/codex@agent-ops-server.local \
+  --session <client-session-id>
+ao handoff-close <issue-id> --notes "evidence and conclusion"
+```
+
+The claim work window is one hour. A completed task gets a `handoff result`; a
+paused task gets a `handoff release`. After one hour without either, maintenance
+marks the task `blocked` and preserves the assignee. The owner then decides what
+to do next.
+
+The owner or a human can close a task with or without an external verdict. When
+there is no verdict, the owner writes the conclusion and evidence. A human
+request to close must not be rejected. Review is optional, and the checker only
+reports diagnostics; it is not a closure gate.
+
+Worker and owner signatures use `model/client@machine`, for example
+`deepseek-flash/codex@client-a.local`. Human-created tasks use `owner: human`.
+For self-owned work, `ao private` records the same signature as owner and
+worker. Private tasks are grouped under that signature on the board, need no
+coordinator, and are left unchanged by maintenance and daily close.
+
+## Task hierarchy
+
+Keep the responsibility chain visible without turning it into a closure gate:
+
+| Kind | Owner | Meaning |
+| --- | --- | --- |
+| `main` | `human` | A human outcome delegated to one coordinator |
+| `subtask` | Coordinator | Work published by that coordinator for an executor |
+| `task` | Ordinary owner | Standalone work |
+| `private` | The agent doing the work | A self-owned board record |
+
+A human main task names one registered `coordinator`. The coordinator works on
+the human's behalf, reports progress and conclusions back, and may close the
+main task. It can finish the work directly or create and own subtasks. Executors
+are workers on those subtasks.
+
+There is only one subtask level. A subtask points directly to a human main
+task. An executor cannot use its subtask as a parent for more work; it reports
+back to the coordinator, who can create another subtask under the main task.
+A standalone `task` cannot dispatch. Register the coordinator on a
+human-owned `main` task first.
+
+`ao private <issue-id> --owner model/client@machine` atomically claims a task
+as a private record. It has no coordinator, no external worker, and no verdict
+requirement. The owner writes the result and closing evidence and closes it
+when the work is done.
+
+The board shows `Kind` next to the task. An explicit metadata `kind` wins; a
+task with `parent` is shown as `subtask`; unclassified tasks are shown as
+`task`.
+
+## Cross-session work
+
+Choose the smallest collaboration mode that adds real confidence:
+
+- Do small, tightly coupled work in the current session.
+- Use a native subagent for parallel internal work. It is not an independent
+  review because it shares the parent agent's perspective.
+- Use an external session for a different model or client, another machine,
+  browser or GUI work, design comparison, security review, or review of a core
+  change.
+
+Register the coordinator before dispatching from a human main task:
+
+```sh
+ao register-coordinator ao-main \
+  --signature gpt-5/codex@agent-ops-server.local \
+  --session <coordinator-session-id>
+
+ao dispatch ao-subtask \
+  --worker deepseek-flash/opencode@client-a.local \
+  --session <worker-session-id> \
+  --parent ao-main
+
+ao notify ao-xxxx --to coordinator
+ao notify ao-xxxx --to worker
+ao notify ao-xxxx --to reviewer
+ao stats
+```
+
+The message body is only `ao-xxxx`. The target runs `ao show ao-xxxx`; a claim
+or status change is the acknowledgement. Delivery failure is reported as
+`no-route`, `machine-unreachable`, `client-not-installed`,
+`session-not-found`, or `queue-rejected`. Reliability can downrank a node, but
+never blocks task closure.
+
+`dispatch` sends to an existing or resumable client session. It deliberately
+does not guess how to start an arbitrary client process; process creation
+semantics differ between Codex, OpenCode, Claude Code, and Antigravity.
+Only the registered coordinator actor can dispatch, and `--parent` must name a
+fully registered human main task. The new task is always a coordinator-owned
+`subtask`. A standalone or human-owned task cannot be converted into a subtask.
+
+The ignored `config/agentops-routes.json` maps display machine names to SSH
+aliases. Start from
+[`config/agentops-routes.json.example`](config/agentops-routes.json.example).
+
+## Apple Reminders (optional)
+
+The reminder bridge is server-side and optional. If enabled, it mirrors only the
+recent board into Reminders and never writes back to beads. Apple Reminders is
+a flat list, so each title starts with the visible `model/client@machine` and
+rows stay grouped by that signature. Do not enable two writers for the same
+Reminders account. See
+[deploy/reminders/README.md](deploy/reminders/README.md).
+
+## License
+
+MIT. See [LICENSE](LICENSE).
+
+Contribution and test guidance is in [CONTRIBUTING.md](CONTRIBUTING.md).
+Report security issues through [SECURITY.md](SECURITY.md), not a public issue.

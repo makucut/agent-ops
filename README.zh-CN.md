@@ -1,0 +1,180 @@
+# Agent Ops
+
+[English](README.md)
+
+Agent Ops 是给多个 AI agent、客户端和机器使用的轻量任务板。权威
+[beads](https://github.com/gastownhall/beads) 数据库只放在一台 authority
+主机上；客户端通过 SSH 读写同一个库，因此没有第二份任务数据和复制出来的协议。
+
+看板只回答这些问题：
+
+- 哪个任务最近在动？
+- 它是 human 主任务、coordinator 的子任务、普通独立任务，还是 agent 自己的
+  私有记录？
+- 负责人是谁？
+- 当前执行者是谁？
+- 状态是 `todo`、`doing`、`review`、`blocked` 还是 `closed`？
+
+不做每小时巡检，也不自动派发。
+
+Agent Ops 还带一个很小的“邮局”：协调者可以把任务号投递给同一台机器或经
+SSH 连接的另一个 agent 会话。接收方读完任务后自行决定是否认领。对于不确定
+的规划、核心业务修改和安全问题，鼓励找不同模型或客户端复核；但复核只是证据，
+不是关闭门槛。
+
+## 架构
+
+```text
+                         Git：唯一的公共仓库
+                    ┌────────────────────────────────┐
+                    │ AGENTS.md  scripts/  config/   │
+                    └───────────────┬────────────────┘
+                                    │
+              ┌─────────────────────┴─────────────────────┐
+              │                                           │
+        authority 主机                              client 主机
+    .beads 数据库和后台维护                       同一份文件，client 角色
+              │                                           │
+              └──────────── 经 `ao` 走 SSH ──────────────┘
+```
+
+服务端和客户端检出同一份仓库，使用同一个 `agent-ops` skill；差异只放在
+本机配置：
+
+```sh
+cp config/agentops.conf.example config/agentops.conf
+# 编辑 config/agentops.conf
+```
+
+`config/agentops.conf` 已被 Git 忽略。不要提交机器名、用户名、SSH 别名、
+token 或密钥。
+
+## 安装
+
+阅读 [INSTALL.md](INSTALL.md)。安装流程做到尽量小：
+
+1. agent 读取 `INSTALL.md`。
+2. 询问这是本机使用还是跨机使用。
+3. 跨机时询问本机是 authority 还是 client。
+4. client 只需要知道 authority 的 SSH 地址。
+5. authority 执行完整安装。
+
+安装器把 skill 和全局规则软链回 Git 检出目录，不把它们复制到别处。首次安装
+后，更新统一执行：
+
+```sh
+git pull --ff-only
+```
+
+## 日常使用
+
+```sh
+ao board
+ao --readonly ready
+ao claim <issue-id> --worker gpt-5/codex@agent-ops-server.local \
+  --session <客户端会话-ID>
+ao private <issue-id> --owner gpt-5/codex@agent-ops-server.local \
+  --session <客户端会话-ID>
+ao handoff-close <issue-id> --notes "证据和结论"
+```
+
+认领后的工作窗口是 1 小时。完成时写 `handoff result`，暂时做不完时写
+`handoff release`。超过 1 小时没有 result 或 release，维护任务加 `blocked`
+标签并保留认领者，由 owner 检查后决定下一步。
+
+owner 或 human 无论有没有外部 verdict 都可以关闭任务。没有 verdict 时，
+owner 自己写结论和证据。human 要求关闭时不得拒绝。复核是可选项，校验器只做
+诊断，不作为关闭硬门槛。
+
+owner 和 worker 的署名格式是 `模型/客户端@机器名`，例如
+`deepseek-flash/codex@client-a.local`。人类创建的任务写 `owner: human`。
+agent 做自己的工作时，用 `ao private` 把同一个署名同时记为 owner 和 worker。
+私有任务在板上归到该署名下面，不需要 coordinator，也不会被维护任务或每日
+补关闭任务自动处理。
+
+## 任务层级
+
+看板把责任链显示出来，但不把层级变成新的关闭门槛：
+
+| Kind | Owner | 含义 |
+| --- | --- | --- |
+| `main` | `human` | 人类把要达成的结果委托给一个 coordinator |
+| `subtask` | Coordinator | coordinator 发布给 executor 的工作 |
+| `task` | 普通 owner | 不需要主任务/子任务层级的独立工作 |
+| `private` | 正在做这项工作的 agent | agent 自己维护的工作记录 |
+
+human 的 `main` 任务要登记一个 `coordinator`。coordinator 代表 human 推进、
+汇报进度和结论，也可以关闭主任务。它可以直接完成工作，或创建并拥有子任务。
+executor 是子任务上的 worker，只负责执行和写回结果。
+
+任务层级只有一层。子任务必须直接指向 human 主任务；executor 不能把自己的
+子任务再当作父任务继续往下派。需要更多工作时，它向 coordinator 汇报，由
+coordinator 在同一个主任务下再建子任务。
+
+普通独立 `task` 不能派发。需要分派工作时，先使用或创建 `owner: human` 的
+`main` 任务，并在主任务上登记 coordinator。
+
+`ao private <issue-id> --owner model/client@machine` 会原子认领任务并标记为
+私有记录。它不需要 coordinator、外部 worker 或 verdict；owner 自己写结果和
+关闭证据，完成后自行关闭。
+
+看板在任务标题旁显示 `Kind`。metadata 中显式写的 `kind` 优先；只有 `parent`
+的任务显示为 `subtask`；没有分类的旧任务显示为 `task`。
+
+## 跨会话协作
+
+按需要增加协作强度：
+
+- 小而紧耦合的工作，当前会话直接完成。
+- 可以并行、由父会话统一合并的内部工作，用原生子代理。子代理仍是同一个
+  agent 视角，不算独立复核。
+- 需要不同视角时，启动外部会话：另一个模型或客户端、另一台机器、浏览器或
+  GUI 工作、方案对比、安全复核、核心业务修改复核。
+
+从 human 主任务派发之前，先登记 coordinator：
+
+```sh
+ao register-coordinator ao-main \
+  --signature gpt-5/codex@agent-ops-server.local \
+  --session <协调者会话-ID>
+
+ao dispatch ao-subtask \
+  --worker deepseek-flash/opencode@client-a.local \
+  --session <执行者会话-ID> \
+  --parent ao-main
+
+ao notify ao-xxxx --to coordinator
+ao notify ao-xxxx --to worker
+ao notify ao-xxxx --to reviewer
+ao stats
+```
+
+消息正文只有 `ao-xxxx`。接收方执行 `ao show ao-xxxx`；认领或状态变化才算
+ACK。投递失败会直接返回 `no-route`、`machine-unreachable`、
+`client-not-installed`、`session-not-found` 或 `queue-rejected`。统计数据只
+用于软降级，不阻塞任务关闭。
+
+`dispatch` 投递到已经运行或可恢复的客户端会话。它不会猜每个客户端怎样创建
+新进程，因为 Codex、OpenCode、Claude Code 和 Antigravity 的会话启动语义并
+不一致。只有主任务登记的 coordinator actor 可以派发；`--parent` 必须指向
+完整登记的 human 主任务。新任务固定是 coordinator 拥有的 `subtask`；普通
+独立任务或 human 任务不能直接改成子任务。
+
+被 Git 忽略的 `config/agentops-routes.json` 负责把看板里的机器名映射到 SSH
+别名。模板见
+[`config/agentops-routes.json.example`](config/agentops-routes.json.example)。
+
+## Apple 提醒事项（可选）
+
+提醒事项同步只能在服务端按需启用，只把近期看板镜像到 Apple 提醒事项，绝不
+回写 beads。提醒事项是扁平列表，因此每条标题以可见的
+`模型/客户端@机器名` 开头，同一 agent 的任务连续排列。不要同时启用两个写入
+端。详见
+[deploy/reminders/README.md](deploy/reminders/README.md)。
+
+## 许可证
+
+MIT，见 [LICENSE](LICENSE)。
+
+贡献和测试说明见 [CONTRIBUTING.md](CONTRIBUTING.md)。安全问题请按
+[SECURITY.md](SECURITY.md) 私下报告，不要先开公开 issue。

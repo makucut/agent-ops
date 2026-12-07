@@ -1,0 +1,396 @@
+#!/usr/bin/env bash
+# Isolated wrapper tests for actor-free reads, claim/release, and SSH routing.
+set -u
+
+ROOT=$(cd "$(dirname "$0")/../.." && pwd)
+WRAPPER="$ROOT/scripts/agentops_bd.sh"
+REAL_PYTHON=$(command -v python3)
+TMP=$(mktemp -d "${TMPDIR:-/tmp}/agentops-cli.XXXXXX")
+BIN="$TMP/bin"
+AUTH="$TMP/authority"
+CLIENT="$TMP/client"
+PASS=0
+FAIL=0
+
+cleanup() {
+  rm -rf "$TMP"
+}
+trap cleanup EXIT
+
+ok() {
+  PASS=$((PASS + 1))
+  printf '  ok   %s\n' "$1"
+}
+
+fail() {
+  FAIL=$((FAIL + 1))
+  printf '  FAIL %s\n' "$1"
+  if [ -s "$TMP/output" ]; then
+    sed 's/^/       /' "$TMP/output"
+  fi
+}
+
+expect_rc() { # want got label
+  if [ "$2" = "$1" ]; then
+    ok "$3 (rc=$2)"
+  else
+    fail "$3 (want rc=$1, got rc=$2)"
+  fi
+}
+
+run_rc() { # command...
+  "$@" >"$TMP/output" 2>&1
+  printf '%s' "$?"
+}
+
+mkdir -p "$BIN" "$AUTH/scripts" "$AUTH/config" "$AUTH/.beads" \
+  "$CLIENT/scripts" "$CLIENT/config"
+cp "$WRAPPER" "$AUTH/scripts/agentops_bd.sh"
+cp "$WRAPPER" "$CLIENT/scripts/agentops_bd.sh"
+cp "$ROOT/scripts/agentops_notify.py" "$AUTH/scripts/agentops_notify.py"
+cp "$ROOT/scripts/agentops_notify.py" "$CLIENT/scripts/agentops_notify.py"
+
+cat >"$AUTH/config/agentops.conf" <<'EOF'
+role=authority
+EOF
+
+cat >"$CLIENT/config/agentops.conf" <<'EOF'
+role=client
+ssh_host=agent-ops-server.local
+remote_repo=/srv/agent-ops
+EOF
+
+cat >"$BIN/bd" <<'SH'
+#!/bin/sh
+set -u
+if [ "${1:-}" = --readonly ]; then
+  shift
+fi
+actor=none
+if [ "${1:-}" = --actor ]; then
+  actor=$2
+  shift 2
+fi
+printf 'actor=%s %s\n' "$actor" "$*" >>"$FAKE_BD_LOG"
+case "${1:-}" in
+  show)
+    cat "$FAKE_STATE"
+    ;;
+  comment)
+    cat >"$FAKE_COMMENT"
+    ;;
+  unclaim)
+    "$REAL_PYTHON" - "$FAKE_STATE" <<'PY'
+import json
+import sys
+
+path = sys.argv[1]
+with open(path, encoding="utf-8") as handle:
+    data = json.load(handle)
+data["assignee"] = None
+data["status"] = "open"
+with open(path, "w", encoding="utf-8") as handle:
+    json.dump(data, handle)
+PY
+    ;;
+  update|close)
+    ;;
+  *)
+    exit 98
+    ;;
+esac
+SH
+chmod +x "$BIN/bd"
+
+cat >"$BIN/python" <<SH
+#!/bin/sh
+if [ "\${1:-}" = scripts/tasks_view.py ]; then
+  printf '%s\n' "\$*" >>"\$FAKE_BOARD_LOG"
+  printf '%s\n' "BOARD OUTPUT"
+  exit 0
+fi
+exec "$REAL_PYTHON" "\$@"
+SH
+chmod +x "$BIN/python"
+
+AUTH_WRAPPER="$AUTH/scripts/agentops_bd.sh"
+CLIENT_WRAPPER="$CLIENT/scripts/agentops_bd.sh"
+BD_LOG="$TMP/bd.log"
+BOARD_LOG="$TMP/board.log"
+COMMENT="$TMP/comment.txt"
+STATE="$TMP/state.json"
+SSH_ARGS="$TMP/ssh-args"
+export REAL_PYTHON
+
+reset_authority() {
+  : >"$BD_LOG"
+  : >"$BOARD_LOG"
+  : >"$COMMENT"
+  printf '%s\n' \
+    '{"id":"ao-cli","status":"in_progress","assignee":"claim-actor","metadata":{}}' \
+    >"$STATE"
+}
+
+auth_env() {
+  local unset_actor=0
+  if [ "${1:-}" = "-u" ] && [ "${2:-}" = "AGENTOPS_ACTOR" ]; then
+    unset_actor=1
+    shift 2
+  fi
+  if [ "$unset_actor" -eq 1 ]; then
+    env -u AGENTOPS_ACTOR \
+      AGENTOPS_BD_BIN="$BIN/bd" \
+      AGENTOPS_PYTHON_BIN="$BIN/python" \
+      FAKE_BD_LOG="$BD_LOG" \
+      FAKE_BOARD_LOG="$BOARD_LOG" \
+      FAKE_COMMENT="$COMMENT" \
+      FAKE_STATE="$STATE" \
+      "$@"
+  else
+    env \
+      AGENTOPS_BD_BIN="$BIN/bd" \
+      AGENTOPS_PYTHON_BIN="$BIN/python" \
+      FAKE_BD_LOG="$BD_LOG" \
+      FAKE_BOARD_LOG="$BOARD_LOG" \
+      FAKE_COMMENT="$COMMENT" \
+      FAKE_STATE="$STATE" \
+      "$@"
+  fi
+}
+
+echo "== A: help and actor-free reads =="
+RC=$(run_rc env -u AGENTOPS_ACTOR "$WRAPPER" --help)
+expect_rc 0 "$RC" "--help works without actor"
+if grep -q 'board' "$TMP/output" &&
+   grep -q 'claim <issue-id> --worker' "$TMP/output" &&
+   grep -q 'private <issue-id> --owner' "$TMP/output" &&
+   grep -q 'register-coordinator <main-id>' "$TMP/output" &&
+   grep -q 'dispatch <issue-id>' "$TMP/output" &&
+   grep -q 'release <issue-id> --reason' "$TMP/output" &&
+   grep -q 'heartbeat-safe' "$TMP/output"; then
+  ok "help lists board, claim, private, dispatch, release and heartbeat-safe"
+else
+  fail "help is missing a new command"
+fi
+
+RC=$(run_rc env -u AGENTOPS_ACTOR "$AUTH_WRAPPER" role)
+expect_rc 0 "$RC" "role works without actor"
+if [ "$(cat "$TMP/output")" = "authority" ]; then
+  ok "role reports the configured authority role"
+else
+  fail "role returned an unexpected value"
+fi
+
+reset_authority
+RC=$(run_rc auth_env -u AGENTOPS_ACTOR "$AUTH_WRAPPER" --readonly show ao-cli --json)
+expect_rc 0 "$RC" "authority --readonly show works without actor"
+if grep -q '^actor=none show ao-cli --json$' "$BD_LOG"; then
+  ok "read-only command is forwarded without actor"
+else
+  fail "read-only routing injected or lost arguments"
+fi
+
+reset_authority
+RC=$(run_rc auth_env -u AGENTOPS_ACTOR "$AUTH_WRAPPER" board)
+expect_rc 0 "$RC" "authority board works without actor"
+if [ "$(cat "$TMP/output")" = "BOARD OUTPUT" ] &&
+   [ "$(cat "$BOARD_LOG")" = "scripts/tasks_view.py --stdout" ]; then
+  ok "authority board runs tasks_view.py --stdout"
+else
+  fail "authority board routing is incorrect"
+fi
+
+reset_authority
+RC=$(run_rc auth_env -u AGENTOPS_ACTOR "$AUTH_WRAPPER" update ao-cli --claim)
+expect_rc 2 "$RC" "write command still requires actor"
+if [ ! -s "$BD_LOG" ]; then
+  ok "missing actor fails before bd is called"
+else
+  fail "missing actor still touched bd"
+fi
+
+echo "== B: authority claim and release =="
+reset_authority
+RC=$(run_rc auth_env \
+  AGENTOPS_ACTOR=claim-actor \
+  AGENTOPS_NOW=2026-12-07T12:00:00Z \
+  "$AUTH_WRAPPER" claim ao-cli --worker 'gpt-5/codex@server.local')
+expect_rc 0 "$RC" "claim with visible worker succeeds"
+if grep -Fxq 'actor=claim-actor update ao-cli --claim' "$BD_LOG" &&
+   grep -Fxq 'actor=claim-actor update ao-cli --set-metadata worker=gpt-5/codex@server.local --set-metadata worker_client=codex --set-metadata worker_machine=server.local --set-metadata work_started_at=2026-12-07T12:00:00Z --set-metadata last_heartbeat_at=2026-12-07T12:00:00Z' "$BD_LOG"; then
+  ok "claim records worker identity, work start and heartbeat timestamps"
+else
+  fail "claim metadata routing is incorrect"
+fi
+
+reset_authority
+RC=$(run_rc auth_env \
+  AGENTOPS_ACTOR=claim-actor \
+  AO_WORKER='deepseek-flash/codex@client-a.local' \
+  AGENTOPS_NOW=2026-12-07T12:01:00Z \
+  "$AUTH_WRAPPER" claim ao-cli)
+expect_rc 0 "$RC" "claim accepts AO_WORKER"
+if grep -q 'worker=deepseek-flash/codex@client-a.local' "$BD_LOG"; then
+  ok "AO_WORKER is used when --worker is omitted"
+else
+  fail "AO_WORKER fallback was not recorded"
+fi
+
+reset_authority
+printf '%s\n' \
+  '{"id":"ao-cli","status":"in_progress","assignee":"private-actor","metadata":{}}' \
+  >"$STATE"
+RC=$(run_rc auth_env \
+  AGENTOPS_ACTOR=private-actor \
+  AGENTOPS_NOW=2026-12-07T12:03:00Z \
+  "$AUTH_WRAPPER" private ao-cli \
+  --owner 'deepseek-flash/codex@server.local' \
+  --session private-session)
+expect_rc 0 "$RC" "private authority claim records visible identity"
+if grep -Fxq 'actor=private-actor update ao-cli --set-metadata kind=private --set-metadata owner=deepseek-flash/codex@server.local --set-metadata owner_actor=private-actor --set-metadata worker=deepseek-flash/codex@server.local --set-metadata worker_client=codex --set-metadata worker_machine=server.local --set-metadata work_started_at=2026-12-07T12:03:00Z --set-metadata last_heartbeat_at=2026-12-07T12:03:00Z --set-metadata worker_session=private-session' "$BD_LOG"; then
+  ok "private metadata includes owner, worker, time and optional session"
+else
+  fail "private metadata routing is incorrect"
+fi
+
+reset_authority
+RC=$(run_rc auth_env \
+  AGENTOPS_ACTOR=claim-actor \
+  AGENTOPS_NOW=2026-12-07T12:02:00Z \
+  "$AUTH_WRAPPER" release ao-cli --reason 'paused for owner review')
+expect_rc 0 "$RC" "release by current assignee succeeds"
+if grep -q '^actor=claim-actor comment ao-cli --stdin$' "$BD_LOG" &&
+   grep -q '```handoff release' "$COMMENT" &&
+   grep -q 'reason: paused for owner review' "$COMMENT" &&
+   grep -q '^actor=claim-actor unclaim ao-cli --if-assignee claim-actor --reason paused for owner review$' "$BD_LOG"; then
+  ok "release writes a comment before guarded unclaim"
+else
+  fail "release ordering or arguments are incorrect"
+fi
+if grep -q '"status": "open"' "$STATE" && grep -q '"assignee": null' "$STATE"; then
+  ok "release finishes with open status and no assignee"
+else
+  fail "release final state is incorrect"
+fi
+
+reset_authority
+RC=$(run_rc auth_env AGENTOPS_ACTOR=other-actor \
+  "$AUTH_WRAPPER" release ao-cli --reason 'not mine')
+expect_rc 75 "$RC" "release rejects a different assignee"
+if [ ! -s "$COMMENT" ] && ! grep -q ' unclaim ' "$BD_LOG"; then
+  ok "mismatched release writes nothing"
+else
+  fail "mismatched release mutated the issue"
+fi
+
+echo "== C: client SSH routing =="
+cat >"$BIN/ssh" <<'SH'
+#!/bin/sh
+printf '%s\n' "$@" >>"$AGENTOPS_TEST_SSH_ARGS"
+case "$*" in
+  *"'show'"*) cat "$FAKE_STATE" ;;
+esac
+exit "${AGENTOPS_TEST_SSH_RC:-0}"
+SH
+chmod +x "$BIN/ssh"
+
+client_env() {
+  local unset_actor=0
+  if [ "${1:-}" = "-u" ] && [ "${2:-}" = "AGENTOPS_ACTOR" ]; then
+    unset_actor=1
+    shift 2
+  fi
+  if [ "$unset_actor" -eq 1 ]; then
+    env -u AGENTOPS_ACTOR \
+      PATH="$BIN:$PATH" \
+      AGENTOPS_TEST_SSH_ARGS="$SSH_ARGS" \
+      FAKE_STATE="$STATE" \
+      "$@"
+  else
+    env \
+      PATH="$BIN:$PATH" \
+      AGENTOPS_TEST_SSH_ARGS="$SSH_ARGS" \
+      FAKE_STATE="$STATE" \
+      "$@"
+  fi
+}
+
+rm -f "$SSH_ARGS"
+RC=$(run_rc client_env -u AGENTOPS_ACTOR "$CLIENT_WRAPPER" board)
+expect_rc 0 "$RC" "client board works without actor"
+if grep -Fq "'board'" "$SSH_ARGS" &&
+   ! grep -Fq "AGENTOPS_ACTOR=" "$SSH_ARGS"; then
+  ok "client board routes read-only without actor"
+else
+  fail "client board route is incorrect"
+fi
+
+rm -f "$SSH_ARGS"
+RC=$(run_rc client_env -u AGENTOPS_ACTOR "$CLIENT_WRAPPER" --readonly show ao-cli --json)
+expect_rc 0 "$RC" "client --readonly works without actor"
+if grep -Fq "'--readonly'" "$SSH_ARGS" &&
+   grep -Fq "'show'" "$SSH_ARGS" &&
+   ! grep -Fq "AGENTOPS_ACTOR=" "$SSH_ARGS"; then
+  ok "client read-only command routes without actor"
+else
+  fail "client read-only routing is incorrect"
+fi
+
+printf '%s\n' \
+  '{"id":"ao-cli","status":"in_progress","assignee":"private-actor","metadata":{}}' \
+  >"$STATE"
+rm -f "$SSH_ARGS"
+RC=$(run_rc client_env \
+  AGENTOPS_ACTOR=route-actor \
+  AO_WORKER='gpt-5/codex@server.local' \
+  "$CLIENT_WRAPPER" claim ao-cli)
+expect_rc 0 "$RC" "client claim routes with actor"
+if grep -Fq "AGENTOPS_ACTOR='route-actor'" "$SSH_ARGS" &&
+   grep -Fq "AO_WORKER='gpt-5/codex@server.local'" "$SSH_ARGS" &&
+   grep -Fq "'claim'" "$SSH_ARGS"; then
+  ok "client claim forwards actor and AO_WORKER"
+else
+  fail "client claim routing is incomplete"
+fi
+
+rm -f "$SSH_ARGS"
+RC=$(run_rc client_env \
+  AGENTOPS_ACTOR=private-actor \
+  AO_OWNER='deepseek-flash/opencode@client-a.local' \
+  AGENTOPS_SESSION=private-session \
+  "$CLIENT_WRAPPER" private ao-cli)
+expect_rc 0 "$RC" "client private routes with actor"
+if grep -Fq "AGENTOPS_ACTOR='private-actor'" "$SSH_ARGS" &&
+   grep -Fq "'update'" "$SSH_ARGS" &&
+   grep -Fq "kind=private" "$SSH_ARGS" &&
+   grep -Fq "owner=deepseek-flash/opencode@client-a.local" "$SSH_ARGS" &&
+   grep -Fq "worker_session=private-session" "$SSH_ARGS"; then
+  ok "client private routes actor and metadata through SSH"
+else
+  fail "client private routing is incomplete"
+fi
+
+rm -f "$SSH_ARGS"
+RC=$(run_rc client_env \
+  AGENTOPS_ACTOR=route-actor \
+  "$CLIENT_WRAPPER" release ao-cli --reason 'release from client')
+expect_rc 0 "$RC" "client release routes with actor"
+if grep -Fq "AGENTOPS_ACTOR='route-actor'" "$SSH_ARGS" &&
+   grep -Fq "'release'" "$SSH_ARGS" &&
+   grep -Fq "'--reason'" "$SSH_ARGS"; then
+  ok "client release forwards command and reason"
+else
+  fail "client release routing is incomplete"
+fi
+
+rm -f "$SSH_ARGS"
+RC=$(run_rc client_env -u AGENTOPS_ACTOR "$CLIENT_WRAPPER" update ao-cli --claim)
+expect_rc 2 "$RC" "client write still requires actor"
+if [ ! -e "$SSH_ARGS" ]; then
+  ok "actor-free client write does not open SSH"
+else
+  fail "actor-free client write still opened SSH"
+fi
+
+printf '\ncli_cases: PASS=%s FAIL=%s\n' "$PASS" "$FAIL"
+[ "$FAIL" -eq 0 ]

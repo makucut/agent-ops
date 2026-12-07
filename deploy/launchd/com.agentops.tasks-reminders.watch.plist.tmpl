@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <!-- deploy/install.sh replaces __REPO__ and __HOME__. The optional background
+       app owns the macOS automation permission and is relaunched only if absent. -->
+  <key>Label</key>
+  <string>com.agentops.tasks-reminders.watch</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/usr/bin/open</string>
+    <string>-g</string>
+    <string>-a</string>
+    <string>__HOME__/Applications/AgentOpsReminders.app</string>
+  </array>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>StartInterval</key>
+  <integer>300</integer>
+  <key>StandardOutPath</key>
+  <string>/tmp/agentops-tasks-watch.out.log</string>
+  <key>StandardErrorPath</key>
+  <string>/tmp/agentops-tasks-watch.err.log</string>
+</dict>
+</plist>

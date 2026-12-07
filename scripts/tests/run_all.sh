@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# Run every offline public test. The release audit runs last on a clean tree.
+set -euo pipefail
+
+ROOT=$(CDPATH='' cd -- "$(dirname "$0")/../.." && pwd)
+cd "$ROOT"
+
+export PYTHONDONTWRITEBYTECODE=1
+
+bash scripts/tests/install_layout_cases.sh
+bash scripts/tests/cli_cases.sh
+bash scripts/tests/handoff_cases.sh
+python3 scripts/tests/handoff_check_cases.py
+python3 scripts/tests/notify_cases.py
+bash scripts/tests/tasks_view_cases.sh
+bash scripts/tests/maintenance_cases.sh
+bash scripts/tests/daily_close_cases.sh
+bash scripts/tests/heartbeat_cases.sh
+python3 -m unittest deploy/reminders/test_sync_tasks_to_reminders.py
+bash scripts/tests/public_release_audit.sh
+
+git diff --check

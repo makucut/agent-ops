@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <!-- 后台 app：让「自动化 → 提醒事项」的授权归属于本 app，而不是 Terminal。
+       LSUIElement 让它不出现在 Dock 和程序坞，launchd 用 open -g 启动。 -->
+  <key>CFBundleIdentifier</key>
+  <string>local.agentops.reminders</string>
+  <key>CFBundleName</key>
+  <string>AgentOpsReminders</string>
+  <key>CFBundleDisplayName</key>
+  <string>AgentOps Reminders</string>
+  <key>CFBundleExecutable</key>
+  <string>AgentOpsReminders</string>
+  <key>CFBundlePackageType</key>
+  <string>APPL</string>
+  <key>CFBundleVersion</key>
+  <string>1</string>
+  <key>CFBundleShortVersionString</key>
+  <string>1.0</string>
+  <key>LSUIElement</key>
+  <true/>
+  <key>NSAppleEventsUsageDescription</key>
+  <string>把 Agent Ops 任务同步到提醒事项。</string>
+</dict>
+</plist>

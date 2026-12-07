@@ -1,0 +1,148 @@
+# Install Agent Ops
+
+This file is the canonical installation guide. It is safe for an agent to read
+and follow line by line.
+
+## Agent flow
+
+Ask one question at a time:
+
+1. Will this be used on one machine, or across machines?
+2. If across machines, is this host the authority or a client?
+3. If this is a client, what SSH address reaches the authority?
+
+Do not ask for a username, IP address, or private key when an existing SSH alias
+already works. Tailscale, frp, LAN SSH, and ordinary SSH are transport choices,
+not different Agent Ops modes.
+
+## Clone
+
+Use any checkout path. These examples use `~/agent-ops`; scripts derive their
+own repository root and do not require that exact path.
+
+```sh
+git clone <repository-url> ~/agent-ops
+cd ~/agent-ops
+```
+
+## Authority host
+
+The authority owns the beads database and runs maintenance:
+
+```sh
+sh deploy/install.sh --authority
+```
+
+Enable the optional Apple Reminders bridge only on one authority host:
+
+```sh
+sh deploy/install.sh --authority --with-reminders
+```
+
+The server must be able to run `bd`. The reminder bridge is never enabled on a
+client and must not have two writers.
+
+## Client host
+
+Use an SSH host alias or a `user@host` address that already works in a
+non-interactive shell:
+
+```sh
+sh deploy/install.sh --client --ssh-host agent-ops-server
+```
+
+The client keeps the same Git checkout, but its `config/agentops.conf` says
+`role=client` and points at the authority's repository path.
+
+## Configuration
+
+The installer creates:
+
+```text
+config/agentops.conf
+```
+
+It is deliberately ignored by Git. The public example is
+`config/agentops.conf.example`.
+
+Relevant fields:
+
+| Field | Purpose |
+| --- | --- |
+| `role` | `authority` or `client` |
+| `ssh_host` | Client SSH alias or `user@host` |
+| `remote_repo` | Repository path on the authority host |
+
+For cross-session notification, create optional machine routes:
+
+```sh
+cp config/agentops-routes.json.example config/agentops-routes.json
+```
+
+The file is ignored by Git. Set `machine` to this host's display name and map
+other display names to SSH aliases. A route may also set the target client
+working directory:
+
+```json
+{
+  "machine": "this-machine",
+  "ssh": {
+    "another-machine": {
+      "host": "agent-ops-client",
+      "repo": "~/workspace"
+    }
+  }
+}
+```
+
+No route is needed when every session runs on the same machine. The built-in
+adapters currently target Codex, OpenCode, Claude Code, and Antigravity.
+
+Environment overrides are available for temporary diagnostics:
+
+```sh
+AGENTOPS_CONFIG=/path/to/agentops.conf
+AGENTOPS_SSH_HOST=agent-ops-server
+AGENTOPS_SSH_REPO='~/agent-ops'
+```
+
+## Updates
+
+Do not copy skill files or protocol files between machines. Both roles use
+symlinks into the checkout:
+
+```sh
+git pull --ff-only
+```
+
+The next agent session sees the updated repository immediately. If a global
+rules file already exists and is not managed by the installer, the installer
+leaves it unchanged and prints its path; merge it manually once.
+
+The checkout is the canonical source. Machine-specific values belong only in
+the ignored `config/agentops.conf` and `config/agentops-routes.json`; they are
+not maintained in a second skill or protocol copy.
+
+## Contract
+
+- One `agent-ops` skill is the only task skill in this repository.
+- Agents that also have the upstream `beads` skill still route task work
+  through `ao`.
+- All task commands go through `ao`, which is
+  `scripts/agentops_bd.sh`.
+- The authority owns `.beads`; clients never create a local task database.
+- `TASKS.md` is a generated view, not the source of truth.
+- Owner or human closure is authoritative.
+- A private record is self-owned work shown on the board. It needs no
+  coordinator, external worker, verdict, or automatic close. Its owner writes
+  the result and closing evidence and closes it directly.
+- A human main task registers one coordinator before dispatching. That
+  coordinator owns first-level subtasks; an executor cannot dispatch another
+  level under its subtask.
+- A standalone task cannot dispatch. A subtask owner cannot create a second
+  delegation level.
+- External review is optional, and the checker is diagnostic only.
+- A message between sessions contains only the task ID.
+- Session routing metadata is internal and is not displayed on the board.
+- Board rows are grouped by visible owner signature. Private records therefore
+  appear under the agent that is doing the work.

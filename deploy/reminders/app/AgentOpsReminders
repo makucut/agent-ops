@@ -1,0 +1,5 @@
+#!/bin/zsh
+# AgentOpsReminders.app launcher. build_app.sh injects this checkout path.
+export PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+cd "__REPO__/deploy/reminders" || exit 1
+exec /usr/bin/python3 -u watch_tasks.py "$@"

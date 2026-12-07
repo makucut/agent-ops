@@ -1,0 +1,33 @@
+# Machine-local configuration and secrets
+config/agentops.conf
+config/agentops-routes.json
+config/*.local
+.env
+.env.*
+*.pem
+*.key
+
+# Runtime task data
+.beads/
+TASKS.md
+tasks/archive/
+server.md
+client.md
+
+# Generated app bundles and local working directories
+*.app/
+tmp/
+
+# Python and local tooling
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+
+# Logs and editor state
+*.log
+logs/
+.DS_Store
+.idea/
+.vscode/

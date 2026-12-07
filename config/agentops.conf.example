@@ -1,0 +1,12 @@
+# Copy this file to config/agentops.conf and keep the copy local.
+# The installer writes this file for the role selected on this machine.
+
+# authority: this machine owns the beads database and runs maintenance.
+# client: this machine connects to the authority over SSH.
+role=client
+
+# Client only. Use an SSH alias or user@host that already works.
+ssh_host=agent-ops-server
+
+# Path to the same repository on the authority machine.
+remote_repo=~/agent-ops
