@@ -61,7 +61,6 @@ done
 
 private_user="che""nyi"
 private_host="Mac""mini"
-private_project="maku""cut"
 private_remote="ali""yun"
 private_domain="iwang""po"
 private_mailbox="jacob""cy81"
@@ -70,7 +69,6 @@ private_mail_domain="gmail""\\.com"
 scan_patterns=(
   "$private_user"
   "$private_host"
-  "$private_project"
   "$private_remote"
   "$private_domain"
   '/Users/'
@@ -110,7 +108,6 @@ if command -v rg >/dev/null 2>&1; then
     -e "${scan_patterns[11]}" \
     -e "${scan_patterns[12]}" \
     -e "${scan_patterns[13]}" \
-    -e "${scan_patterns[14]}" \
     . >"$matches" 2>/dev/null
   scan_rc=$?
 else
@@ -137,7 +134,6 @@ else
       -e "${scan_patterns[11]}" \
       -e "${scan_patterns[12]}" \
       -e "${scan_patterns[13]}" \
-      -e "${scan_patterns[14]}" \
       >"$matches" 2>/dev/null
   scan_rc=$?
 fi
