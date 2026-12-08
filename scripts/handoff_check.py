@@ -1,16 +1,16 @@
 #!/usr/bin/env python3
-"""Inspect handoff comments and report useful diagnostics.
+"""Inspect handoff comments and report protocol diagnostics.
 
-This command is not a closure gate. Owner and human decisions take precedence.
+This checker is advisory. The owner or human still decides whether to close.
 
 Usage:
     python3 scripts/handoff_check.py <issue-id> [--json]
 
 Exit codes:
-    0  no blocking diagnostic
-    1  result is not ok, or an explicit verdict is not PASS
-    2  required handoff structure is missing
-    3  a machine-checkable contradiction was found
+    0  no blockers; diagnostics and warnings may be present
+    1  internal error or missing/invalid task input
+    2  actionable blocker (task mismatch, missing evidence, etc.)
+    3  evidence contradiction that prevents reliable validation
 """
 
 import json
@@ -27,23 +27,21 @@ SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(SCRIPT_DIR)
 BD = os.environ.get("AGENTOPS_BD_BIN", "bd")
 
-BLOCK_RE = re.compile(
-    r"```handoff[ \t]+(dispatch|result|release|verdict)[ \t]*\n(.*?)```",
-    re.S,
+HANDOFF_KINDS = ("dispatch", "result", "release", "verdict")
+FENCED_HEADER_RE = re.compile(
+    r"^[ \t]*(`{3,})[ \t]*handoff[ \t]+([A-Za-z]+)[ \t]*\r?$"
 )
-BARE_RE = re.compile(
-    r"^[ \t]*handoff[ \t]+(dispatch|result|release|verdict)[ \t]*$",
-    re.M,
+BARE_HEADER_RE = re.compile(
+    r"^[ \t]*handoff[ \t]+([A-Za-z]+)[ \t]*\r?$"
 )
+ANY_HEADER_RE = re.compile(r"^[ \t]*(?:`{3,}|handoff[ \t]+[A-Za-z]+)[ \t]*\r?$")
 RC_RE = re.compile(r"\brc=(\d+)\b")
 SHA_RE = re.compile(r"^[0-9a-fA-F]{7,40}$")
+RESULT_STATUSES = {"ok", "released", "the end"}
 
-REQUIRED = {
-    "dispatch": ("task", "owner", "worker", "coordinator", "allow", "accept"),
-    "result": ("task", "actor", "status", "files", "cmd", "notes"),
-    "release": ("task", "worker", "status", "reason"),
-    "verdict": ("task", "verdict", "reviewer", "basis"),
-}
+
+class CheckerInputError(Exception):
+    """Raised when bd input cannot be used to validate a task."""
 
 
 def bd(*args):
@@ -54,46 +52,91 @@ def bd(*args):
         text=True,
     )
     if process.returncode != 0:
-        raise RuntimeError(
+        raise CheckerInputError(
             "bd %s failed: %s"
             % (" ".join(args), (process.stderr or process.stdout)[:300])
         )
     return process.stdout
 
 
-def parse_block(text):
+def parse_fields(lines):
     fields = {}
-    for line in text.splitlines():
-        line = line.strip()
+    invalid = []
+    for raw_line in lines:
+        line = raw_line.strip()
+        line = re.sub(r"^[-*][ \t]+", "", line)
         if not line or line.startswith("#"):
             continue
         if ":" not in line:
-            fields.setdefault("_invalid", []).append(line)
+            invalid.append(line)
             continue
         key, value = line.split(":", 1)
         fields.setdefault(key.strip().lower(), []).append(value.strip())
-    return fields
+    return fields, invalid
+
+
+def collect(comments):
+    """Collect the latest dispatch, result, release, and verdict block."""
+    blocks = {}
+    sequence = 0
+
+    for comment in comments or []:
+        lines = (comment.get("text") or "").splitlines()
+        index = 0
+        while index < len(lines):
+            fenced = FENCED_HEADER_RE.match(lines[index])
+            bare = BARE_HEADER_RE.match(lines[index])
+            kind = None
+            body_start = None
+            body_end = None
+
+            if fenced:
+                fence = fenced.group(1)
+                kind = fenced.group(2).lower()
+                body_start = index + 1
+                body_end = body_start
+                while body_end < len(lines):
+                    if re.match(
+                        r"^[ \t]*`{%d,}[ \t]*\r?$" % len(fence), lines[body_end]
+                    ):
+                        break
+                    body_end += 1
+                if body_end >= len(lines):
+                    # Keep the text instead of silently consuming an unclosed block.
+                    body_end += 1
+                index = body_end + 1
+            elif bare:
+                kind = bare.group(1).lower()
+                body_start = index + 1
+                body_end = body_start
+                while body_end < len(lines):
+                    if ANY_HEADER_RE.match(lines[body_end]):
+                        break
+                    body_end += 1
+                index = body_end
+            else:
+                index += 1
+                continue
+
+            if kind not in HANDOFF_KINDS:
+                continue
+
+            fields, invalid = parse_fields(lines[body_start:body_end])
+            sequence += 1
+            blocks[kind] = {
+                "fields": fields,
+                "invalid": invalid,
+                "author": comment.get("author") or "",
+                "at": comment.get("created_at") or "",
+                "sequence": sequence,
+            }
+
+    return blocks
 
 
 def one(fields, key):
     values = fields.get(key) or []
     return values[-1] if values else ""
-
-
-def collect(comments):
-    """Use the latest block of each type and remember malformed block headers."""
-    result = {}
-    for comment in comments:
-        text = comment.get("text") or ""
-        for kind, body in BLOCK_RE.findall(text):
-            result[kind] = {
-                "fields": parse_block(body),
-                "author": comment.get("author") or "",
-                "at": comment.get("created_at") or "",
-            }
-        for kind in BARE_RE.findall(text):
-            result.setdefault("_malformed", {})[kind] = comment.get("created_at") or ""
-    return result
 
 
 def norm(value):
@@ -126,78 +169,113 @@ def in_allow(path, allows):
     return False
 
 
-def require_fields(kind, block, output):
-    for field in REQUIRED[kind]:
-        if not block["fields"].get(field):
-            output.append("%s.%s: missing" % (kind, field))
+def missing_fields(kind, block, fields_to_check):
+    return [
+        "%s.%s: missing" % (kind, field)
+        for field in fields_to_check
+        if not block["fields"].get(field)
+    ]
+
+
+def check_block_format(kind, block, diagnostics):
+    if block["invalid"]:
+        diagnostics.append(
+            "%s.block: %d unparsed line(s); retained as diagnostic"
+            % (kind, len(block["invalid"]))
+        )
 
 
 def check(issue_id):
-    issue = json.loads(bd("show", issue_id, "--json"))
-    if isinstance(issue, list):
-        issue = issue[0] if issue else {}
-    comments = json.loads(bd("comments", issue_id, "--json") or "[]")
-    labels = [str(label).lower() for label in (issue.get("labels") or [])]
+    issue_payload = json.loads(bd("show", issue_id, "--json") or "null")
+    if isinstance(issue_payload, list):
+        issue = issue_payload[0] if issue_payload else {}
+    elif isinstance(issue_payload, dict):
+        issue = issue_payload
+    else:
+        issue = {}
 
-    format_diagnostics = []
+    if not isinstance(issue, dict) or not issue.get("id"):
+        raise CheckerInputError("issue not found: %s" % issue_id)
+    if norm(issue.get("id")) != norm(issue_id):
+        raise CheckerInputError(
+            "bd returned issue %s for request %s" % (issue.get("id"), issue_id)
+        )
+
+    comments_payload = json.loads(bd("comments", issue_id, "--json") or "[]")
+    if not isinstance(comments_payload, list):
+        raise CheckerInputError("comments response is not a list")
+
+    diagnostics = []
     warnings = []
     violations = []
     blockers = []
-    blocks = collect(comments)
+    blocks = collect(comments_payload)
 
     assignee = str(issue.get("assignee") or "").strip()
     if not assignee:
-        warnings.append("assignee: missing (diagnostic only)")
-
-    # Review labels are retained for compatibility. Review is advisory only.
-    review_required = "review:required" in labels
-
-    malformed = blocks.get("_malformed") or {}
-    for kind, timestamp in malformed.items():
-        current = blocks.get(kind)
-        if not current or (timestamp and timestamp > (current.get("at") or "")):
-            format_diagnostics.append("%s.block: malformed" % kind)
+        diagnostics.append("assignee: missing")
 
     dispatch = blocks.get("dispatch")
-    if not dispatch:
-        format_diagnostics.append(
-            "dispatch: malformed" if "dispatch" in malformed else "dispatch: missing"
+    allows = []
+    if dispatch:
+        check_block_format("dispatch", dispatch, diagnostics)
+        diagnostics.extend(
+            missing_fields(
+                "dispatch",
+                dispatch,
+                ("owner", "worker", "coordinator", "allow", "accept"),
+            )
         )
-        allows = []
-    else:
-        require_fields("dispatch", dispatch, format_diagnostics)
         task = one(dispatch["fields"], "task")
-        if task and norm(task) != norm(issue_id):
-            violations.append("dispatch.task: mismatch")
-        allows = [item for item in one(dispatch["fields"], "allow").split(",") if item.strip()]
+        if not task:
+            blockers.append("dispatch.task: missing")
+        elif norm(task) != norm(issue_id):
+            blockers.append("dispatch.task: mismatch")
+        allows = [
+            item
+            for item in one(dispatch["fields"], "allow").split(",")
+            if item.strip()
+        ]
 
     release = blocks.get("release")
     if release:
-        require_fields("release", release, format_diagnostics)
+        check_block_format("release", release, diagnostics)
+        diagnostics.extend(
+            missing_fields("release", release, ("worker", "status", "reason"))
+        )
         task = one(release["fields"], "task")
-        if task and norm(task) != norm(issue_id):
-            violations.append("release.task: mismatch")
+        if not task:
+            blockers.append("release.task: missing")
+        elif norm(task) != norm(issue_id):
+            blockers.append("release.task: mismatch")
 
     result = blocks.get("result")
-    if not result:
-        format_diagnostics.append(
-            "result: malformed" if "result" in malformed else "result: missing"
+    if result:
+        check_block_format("result", result, diagnostics)
+        diagnostics.extend(
+            missing_fields("result", result, ("actor", "files", "notes"))
         )
-    else:
-        require_fields("result", result, format_diagnostics)
         fields = result["fields"]
-        task = one(fields, "task")
-        if task and norm(task) != norm(issue_id):
-            violations.append("result.task: mismatch")
 
-        result_sha = one(fields, "sha")
-        if result_sha and not valid_sha(result_sha):
-            violations.append("result.sha: invalid")
+        task = one(fields, "task")
+        if not task:
+            blockers.append("result.task: missing")
+        elif norm(task) != norm(issue_id):
+            blockers.append("result.task: mismatch")
+
+        status = one(fields, "status").lower()
+        if not status:
+            blockers.append("result.status: missing")
+        elif status not in RESULT_STATUSES:
+            blockers.append("result.status: %s" % status)
 
         commands = fields.get("cmd") or []
-        for index, command in enumerate(commands):
-            if not RC_RE.search(command):
-                format_diagnostics.append("result.cmd[%d].rc: missing" % index)
+        if not commands:
+            blockers.append("result.cmd: missing")
+        else:
+            for index, command in enumerate(commands):
+                if not RC_RE.search(command):
+                    blockers.append("result.cmd[%d].rc: missing" % index)
 
         files = [
             item.strip()
@@ -209,77 +287,84 @@ def check(issue_id):
             if allows and not in_allow(path, allows):
                 warnings.append("result.files: outside allow hint: %s" % path)
 
-        status = one(fields, "status").lower()
-        if status and status != "ok":
-            blockers.append("result.status: %s" % status)
+        result_actor = one(fields, "actor")
+        worker_signature = str((issue.get("metadata") or {}).get("worker") or "").strip()
+        if result_actor and worker_signature and norm(result_actor) != norm(worker_signature):
+            diagnostics.append(
+                "result.actor: differs from metadata.worker (diagnostic only)"
+            )
+
+        result_sha = one(fields, "sha")
+        if result_sha and not valid_sha(result_sha):
+            violations.append("result.sha: invalid")
+    else:
+        diagnostics.append("result: missing")
 
     verdict = blocks.get("verdict")
     if verdict:
-        require_fields("verdict", verdict, format_diagnostics)
-        fields = verdict["fields"]
-        task = one(fields, "task")
-        if task and norm(task) != norm(issue_id):
-            violations.append("verdict.task: mismatch")
+        check_block_format("verdict", verdict, diagnostics)
+        diagnostics.extend(
+            missing_fields("verdict", verdict, ("task", "verdict", "reviewer", "basis"))
+        )
 
-        if result and verdict.get("at") and result.get("at"):
-            if verdict["at"] <= result["at"]:
-                violations.append("verdict.created_at: not after result")
+        if not result:
+            blockers.append("verdict.result: missing preceding result")
+        else:
+            task = one(verdict["fields"], "task")
+            if not task:
+                blockers.append("verdict.task: missing")
+            elif norm(task) != norm(issue_id):
+                blockers.append("verdict.task: mismatch")
 
-        verdict_value = one(fields, "verdict").upper()
+            if verdict.get("at") and result.get("at") and verdict["at"] <= result["at"]:
+                blockers.append("verdict.created_at: not after result")
+
+        verdict_value = one(verdict["fields"], "verdict").upper()
         if verdict_value and verdict_value != "PASS":
-            blockers.append("verdict.verdict: %s" % (verdict_value or "?"))
+            diagnostics.append("verdict.verdict: %s (advisory)" % verdict_value)
 
         revision_present = any(
-            key in fields for key in ("revision_sha", "revision_basis")
+            key in verdict["fields"] for key in ("revision_sha", "revision_basis")
         )
         if revision_present:
-            revision_sha = one(fields, "revision_sha")
-            revision_basis = one(fields, "revision_basis")
+            revision_sha = one(verdict["fields"], "revision_sha")
+            revision_basis = one(verdict["fields"], "revision_basis")
             result_sha = one(result["fields"], "sha") if result else ""
 
             if not revision_sha:
-                format_diagnostics.append("verdict.revision_sha: missing")
+                blockers.append("verdict.revision_sha: missing")
             if not revision_basis:
-                format_diagnostics.append("verdict.revision_basis: missing")
-            if not result_sha:
-                format_diagnostics.append("result.sha: missing for revision")
-            if revision_sha and not valid_sha(revision_sha):
-                violations.append("verdict.revision_sha: invalid")
-            if result_sha and revision_sha and same_sha(result_sha, revision_sha):
-                violations.append("verdict.revision_sha: same as result")
-            if revision_basis and not RC_RE.search(revision_basis):
-                format_diagnostics.append("verdict.revision_basis: evidence missing")
+                blockers.append("verdict.revision_basis: missing")
+            if revision_sha and revision_basis:
+                if not result_sha:
+                    blockers.append("result.sha: missing for revision")
+                if not valid_sha(revision_sha):
+                    violations.append("verdict.revision_sha: invalid")
+                elif result_sha and same_sha(result_sha, revision_sha):
+                    violations.append("verdict.revision_sha: same as result")
+                if not RC_RE.search(revision_basis):
+                    blockers.append("verdict.revision_basis: evidence missing")
 
-    return (
-        format_diagnostics,
-        warnings,
-        violations,
-        blockers,
-        review_required,
-    )
+    return diagnostics, warnings, violations, blockers
 
 
 def main():
     if len(sys.argv) < 2:
         print("usage: handoff_check.py <issue-id> [--json]", file=sys.stderr)
-        return 2
+        return 1
+
     issue_id = sys.argv[1]
     as_json = "--json" in sys.argv[2:]
-
     try:
-        format_diagnostics, warnings, violations, blockers, review_required = check(
-            issue_id
-        )
+        diagnostics, warnings, violations, blockers = check(issue_id)
     except Exception as exc:
-        print("bd: error %s" % str(exc)[:200], file=sys.stderr)
-        return 2
+        print("handoff-check: internal error: %s" % str(exc)[:300], file=sys.stderr)
+        return 1
 
-    if violations:
-        rc = 3
-    elif format_diagnostics:
+    if blockers:
         rc = 2
-    elif blockers:
-        rc = 1
+    elif violations:
+        rc = 3
     else:
         rc = 0
 
@@ -289,8 +374,8 @@ def main():
                 {
                     "task": issue_id,
                     "rc": rc,
-                    "review_required": review_required,
-                    "format": format_diagnostics,
+                    "diagnostics": diagnostics,
+                    "format": diagnostics,
                     "warnings": warnings,
                     "violations": violations,
                     "blockers": blockers,
@@ -299,8 +384,8 @@ def main():
             )
         )
     else:
-        for diagnostic in violations + format_diagnostics + blockers + warnings:
-            print(diagnostic)
+        for message in blockers + violations + diagnostics + warnings:
+            print(message)
         print("rc=%d" % rc)
     return rc
 
