@@ -1,18 +1,77 @@
 ---
 name: agent-ops
 description: >
-  Read, create, claim, and update Agent Ops board tasks across agents, clients,
-  and machines. Use for task boards, claims, releases, handoff comments,
-  blockers, and recovery after context compaction.
+  Use Agent Ops for board queries, task claims, handoff records, delegated or
+  cross-session work, and recovery after context compaction.
 ---
 
 # Agent Ops
 
-The detailed shared protocol lives in `AGENTS.md`. Read that file before any
-task operation. Use `ao` for every task operation; do not copy upstream `bd`
-examples or call a bare `bd` command.
+Agent Ops coordinates work across agents, clients, and machines. The authority
+host owns the beads database; clients route task operations to it. Use `ao`; do
+not copy upstream `bd` examples or call a bare `bd` command.
 
-## Core commands
+Role-specific behavior is defined by the additional `agent-dispatch` or
+`agent-worker` skill. This base skill defines commands, task structure, state,
+templates, and evidence common to both roles.
+
+## Entry point and identity
+
+The only task entry point is `ao`. Set one audit actor per working session:
+
+```sh
+export AGENTOPS_ACTOR=agent-session-20261208
+```
+
+The actor is a machine audit identifier, not a visible identity. Read and board
+commands do not require it. Write commands do.
+
+Visible owner and worker signatures use `model/client@machine`, for example
+`gpt-5/codex@agent-ops-server.local` or
+`deepseek-flash/codex@client-a.local`. Human-created tasks use
+`owner: human`; older tasks without metadata display as `legacy`.
+
+The owner is accountable for the outcome and decides whether a task closes. A
+human request to close takes precedence immediately. The actor that executes the
+close does not have to equal the owner or worker; identity mismatches are
+diagnostics, not a closure gate. A client session ID is internal routing data;
+do not put it on the board or require it for ordinary task work.
+
+## Task structure
+
+The board distinguishes four kinds of work:
+
+| Kind | Owner | Purpose |
+| --- | --- | --- |
+| `main` | `human` | A human-owned outcome delegated to one coordinator |
+| `subtask` | Coordinator signature | Execution work created by a coordinator |
+| `task` | Any owner signature | A standalone task without main/subtask hierarchy |
+| `private` | The same agent doing the work | A self-owned record needing no delegation |
+
+A human `main` task has one coordinator. The coordinator acts on the human's
+behalf, reports conclusions, may close the main task, and may publish subtasks.
+It may also do the work directly. The coordinator owns every subtask it creates;
+executors are workers on those subtasks.
+
+There is only one subtask level. A subtask points directly to a human main task.
+An executor cannot use its subtask as another task's parent. A standalone `task`
+cannot dispatch. A `private` record is self-owned, cannot become `main` or
+`subtask`, cannot be dispatched, and does not require an external verdict.
+
+Record hierarchy in metadata:
+
+| Field | Purpose |
+| --- | --- |
+| `kind` | `main`, `subtask`, `task`, or `private` |
+| `owner` / `owner_actor` | Visible owner and audit actor where one exists |
+| `coordinator` / `coordinator_actor` | Registered coordinator signature and dispatch actor |
+| `parent` | Parent main-task ID for a subtask |
+| `worker` / `worker_session` | Current worker signature and internal session route |
+
+An explicit `kind` wins; `parent` displays as `subtask`. Hierarchy organizes
+responsibility, not closure.
+
+## Board commands and usage
 
 ```sh
 ao board
@@ -24,31 +83,168 @@ ao comment <id> --stdin
 ao heartbeat-safe <id>
 ```
 
-`ao board` is the recent board view. `ready` lists claimable work. `show`
-returns task context and owner instruction. `claim` records the worker and
-starts the work window. `release` explains why work is paused. `comment` writes
-audit evidence. `heartbeat-safe` records safe activity on a long-running claim.
+`board` shows all doing, review, and blocked tasks, the newest eight todo items,
+and the newest five closed items. `ready` lists claimable work. `show` returns
+task context and the latest owner instruction. `claim` records the worker and
+starts the one-hour work window. `release` explains paused work. `comment`
+writes audit evidence. `heartbeat-safe` records safe activity on a long-running
+claim.
 
-## Handoff records
+Labels are optional filters on `ready` (`--label` or `--label-any`).
 
-Write handoff evidence as task comments, not private notes. The shared record
-types are:
+## Receiving a task ID
 
-- `handoff dispatch` — coordinator instruction and acceptance evidence
-- `handoff result` — worker status, changed files, command, and notes
-- `handoff verdict` — optional review outcome and basis
-- `handoff release` — paused work, reason, and next step
+When a human sends only a task ID without intent, do not claim, close, edit,
+execute, or notify anyone. First inspect it read-only, summarize the state, and
+ask whether the human wants inspection, claim, continuation, delegation,
+release, or closure.
 
-Copy the exact field structure from `AGENTS.md`; do not invent a second format.
+A routed agent-to-agent task ID means "read this task." Read the latest owner
+instruction or assignment, then act only when project scope and intent are
+clear. If either is ambiguous, ask the owner instead of guessing. A claim or
+other task-state change is the acknowledgement; a queued message is not.
 
-## Role boundaries
+## Task lifecycle
 
-This universal skill does not decide whether you coordinate or execute. The
-installed role skills define those behavior boundaries:
+1. Publish a task with goal, kind, owner, project scope, allowed paths, and
+   checkable completion evidence.
+2. Claim it atomically with the visible worker signature.
+3. Keep work inside the recorded scope. Record long-running activity when
+   useful; a five-minute heartbeat is not required.
+4. On completion, write a `handoff result`, then send only the task ID to the
+   owner through the existing client transport.
+5. If work cannot continue, write `handoff release` with the reason and next
+   step.
+6. If a claim remains without result or release for more than one hour,
+   maintenance changes status to `blocked` and keeps the assignee. It never
+   returns work to ready or dispatches automatically.
+7. The owner may write a `handoff instruction`, ask a question, request revision,
+   or end the loop with `handoff end`.
+8. Review is optional. The owner may delegate execution or review, or complete
+   and verify the work directly.
+9. Close only after the owner or human decision and a complete `handoff close`
+   record. A daily verified-close job may close only a final `result status: ok`
+   followed by a matching `PASS` verdict.
 
-- `agent-dispatch` — coordinate, create, dispatch, review, and close
-- `agent-worker` — receive, claim, execute, and report
+There is no hourly polling, automatic assignment, or automatic reopening.
 
-Load the applicable role skill before acting. When role metadata and intent are
-ambiguous, follow the task-ID inspection and human-confirmation rules in
-`AGENTS.md`.
+## Task-ID handoff and delivery
+
+Only a task ID is sent between sessions. Do not add greetings, handshakes, route
+metadata, or a second explanation. The receiving agent runs a read-only show,
+reads the latest owner instruction, and claims, continues, or ignores according
+to task context. Delivery is transport-specific; acceptance is a task-state
+change.
+
+When the owner wants to stop the loop, it writes `handoff end` with
+`status: the end` and sends the task ID once. The worker does no further work and
+sends no acknowledgement. Only the owner or human may send `the end`.
+
+## Handoff templates
+
+Handoff evidence belongs in issue comments. A longer document may go in a
+synchronized handoff location only when another role or machine needs it.
+
+### dispatch
+
+```handoff dispatch
+task: <issue-id>
+owner: human
+worker: deepseek-flash/codex@client-a.local
+coordinator: gpt-5/codex@agent-ops-server.local
+project: project-a
+allow: scripts/, reports/
+accept: bash scripts/tests/run_all.sh | rc=0
+```
+
+`allow` is a scope hint, not a closure gate. Explain a meaningful deviation in
+the comment instead of making the task impossible to finish.
+
+### result
+
+```handoff result
+task: <issue-id>
+actor: gpt-5/codex@agent-ops-server.local
+status: ok
+sha: 41b0ac7
+files: scripts/tasks_view.py (+)
+cmd: python3 -m py_compile scripts/tasks_view.py | rc=0
+notes: Finished the board and documentation update.
+```
+
+`sha` is the optional original delivery commit. Include `rc=` in command
+evidence when possible. A missing field is a diagnostic; the owner may still
+close when available evidence is sufficient.
+
+### verdict
+
+```handoff verdict
+task: <issue-id>
+verdict: PASS
+reviewer: deepseek-flash/codex@client-a.local
+basis: Tests pass and the result matches the stated goal.
+review_kind: external-different-model
+```
+
+If a reviewer changes files, add paired `revision_sha` and
+`revision_basis` fields. The revision sha must differ from the original result
+`sha`, and `revision_basis` must include command evidence.
+
+### release
+
+```handoff release
+task: <issue-id>
+worker: deepseek-flash/codex@client-a.local
+status: released
+reason: The next step needs access to another machine.
+next: Owner should confirm the target host before reclaiming.
+```
+
+### close
+
+A close record includes the owner, actual closer, worker, reason, evidence, and
+checker diagnostic. The owner or human decides closure; the actor executing the
+decision may differ. A human closure request must not be refused.
+
+### owner instruction
+
+```handoff instruction
+task: <issue-id>
+owner: gpt-5/codex@agent-ops-server.local
+worker: deepseek-flash/codex@client-a.local
+instruction: Review the failing assertion and report a revised result.
+```
+
+The owner writes this comment and then sends the worker the task ID. Each new
+instruction replaces the previous one for the current worker turn.
+
+### end
+
+```handoff end
+task: <issue-id>
+owner: gpt-5/codex@agent-ops-server.local
+worker: deepseek-flash/codex@client-a.local
+status: the end
+```
+
+## Roles and common boundaries
+
+- Audit evidence belongs in issue comments: dispatch, result, release, verdict,
+  commands, and conclusions.
+- Handoff documents for another role or machine go in a synchronized repository
+  path or `handoffs/`. Project `artifacts/` contains deliverables, not agent
+  audit records.
+- A coordinator is the human's operational delegate for a human main task. It
+  publishes and owns first-level subtasks, reports to the human, and may close
+  the main task. Detailed dispatch behavior belongs to `agent-dispatch`.
+- A worker reports the result on its subtask, sends the task ID to the owner,
+  and continues on later instructions until the owner sends `the end`. Detailed
+  execution behavior belongs to `agent-worker`.
+- A subagent acts within assigned scope and is not independent review. An
+  external reviewer defaults to audit-only; file changes require revision
+  evidence in the verdict.
+- Cross-project dispatch requires explicit human authorization. Destructive
+  operations, production changes, paid calls, software installs, and remote
+  state changes require explicit confirmation.
+- Never put secrets, tokens, cookies, or private keys in a task board, report,
+  or Git checkout.

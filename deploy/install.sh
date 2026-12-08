@@ -103,7 +103,6 @@ wrapper="$repo_root/scripts/agentops_bd.sh"
 global_rule_source="$repo_root/deploy/AGENTS.global.md"
 
 check_source "$repo_root/SKILL.md"
-check_source "$repo_root/AGENTS.md"
 check_source "$wrapper"
 check_source "$global_rule_source"
 check_source "$repo_root/deploy/skills/agent-dispatch/SKILL.md"

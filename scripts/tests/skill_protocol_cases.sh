@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Verify universal, coordinator, and worker skill boundaries.
+# Verify that external skills are self-contained and internal rules stay separate.
 set -euo pipefail
 
 ROOT=$(CDPATH='' cd -- "$(dirname "$0")/../.." && pwd)
@@ -7,6 +7,7 @@ AGENTS="$ROOT/AGENTS.md"
 BASE_SKILL="$ROOT/SKILL.md"
 DISPATCH_SKILL="$ROOT/deploy/skills/agent-dispatch/SKILL.md"
 WORKER_SKILL="$ROOT/deploy/skills/agent-worker/SKILL.md"
+GLOBAL_RULES="$ROOT/deploy/AGENTS.global.md"
 INSTALLER="$ROOT/deploy/install.sh"
 
 fail() {
@@ -24,60 +25,96 @@ excludes() { # file phrase label
   fi
 }
 
-# Universal skill: entry point only, not role behavior.
-[ -f "$BASE_SKILL" ] || fail "agent-ops SKILL.md is missing"
-contains "$BASE_SKILL" 'AGENTS.md' 'agent-ops does not reference AGENTS.md'
-for heading in '## Coordinator Role Boundary' '## Role Detection'; do
-  excludes "$BASE_SKILL" "$heading" "agent-ops duplicates protocol heading: $heading"
-done
-if [ "$(wc -l < "$BASE_SKILL")" -gt 80 ]; then
-  fail "agent-ops SKILL.md is too long"
-fi
+check_size() { # file maximum label
+  if [ "$(wc -l < "$1")" -gt "$2" ]; then
+    fail "$3 exceeds $2 lines"
+  fi
+}
 
-# Coordinator skill owns project and dispatch boundaries.
-[ -f "$DISPATCH_SKILL" ] || fail "agent-dispatch SKILL.md is missing"
-if ! grep -Eq 'project boundary|cross-project' "$DISPATCH_SKILL"; then
-  fail 'agent-dispatch does not describe project boundaries'
-fi
-contains "$DISPATCH_SKILL" 'human authorization' \
-  'agent-dispatch does not require human authorization'
-contains "$DISPATCH_SKILL" '## Correct example' \
-  'agent-dispatch lacks a correct example'
+# The universal skill is the self-contained external protocol.
+[ -f "$BASE_SKILL" ] || fail 'agent-ops SKILL.md is missing'
+contains "$BASE_SKILL" '```handoff result' 'agent-ops lacks the result template'
+contains "$BASE_SKILL" 'ao board' 'agent-ops lacks board commands'
+contains "$BASE_SKILL" 'AGENTOPS_ACTOR' 'agent-ops lacks the audit actor rule'
+contains "$BASE_SKILL" '## Task structure' 'agent-ops lacks task structure'
+excludes "$BASE_SKILL" 'For detailed protocol' \
+  'agent-ops still delegates to a detailed protocol file'
+excludes "$BASE_SKILL" 'AGENTS.md' \
+  'agent-ops references internal project conventions'
+check_size "$BASE_SKILL" 250 'agent-ops SKILL.md'
+
+# Coordinator skill owns project and dispatch boundaries without developer rules.
+[ -f "$DISPATCH_SKILL" ] || fail 'agent-dispatch SKILL.md is missing'
+contains "$DISPATCH_SKILL" '## Project boundary' \
+  'agent-dispatch lacks project boundary'
+contains "$DISPATCH_SKILL" '## Cross-project authorization' \
+  'agent-dispatch lacks cross-project authorization'
+contains "$DISPATCH_SKILL" '## Dispatch flow' 'agent-dispatch lacks dispatch flow'
+contains "$DISPATCH_SKILL" '## Correct examples' \
+  'agent-dispatch lacks correct examples'
 contains "$DISPATCH_SKILL" '## Incorrect examples' \
   'agent-dispatch lacks incorrect examples'
-excludes "$DISPATCH_SKILL" 'ao claim' \
-  'agent-dispatch contains the worker-only command ao claim'
-if [ "$(wc -l < "$DISPATCH_SKILL")" -gt 120 ]; then
-  fail 'agent-dispatch SKILL.md is too long'
-fi
+excludes "$DISPATCH_SKILL" 'AGENTS.md' \
+  'agent-dispatch references internal project conventions'
+check_size "$DISPATCH_SKILL" 180 'agent-dispatch SKILL.md'
 
-# Worker skill owns claim/execute/report boundaries.
+# Worker skill owns claim, execution, and reporting boundaries.
 [ -f "$WORKER_SKILL" ] || fail 'agent-worker SKILL.md is missing'
 contains "$WORKER_SKILL" 'ao claim' 'agent-worker lacks ao claim'
 contains "$WORKER_SKILL" 'handoff result' 'agent-worker lacks handoff result'
-contains "$WORKER_SKILL" 'do NOT' 'agent-worker lacks explicit prohibitions'
+contains "$WORKER_SKILL" 'allow scope' 'agent-worker lacks allow scope'
+contains "$WORKER_SKILL" '## Correct examples' \
+  'agent-worker lacks correct examples'
+contains "$WORKER_SKILL" '## Incorrect examples' \
+  'agent-worker lacks incorrect examples'
+excludes "$WORKER_SKILL" 'AGENTS.md' \
+  'agent-worker references internal project conventions'
 excludes "$WORKER_SKILL" 'ao create' \
   'agent-worker contains the coordinator-only command ao create'
-if [ "$(wc -l < "$WORKER_SKILL")" -gt 90 ]; then
-  fail 'agent-worker SKILL.md is too long'
+check_size "$WORKER_SKILL" 120 'agent-worker SKILL.md'
+
+# The developer file is not a second external protocol.
+[ -f "$AGENTS" ] || fail 'internal AGENTS.md is missing'
+excludes "$AGENTS" 'handoff result' \
+  'internal AGENTS.md leaks the result protocol'
+excludes "$AGENTS" 'AGENTOPS_ACTOR' \
+  'internal AGENTS.md leaks runtime identity rules'
+excludes "$AGENTS" 'ao board' 'internal AGENTS.md leaks ao board'
+excludes "$AGENTS" 'ao claim' 'internal AGENTS.md leaks ao claim'
+if ! grep -Eq 'How to run tests|how to run tests|pnpm test|scripts/tests/run_all.sh' "$AGENTS"; then
+  fail 'internal AGENTS.md lacks test instructions'
 fi
+check_size "$AGENTS" 150 'internal AGENTS.md'
 
-# Shared protocol remains command/evidence authority and stays free of dead CLI.
-for command in 'ao notify' 'ao route' 'ao register-coordinator' 'ao private ' \
-  'ao dispatch '; do
-  excludes "$AGENTS" "$command" "dead command remains in AGENTS.md: $command"
+# Global routing loads skills directly and never points back to developer rules.
+[ -f "$GLOBAL_RULES" ] || fail 'global rules template is missing'
+excludes "$GLOBAL_RULES" 'AGENTS.md' \
+  'global rules reference internal project conventions'
+check_size "$GLOBAL_RULES" 50 'global rules template'
+
+# The five retired CLI names remain absent from every published or internal rule.
+for doc in "$BASE_SKILL" "$DISPATCH_SKILL" "$WORKER_SKILL" "$AGENTS" \
+  "$GLOBAL_RULES"; do
+  for command in 'ao notify' 'ao route' 'ao register-coordinator' \
+    'ao private ' 'ao dispatch '; do
+    excludes "$doc" "$command" "dead command remains in $doc: $command"
+  done
 done
-contains "$AGENTS" '```handoff dispatch' 'AGENTS.md lacks dispatch template'
-contains "$AGENTS" '```handoff result' 'AGENTS.md lacks result template'
 
-# Installer selects the required skill set.
+# Installer exposes skills, not the internal developer conventions file.
 grep -Fq -- '--role' "$INSTALLER" || fail 'installer lacks --role flag'
-for value in 'coordinator' 'worker' 'both'; do
+for value in coordinator worker both; do
   grep -Fq "$value" "$INSTALLER" || fail "installer lacks role value: $value"
 done
 grep -Fq 'deploy/skills/agent-dispatch/SKILL.md' "$INSTALLER" ||
   fail 'installer lacks dispatch skill source'
 grep -Fq 'deploy/skills/agent-worker/SKILL.md' "$INSTALLER" ||
   fail 'installer lacks worker skill source'
+if grep -q 'check_source "$repo_root/AGENTS.md"' "$INSTALLER"; then
+  fail 'installer requires internal AGENTS.md'
+fi
+
+# Keep the installer contract synchronized with the documented skill set.
+bash "$ROOT/scripts/tests/install_layout_cases.sh" >/dev/null
 
 printf '%s\n' 'PASS: skill protocol documentation cases'

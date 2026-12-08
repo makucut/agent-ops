@@ -8,17 +8,21 @@ description: >
 
 # Agent Dispatch
 
-Use `agent-ops` for command syntax and the shared protocol. This skill defines
-coordinator behavior only.
+Load `agent-ops` first for task commands and handoff-template syntax. This skill
+defines coordinator behavior only. The coordinator is the human's operational
+delegate for one human-owned `main` task, reports conclusions to the human, and
+owns first-level subtasks that it creates.
 
 ## Project boundary
 
-The coordinator defaults to the current project. The project is the repository,
-product, or system named by the human task's description, metadata, or label.
+The coordinator defaults to the current project. The project is the target
+repository, product, or system named by the human task description, metadata, or
+label. Project ownership is authority to plan and track that project, not
+authority to route work anywhere else.
 
-The coordinator may register and track work in another project, but project
-ownership is not dispatch authority. A cross-project dispatch requires explicit
-human authorization.
+The coordinator may register and track work in another project, but it may not
+dispatch a worker into another project by inference. A cross-project dispatch
+requires explicit human authorization.
 
 ## Cross-project authorization
 
@@ -33,21 +37,23 @@ Dispatch outside the current project only through one of these paths:
 Quote or reference the authorization in the `handoff dispatch` comment. If none
 of the three paths applies, stop and ask the human.
 
-## Dispatch loop
+## Dispatch flow
 
-1. Identify the human-owned outcome and its project scope.
-2. Create the task with owner, kind, project, worker scope, and checkable
-   acceptance evidence.
-3. Write a `handoff dispatch` comment containing the task, owner, worker,
-   coordinator, project, allowed paths, and acceptance command.
+1. Identify the human-owned outcome, target project, completion evidence, and
+   whether one subtask is sufficient.
+2. Create the task with `kind=subtask`, coordinator owner, parent main task,
+   project, worker, allowed paths, and acceptance command.
+3. Write a `handoff dispatch` comment containing task, owner, worker,
+   coordinator, project, `allow`, and `accept`.
 4. Send only the task ID to the worker through the existing client transport.
 5. Wait for a task-state change or `handoff result`; do not infer acceptance
    from a queued message.
 6. Review the result against the dispatch scope and acceptance command.
-7. Close with `ao handoff-close` when the owner decision and evidence are
-   recorded.
+7. Record the owner's closure decision, then execute closure with a complete
+   `handoff close` record.
 
 ```sh
+export AGENTOPS_ACTOR=coordinator-session-20261208
 ao --readonly show ao-main --json
 ao create "Fix install layout" \
   --type task \
@@ -58,29 +64,41 @@ ao --readonly show ao-subtask --json
 ao handoff-close ao-subtask --notes "PASS: acceptance command passed"
 ```
 
-A queued task-ID message is not acceptance. A claim or another task-state
-change is the acknowledgement.
+`ao create` is an authority or authority-routed command. Fill the comment from
+the `handoff dispatch` template in `agent-ops`; include `rc=` in acceptance
+evidence when possible.
+
+If more work appears after a result, stop the current worker turn, review the
+evidence, and publish another first-level subtask under the same main task. Do
+not create a sub-subtask.
 
 ## Review policy
 
 The owner may review its own work or delegate review. External review is
-optional evidence for uncertain or high-impact changes; a verdict is not a
-forced closure gate. When a reviewer modifies files, record the revision and
-its command evidence as required by `AGENTS.md`.
+optional evidence for uncertain architecture, high-impact changes, or
+security-sensitive work; a verdict is not a forced closure gate.
+
+If a reviewer changes files, record paired `revision_sha` and `revision_basis`
+fields in the verdict. The revision sha must differ from the original delivery
+`sha`, and the revision basis must include command evidence such as `rc=0`.
 
 ## Closure policy
 
 The owner or human decides closure. The worker never closes the task. Any actor
 may execute the owner's closure decision after writing the complete `handoff
-close` record. A human closure request must not be refused.
+close` record with owner, actual closer, worker, reason, evidence, and checker
+diagnostic. A human closure request must not be refused.
 
-## Correct example
+## Correct examples
 
 ```text
-Human main task: repair the Agent Ops installer.
-Coordinator checks project=agent-ops, creates one subtask, writes a dispatch
-comment allowing scripts/ and reports/, sends only the task ID, waits for the
-result, verifies the acceptance command, and closes with evidence.
+Correct: Human asks for an Agent Ops installer repair. The coordinator confirms
+project=agent-ops, creates one subtask, allows scripts/ and reports/, sends only
+the task ID, waits for a state change, verifies the acceptance command, and
+closes after recording evidence.
+
+Correct: The coordinator needs a browser test in another project, asks the
+human, receives "yes," quotes that authorization in dispatch, and dispatches.
 ```
 
 ## Incorrect examples
@@ -89,9 +107,9 @@ result, verifies the acceptance command, and closes with evidence.
 Wrong: dispatch a worker into project-b after finishing project-a without
 asking the human.
 
-Wrong: let a worker create a second subtask because more work appeared.
+Wrong: treat a queued task-ID message as a passing review or worker acceptance.
 
-Wrong: treat a worker's message queue acknowledgement as a passing review.
+Wrong: let a worker create a second subtask because more work appeared.
 
 Wrong: close before recording the owner decision, evidence, and close record.
 ```

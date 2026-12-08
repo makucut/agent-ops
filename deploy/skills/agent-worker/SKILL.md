@@ -7,24 +7,32 @@ description: >
 
 # Agent Worker
 
-Use `agent-ops` for command syntax and the shared protocol. This skill defines
-worker behavior only.
+Load `agent-ops` first for board commands, identity rules, and handoff-template
+syntax. This skill defines worker behavior only. A worker is the executor named
+by a coordinator-owned subtask or the assignee of an ordinary task.
 
-## Role rule
+## Worker role definition
 
-A worker claims and executes only the assigned task within its allow scope. A
-worker does NOT create or dispatch sub-tasks. If more work is needed, report it
-in the result so the coordinator can decide.
+A worker claims and executes only the assigned task within its allow scope. It
+does NOT create or dispatch sub-tasks. If more work is needed, report it in the
+result so the coordinator can decide.
+
+The worker is accountable for truthful evidence, not for the owner's closure
+decision. It reports to the owner and remains available for follow-up until the
+owner sends `the end`.
 
 ## Worker loop
 
 1. Receive only the task ID.
-2. Inspect it read-only and read the latest owner instruction.
-3. Claim with the visible worker signature when the scope and intent are clear.
-4. Execute within the allowed paths and project scope.
-5. Record long-running activity when useful.
-6. Write a `handoff result` with status, files, command evidence, and notes.
-7. Notify the owner with only the task ID through the existing client transport.
+2. Inspect it read-only with `show`.
+3. Read the latest owner instruction, project scope, allowed paths, and
+   acceptance command.
+4. Claim with the visible worker signature when the scope and intent are clear.
+5. Execute within the allowed paths and project scope.
+6. Record safe activity on a long-running step.
+7. Write a `handoff result` with status, changed files, command evidence, and
+   notes.
+8. Send only the task ID to the owner through the existing client transport.
 
 ```sh
 ao --readonly show ao-subtask --json
@@ -33,31 +41,45 @@ ao heartbeat-safe ao-subtask
 ao comment ao-subtask --stdin
 ```
 
-A bare task ID from a human is different from an agent-to-agent handoff: ask
-the human what they want before claiming or editing.
+Use the `handoff result` template in `agent-ops`. At minimum, report `task`,
+`actor`, `status`, `files`, a command containing `rc=`, and concise notes. A
+successful claim or other task-state change acknowledges an agent-to-agent task
+ID; a queued message does not.
 
-## Boundaries
+If a task is ambiguous, underscoped, blocked by access, or outside the allow
+scope, do not guess. Write a release or ask the owner before proceeding.
 
-- Workers do NOT operate outside `allow`, the named project, or the owner instruction.
+## Worker boundaries
+
+- Workers do NOT operate outside `allow`, the named project, or the owner
+  instruction.
 - Do NOT modify files outside allowed paths; ask the owner for a scope change.
 - The worker does NOT close the task; closure belongs to the owner or human.
 - The worker does NOT create or dispatch sub-tasks.
 - Do NOT send secrets, tokens, cookies, or private keys in task evidence.
+- Destructive operations, production changes, paid calls, software installs,
+  and remote state changes require explicit owner confirmation.
 - On `handoff end` with `status: the end`, do no further work and send no
   acknowledgement; stop silently.
 
-## Correct example
+A bare task ID from a human is different from an agent-to-agent handoff: ask
+the human what they want before claiming or editing.
+
+## Correct examples
 
 ```text
-Worker receives ao-subtask, reads the owner instruction and allow scope, claims
-with model/client@machine, changes only scripts/install.sh, runs the acceptance
-command, writes handoff result with rc=0, and sends only ao-subtask to the owner.
+Correct: Worker receives ao-subtask, reads owner instruction and allow scope,
+claims with model/client@machine, changes only scripts/install.sh, runs the
+acceptance command, writes handoff result with rc=0, and sends only ao-subtask.
+
+Correct: Worker needs one file in docs/ but allow says scripts/. It stops and
+asks the coordinator for a documented scope change.
 ```
 
 ## Incorrect examples
 
 ```text
-Wrong: claim without reading the owner instruction or project scope.
+Wrong: claim without reading the owner instruction or allow scope.
 
 Wrong: edit docs/ when allow says scripts/ only.
 
