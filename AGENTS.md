@@ -7,6 +7,93 @@ Both roles use the same checkout and the same `agent-ops` skill.
 This directory contains coordination state, scripts, deployment files, and
 handoff records. It is not a product repository.
 
+## Coordinator Role Boundary
+
+A coordinator defaults to the project scope recorded on the human-owned task.
+The project is the target repository, product, or system named by the task
+description, metadata, or label. The coordinator may register and track work in
+any project, but it may not dispatch a worker into another project by inference.
+
+Cross-project dispatch requires human authorization through one of these paths:
+
+1. The human explicitly instructs the coordinator to dispatch the named work.
+2. The coordinator asks the human and receives an affirmative answer before
+   dispatch.
+3. A pre-registered human-owned task already contains a dispatch instruction
+   that names the target project and authorized scope.
+
+Record the authorization evidence in the dispatch comment. If no path applies,
+the coordinator stops and asks; project ownership does not create cross-project
+authority.
+
+## Role Detection
+
+Role comes from task metadata, not from what an agent calls itself:
+
+- If you created or own the task, you act as coordinator. You plan, dispatch,
+  track, review, and close according to the task boundary.
+- If you claimed the task as worker, you execute it and write a result. You do
+  not dispatch sub-tasks or expand the project scope.
+- If a task has no owner metadata and no assignee, read its description, then
+  ask the human before acting.
+
+### Correct coordinator sequence
+
+```sh
+export AGENTOPS_ACTOR=coordinator-session-20261208
+
+ao create "Fix install layout" \
+  --type task \
+  --labels agent-ops \
+  --metadata '{"kind":"subtask","owner":"gpt-5/codex@server.local","parent":"ao-main","project":"agent-ops"}'
+
+ao comment ao-subtask --stdin <<'EOF'
+```handoff dispatch
+task: ao-subtask
+owner: human
+worker: deepseek-flash/codex@client-a.local
+coordinator: gpt-5/codex@server.local
+project: agent-ops
+allow: scripts/, reports/
+accept: bash scripts/tests/run_all.sh | rc=0
+```
+EOF
+
+# Send only `ao-subtask` through the existing client transport. Then wait.
+ao --readonly show ao-subtask --json
+ao handoff-close ao-subtask --notes "PASS: tests passed and scope matches dispatch"
+```
+
+### Correct worker sequence
+
+```sh
+ao --readonly show ao-subtask --json
+ao claim ao-subtask --worker deepseek-flash/codex@client-a.local
+
+# Execute only the instruction in the task. Then record evidence.
+ao comment ao-subtask --stdin <<'EOF'
+```handoff result
+task: ao-subtask
+actor: deepseek-flash/codex@client-a.local
+status: ok
+files: scripts/install.sh (M)
+cmd: bash scripts/tests/run_all.sh | rc=0
+notes: Delivered within the project and allow scope.
+```
+EOF
+
+# Send only `ao-subtask` to the owner through the existing client transport.
+```
+
+### Incorrect examples
+
+- A worker creates another task and tries to dispatch it. Only the coordinator
+  may create and dispatch under the human main task.
+- A coordinator dispatches a worker into project B because project A is done.
+  That cross-project dispatch is invalid without human authorization.
+- An agent receives a bare task ID with no owner or assignee and immediately
+  claims it. It must first inspect the task and ask the human.
+
 ## Entry point and identity
 
 The only task entry point is `ao`, which resolves to:
@@ -68,18 +155,11 @@ A standalone `task` cannot dispatch. If a human outcome needs delegated work,
 first keep or create a human-owned `main` task and register its coordinator.
 A subtask owner cannot use that ownership to create another hierarchy level.
 
-`private` is the light record mode for work an agent is doing itself and only
-wants visible on the board. Mark or claim it with:
-
-```sh
-ao private <id> --owner model/client@machine [--session <id>]
-```
-
-This atomically claims the task and records the same visible signature as
-`owner` and `worker`. It cannot be converted into a `main` or `subtask`, and it
-cannot be dispatched. The owner controls its status and closure. A private
-task does not need a coordinator or external verdict; when there is no verdict,
-the owner records the result and closing evidence itself.
+A `private` record is the light mode for work an agent does itself. Create it
+as an ordinary task with `kind=private`, then claim it with the same visible
+signature as owner and worker. It cannot become a `main` or `subtask` and
+cannot be dispatched. Its owner records result and closing evidence directly;
+external review is not required.
 
 Record the hierarchy in metadata:
 
@@ -152,9 +232,8 @@ another whole agent merely to decorate a trivial change.
 
 ## Lifecycle
 
-1. Publish a task with a goal, kind, owner, and checkable completion evidence.
-   For a human main task, the coordinator registers itself before it dispatches
-   any work.
+1. Publish a task with a goal, kind, owner, project scope, and checkable
+   completion evidence.
 2. Claim it atomically:
 
    ```sh
@@ -166,14 +245,8 @@ another whole agent merely to decorate a trivial change.
    session ID may be omitted when the client does not expose one.
 3. The normal work window is one hour. Long-running steps may be recorded with
    activity, but a five-minute heartbeat is not required.
-4. On completion, add a `handoff result`, then report it to the owner. On a
-   subtask, notify the registered coordinator route:
-
-   ```sh
-   ao notify <id> --to coordinator
-   ```
-
-   The notification body remains only the task ID. For a private or otherwise
+4. On completion, add a `handoff result`, then send only the task ID to the
+   owner through the existing client transport. For a private or otherwise
    self-owned task, the result comment itself is the report. If work must pause,
    add a `handoff release` and explain the next step.
 5. If a claim remains without result or release for more than one hour,
@@ -204,123 +277,48 @@ There is no hourly polling, no automatic assignment, and no automatic
 reopening. Maintenance runs every ten minutes and is intentionally limited to
 marking stale claims `blocked`.
 
-## Coordinator registration and dispatch
+## Coordinator dispatch flow
 
-The coordinator registers its visible identity, current audit actor, and
-session on the human main task:
-
-```sh
-export AGENTOPS_ACTOR=coordinator-session-20261207
-
-ao register-coordinator ao-main \
-  --signature gpt-5/codex@agent-ops-server.local \
-  --session <coordinator-session-id>
-```
-
-This writes `kind=main`, `owner=human`, the coordinator route, and
-`coordinator_actor`. Registration is required only when the coordinator wants
-to dispatch cross-session work. The coordinator can instead finish the human
-main task directly. Registration rejects a task that is not explicitly owned by
-`human` and any existing non-main kind.
-
-Only the actor recorded in `coordinator_actor` can dispatch from that main
-task. `dispatch` requires a fully registered parent, creates one
-coordinator-owned subtask, and sends only the subtask ID to the worker session:
+Before dispatch, confirm the human-owned main task, the coordinator metadata,
+the target project, and the completion check. For same-project work:
 
 ```sh
-ao dispatch ao-subtask \
-  --worker deepseek-flash/opencode@client-a.local \
-  --session <worker-session-id> \
-  --parent ao-main
+ao comment ao-subtask --stdin <<'EOF'
+```handoff dispatch
+task: ao-subtask
+owner: human
+worker: deepseek-flash/codex@client-a.local
+coordinator: gpt-5/codex@server.local
+project: agent-ops
+allow: scripts/, reports/
+accept: bash scripts/tests/run_all.sh | rc=0
+```
+EOF
 ```
 
-The command records `kind=subtask`, `owner=<registered coordinator>`,
-`parent=ao-main`, and the worker route. It rejects a different actor, an
-unregistered parent, a closed task, a human-owned task, and a subtask used as
-a new parent.
+For cross-project work, apply Coordinator Role Boundary first and quote the
+human authorization in the dispatch comment. A dispatch comment is evidence,
+not authorization by itself.
 
-## Session routing and notification
+Send the new task ID alone through the already-running or resumable client
+transport. Do not put instructions, greetings, or route metadata in the message.
+The receiving agent reads the task and follows its owner instruction.
 
-Routing metadata keeps session details out of the board:
+## Task-ID handoff and delivery
 
-| Field | Purpose |
-| --- | --- |
-| `coordinator` / `coordinator_session` | Coordinator signature and session |
-| `coordinator_client` / `coordinator_machine` | Adapter and target machine |
-| `worker` / `worker_session` | Current worker signature and session |
-| `worker_client` / `worker_machine` | Adapter and target machine |
-| `reviewer` / `reviewer_session` | Optional reviewer route |
-| `reviewer_client` / `reviewer_machine` | Reviewer adapter and target machine |
+A message containing only a task ID means "read this task". The receiver runs a
+read-only show, reads the latest owner instruction, then acts only when the
+scope and intent are clear. If either is ambiguous, it asks the owner instead of
+guessing. A claim or other task-state change is the acknowledgement.
 
-Use `register-coordinator` for the primary coordinator route. Save another
-route directly when managing that role outside the main-task registration:
+A bare task ID from a human is different: inspect the task read-only and ask
+what the human wants before claiming, editing, executing, or closing.
 
-```sh
-ao route ao-xxxx --role worker \
-  --signature deepseek-flash/opencode@client-a.local \
-  --session <id>
-```
-
-`dispatch` inherits the coordinator route from the registered main task. The
-owner of a subtask is the coordinator, not the human and not the executor.
-
-The target client session must already be running or resumable. Process
-creation differs by client and is not invented by `dispatch`; register the
-session that actually exists.
-
-Send a later nudge to one role:
-
-```sh
-ao notify ao-xxxx --to coordinator
-ao notify ao-xxxx --to worker
-ao notify ao-xxxx --to reviewer
-```
-
-The message body is only `ao-xxxx`. Do not add greetings, handshakes, or a
-second explanation. The receiving agent runs `ao show ao-xxxx`, reads the
-latest owner instruction, and then claims, continues, or ignores according to
-that task context.
-
-Delivery states have different meanings:
-
-- `queued`: the message reached the client queue.
-- `received`: the receiving actor claimed the task or otherwise changed its
-  state.
-- `completed`: the actor wrote a result.
-
-No state change means the task was not accepted, even if the message was
-queued.
-
-Built-in adapters currently cover Codex, OpenCode, Claude Code, and
-Antigravity (`agy`). A machine route is local when its name matches this host;
-otherwise it is resolved through the ignored
-`config/agentops-routes.json`. Use
-`config/agentops-routes.json.example` as the public template.
-
-Delivery failures are returned directly and recorded as compact metadata:
-`no-route`, `machine-unreachable`, `client-not-installed`,
-`session-not-found`, or `queue-rejected`. Use `ao stats` to compare route
-activity and failures. Poor delivery reliability may downrank a node, but must
-not become a task-closure gate.
-
-### Owner-worker loop
-
-After a `handoff result`, the executor reports back to the owner with the
-task-ID-only notification. The owner can keep the same worker session:
-
-1. Write a `handoff instruction` comment on the task.
-2. Notify the worker with `ao notify <id> --to worker`.
-3. The worker reads the latest instruction, does the requested step, writes a
-   new `handoff result`, and notifies the owner again.
-
-Repeat while useful. When the owner wants to stop the loop, write a
-`handoff end` comment and notify the worker once with the task ID. Receiving
-`the end` means the worker performs no further work and sends no reply or
-acknowledgement; it stops that executor conversation silently. The owner then
-decides whether to close the task.
-
-Only the owner or human may send `the end`. The task ID remains the only
-message payload in every direction.
+Delivery is transport-specific. A queued message is not acceptance; acceptance
+is shown by a task-state change. A result means the current turn finished. The
+owner may write a `handoff instruction`, send the task ID once, and repeat the
+loop. To end it, the owner writes `handoff end` with `status: the end` and sends
+the task ID once. The worker then does no further work and sends no reply.
 
 ## Handoff templates
 
@@ -426,12 +424,12 @@ reply, acknowledge, claim, or edit the task again; it ends silently.
   path or `handoffs/`.
 - Project `artifacts/` contains deliverables, not agent audit records.
 - For a human main task, the coordinator is the human's operational delegate.
-  It registers before dispatching, publishes and owns subtasks, reports back to
-  the human, and may close the main task. It has no extra hard power over
-  unrelated tasks.
+  It follows Coordinator Role Boundary, publishes and owns subtasks, reports
+  back to the human, and may close the main task. It has no extra hard power
+  over unrelated projects.
 - A subtask owner is the coordinator. The executor is a worker and reports the
-  result on the subtask, notifies the coordinator, and continues on later owner
-  instructions until the owner sends `the end`.
+  result on the subtask, sends the task ID to the coordinator, and continues on
+  later owner instructions until the owner sends `the end`.
 - A subagent acts only within the assigned scope and is not independent review.
   Scope changes are explained in a comment or conversation; the owner may
   continue, reassign, or close.
