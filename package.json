@@ -3,7 +3,7 @@
   "version": "0.1.2",
   "description": "Agent Ops task coordination CLI",
   "bin": {
-    "ao": "./bin/ao.js"
+    "ao": "bin/ao.js"
   },
   "files": [
     "bin/ao.js",
