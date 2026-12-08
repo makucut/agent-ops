@@ -39,6 +39,8 @@ mkdir -p "$FIXTURE/config" "$HOME_DIR/.codex/skills/agent-ops" "$BIN"
 cp "$ROOT/SKILL.md" "$ROOT/AGENTS.md" "$ROOT/INSTALL.md" "$FIXTURE/"
 cp "$ROOT/config/agentops.conf.example" "$FIXTURE/config/"
 cp -R "$ROOT/scripts" "$ROOT/deploy" "$FIXTURE/"
+mkdir -p "$FIXTURE/skills"
+cp -R "$ROOT/skills/." "$FIXTURE/skills/"
 
 cat >"$BIN/uname" <<'SH'
 #!/bin/sh
@@ -78,16 +80,13 @@ fi
 expect_link "$HOME_DIR/.codex/skills/agent-ops" "$FIXTURE/SKILL.md" \
   "universal skill links to its checkout source"
 expect_link "$HOME_DIR/.codex/skills/agent-dispatch" \
-  "$FIXTURE/deploy/skills/agent-dispatch/SKILL.md" \
+  "$FIXTURE/skills/agent-dispatch/SKILL.md" \
   "default install links dispatch skill"
 expect_link "$HOME_DIR/.codex/skills/agent-worker" \
-  "$FIXTURE/deploy/skills/agent-worker/SKILL.md" \
+  "$FIXTURE/skills/agent-worker/SKILL.md" \
   "default install links worker skill"
 expect_link "$HOME_DIR/.local/bin/ao" "$FIXTURE/scripts/agentops_bd.sh" \
   "ao links directly to the checkout wrapper"
-expect_link "$HOME_DIR/.agents/AGENTS.md" "$FIXTURE/deploy/AGENTS.global.md" \
-  "missing global rules link to the checkout"
-
 if [ ! -e "$HOME_DIR/.codex/skills/beads" ] &&
    [ ! -L "$HOME_DIR/.codex/skills/beads" ]; then
   ok "installer does not create a second beads skill"
@@ -97,9 +96,9 @@ fi
 
 if [ -f "$HOME_DIR/.codex/AGENTS.md" ] &&
    [ "$(cat "$HOME_DIR/.codex/AGENTS.md")" = custom-global ]; then
-  ok "existing global rules remain unchanged"
+  ok "existing personal rules remain unchanged"
 else
-  fail "existing global rules were overwritten"
+  fail "existing personal rules were overwritten"
 fi
 
 if grep -Fxq 'role=client' "$FIXTURE/config/agentops.conf" &&
@@ -205,7 +204,7 @@ else
   sed 's/^/       /' "$TMP/install.out"
 fi
 expect_link "$HOME_DIR/.codex/skills/agent-dispatch" \
-  "$FIXTURE/deploy/skills/agent-dispatch/SKILL.md" \
+  "$FIXTURE/skills/agent-dispatch/SKILL.md" \
   "coordinator install keeps dispatch skill"
 if [ -e "$HOME_DIR/.codex/skills/agent-worker" ]; then
   fail "coordinator install leaves worker skill"
@@ -221,7 +220,7 @@ else
   sed 's/^/       /' "$TMP/install.out"
 fi
 expect_link "$HOME_DIR/.codex/skills/agent-worker" \
-  "$FIXTURE/deploy/skills/agent-worker/SKILL.md" \
+  "$FIXTURE/skills/agent-worker/SKILL.md" \
   "worker install keeps worker skill"
 if [ -e "$HOME_DIR/.codex/skills/agent-dispatch" ]; then
   fail "worker install leaves dispatch skill"

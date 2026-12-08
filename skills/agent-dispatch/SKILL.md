@@ -72,6 +72,38 @@ If more work appears after a result, stop the current worker turn, review the
 evidence, and publish another first-level subtask under the same main task. Do
 not create a sub-subtask.
 
+## Dispatch Strategy
+
+Choose the lightest collaboration mode for each task:
+
+### Private task (self or subagent)
+Use when: the coordinator can complete the work itself or with an internal subagent.
+- Create as `kind=private` or handle within the coordinator session
+- No external worker needed
+- Coordinator writes result and closes
+- Examples: document updates, code review, planning, small fixes
+
+### External task (external model/agent)
+Use when: the work requires a different model, machine, or capability.
+- Create as `kind=task` or `kind=subtask` under a human `main` task
+- Write a clear `handoff dispatch` comment with allow scope and acceptance criteria
+- Send task ID to the external worker
+- These tasks are typically independent and do not require immediate feedback
+- Do NOT block waiting for external task completion; continue other work
+
+### Urgent execution (claim a worker now)
+Use sparingly: when a task must complete immediately and no subagent can handle it.
+- Claim a worker from the board
+- This path is less stable; do not rely on it for critical-path work
+- If the worker becomes unresponsive, release and escalate to the human
+
+### Awareness-only (report, do not dispatch)
+Use when: the issue belongs to another project or requires human decision.
+- Register the issue as a task on the board for human visibility and tracking
+- Report to the human: "This affects project X. Registered as task ID. Human decides timing and method."
+- Do NOT dispatch a worker into another project without human authorization
+- Examples: environment errors in a dependency, bugs in another product, infrastructure changes
+
 ## Review policy
 
 The owner may review its own work or delegate review. External review is

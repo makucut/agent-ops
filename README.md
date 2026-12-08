@@ -65,8 +65,9 @@ Read [INSTALL.md](INSTALL.md). The intended flow is interactive and small:
 4. A client only needs the SSH address of the authority.
 5. The authority runs the full installation.
 
-The installer links skills and global rules back to the Git checkout. It does
-not copy them into another directory. After the first install, update with:
+The installer links skills and the `ao` command back to the Git checkout. It
+does not copy them into another directory. For managed skill discovery, use
+`npx skills add` from the repository root. After the first install, update with:
 
 ```sh
 git pull --ff-only

@@ -100,13 +100,11 @@ skills_dir=${AGENTOPS_SKILLS_DIR:-}
 bin_dir=${AGENTOPS_BIN_DIR:-"$HOME/.local/bin"}
 backup_root=${AGENTOPS_BACKUP_DIR:-"$HOME/.local/state/agent-ops/backups"}
 wrapper="$repo_root/scripts/agentops_bd.sh"
-global_rule_source="$repo_root/deploy/AGENTS.global.md"
 
 check_source "$repo_root/SKILL.md"
 check_source "$wrapper"
-check_source "$global_rule_source"
-check_source "$repo_root/deploy/skills/agent-dispatch/SKILL.md"
-check_source "$repo_root/deploy/skills/agent-worker/SKILL.md"
+check_source "$repo_root/skills/agent-dispatch/SKILL.md"
+check_source "$repo_root/skills/agent-worker/SKILL.md"
 
 if [ "$role" = authority ]; then
   bd_cmd=${AGENTOPS_BD_BIN:-bd}
@@ -209,7 +207,7 @@ for skills_root in $skills_roots; do
   link_path "$repo_root/SKILL.md" "$skills_root/agent-ops"
   case "$skill_role" in
     coordinator|both)
-      link_path "$repo_root/deploy/skills/agent-dispatch/SKILL.md" \
+      link_path "$repo_root/skills/agent-dispatch/SKILL.md" \
         "$skills_root/agent-dispatch"
       ;;
     *)
@@ -218,7 +216,7 @@ for skills_root in $skills_roots; do
   esac
   case "$skill_role" in
     worker|both)
-      link_path "$repo_root/deploy/skills/agent-worker/SKILL.md" \
+      link_path "$repo_root/skills/agent-worker/SKILL.md" \
         "$skills_root/agent-worker"
       ;;
     *)
@@ -229,36 +227,13 @@ done
 
 link_path "$wrapper" "$bin_dir/ao"
 
-# Do not overwrite an unrelated personal global rule file. On a clean host the
-# installer creates a stable link; on an existing host it reports the one-time
-# merge needed to remove stale copied instructions.
-for global_path in \
-  "$HOME/.codex/AGENTS.md" \
-  "$HOME/.agents/AGENTS.md" \
-  "$HOME/.config/opencode/AGENTS.md"
-do
-  mkdir -p "$(dirname "$global_path")"
-  if [ -L "$global_path" ]; then
-    if [ "$(readlink "$global_path")" = "$global_rule_source" ]; then
-      continue
-    fi
-    saved=$(backup_path "$global_path")
-    mv "$global_path" "$saved"
-    ln -s "$global_rule_source" "$global_path"
-    printf 'Backed up stale global rules to %s\n' "$saved" >&2
-  elif [ -e "$global_path" ]; then
-    printf 'Existing global rules left unchanged: %s\n' "$global_path" >&2
-    printf '  Keep only a pointer to the installed agent-ops skill in that file.\n' >&2
-  else
-    ln -s "$global_rule_source" "$global_path"
-  fi
-done
-
 printf 'Installed role: %s\n' "$role"
 printf 'Skill set: %s\n' "$skill_role"
 printf 'Config: %s\n' "$config"
 printf 'Skill source: %s\n' "$repo_root"
 printf 'Command: %s\n' "$bin_dir/ao"
+printf 'Managed skill installation: use npx skills add from this checkout.\n'
+printf 'This installer is the convenience path for ao and role links.\n'
 
 case ":$PATH:" in
   *":$bin_dir:"*) ;;

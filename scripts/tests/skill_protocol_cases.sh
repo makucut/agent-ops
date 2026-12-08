@@ -5,9 +5,8 @@ set -euo pipefail
 ROOT=$(CDPATH='' cd -- "$(dirname "$0")/../.." && pwd)
 AGENTS="$ROOT/AGENTS.md"
 BASE_SKILL="$ROOT/SKILL.md"
-DISPATCH_SKILL="$ROOT/deploy/skills/agent-dispatch/SKILL.md"
-WORKER_SKILL="$ROOT/deploy/skills/agent-worker/SKILL.md"
-GLOBAL_RULES="$ROOT/deploy/AGENTS.global.md"
+DISPATCH_SKILL="$ROOT/skills/agent-dispatch/SKILL.md"
+WORKER_SKILL="$ROOT/skills/agent-worker/SKILL.md"
 INSTALLER="$ROOT/deploy/install.sh"
 
 fail() {
@@ -50,6 +49,10 @@ contains "$DISPATCH_SKILL" '## Project boundary' \
 contains "$DISPATCH_SKILL" '## Cross-project authorization' \
   'agent-dispatch lacks cross-project authorization'
 contains "$DISPATCH_SKILL" '## Dispatch flow' 'agent-dispatch lacks dispatch flow'
+contains "$DISPATCH_SKILL" '## Dispatch Strategy' 'agent-dispatch lacks dispatch strategy'
+for strategy in 'Private task' 'External task' 'Urgent execution' 'Awareness-only'; do
+  contains "$DISPATCH_SKILL" "$strategy" "agent-dispatch lacks strategy: $strategy"
+done
 contains "$DISPATCH_SKILL" '## Correct examples' \
   'agent-dispatch lacks correct examples'
 contains "$DISPATCH_SKILL" '## Incorrect examples' \
@@ -86,15 +89,8 @@ if ! grep -Eq 'How to run tests|how to run tests|pnpm test|scripts/tests/run_all
 fi
 check_size "$AGENTS" 150 'internal AGENTS.md'
 
-# Global routing loads skills directly and never points back to developer rules.
-[ -f "$GLOBAL_RULES" ] || fail 'global rules template is missing'
-excludes "$GLOBAL_RULES" 'AGENTS.md' \
-  'global rules reference internal project conventions'
-check_size "$GLOBAL_RULES" 50 'global rules template'
-
 # The five retired CLI names remain absent from every published or internal rule.
-for doc in "$BASE_SKILL" "$DISPATCH_SKILL" "$WORKER_SKILL" "$AGENTS" \
-  "$GLOBAL_RULES"; do
+for doc in "$BASE_SKILL" "$DISPATCH_SKILL" "$WORKER_SKILL" "$AGENTS"; do
   for command in 'ao notify' 'ao route' 'ao register-coordinator' \
     'ao private ' 'ao dispatch '; do
     excludes "$doc" "$command" "dead command remains in $doc: $command"
@@ -106,10 +102,16 @@ grep -Fq -- '--role' "$INSTALLER" || fail 'installer lacks --role flag'
 for value in coordinator worker both; do
   grep -Fq "$value" "$INSTALLER" || fail "installer lacks role value: $value"
 done
-grep -Fq 'deploy/skills/agent-dispatch/SKILL.md' "$INSTALLER" ||
+grep -Fq 'skills/agent-dispatch/SKILL.md' "$INSTALLER" ||
   fail 'installer lacks dispatch skill source'
-grep -Fq 'deploy/skills/agent-worker/SKILL.md' "$INSTALLER" ||
+grep -Fq 'skills/agent-worker/SKILL.md' "$INSTALLER" ||
   fail 'installer lacks worker skill source'
+if grep -Fq 'deploy/skills/' "$INSTALLER"; then
+  fail 'installer still uses the old skill location'
+fi
+if grep -Fq 'AGENTS.global.md' "$INSTALLER"; then
+  fail 'installer still references the removed global rules template'
+fi
 if grep -q 'check_source "$repo_root/AGENTS.md"' "$INSTALLER"; then
   fail 'installer requires internal AGENTS.md'
 fi

@@ -14,8 +14,8 @@ operations through SSH; they do not contain a local task database.
 | --- | --- |
 | `scripts/` | `ao` wrapper, board rendering, handoff, close, and maintenance tools |
 | `scripts/tests/` | Shell and Python suites for offline behavior checks |
-| `deploy/skills/agent-dispatch/` | Published coordinator skill |
-| `deploy/skills/agent-worker/` | Published worker skill |
+| `skills/agent-dispatch/` | Published coordinator skill |
+| `skills/agent-worker/` | Published worker skill |
 | `deploy/` | Installer, host configuration examples, launchd templates, and reminders |
 | `config/` | Public configuration examples; local config files are ignored |
 | `.beads/` | Authority-only beads database and runtime state |
@@ -51,10 +51,11 @@ published skill boundary, required heading, template, or installer contract.
 
 ## Deployment development
 
-`deploy/install.sh` is the single install path. It configures authority or
-client mode, links the selected skills, installs the `ao` command, and links the
-machine-level global rules template. Keep the installer idempotent, safe for an
-existing copied skill, and testable in a temporary `HOME`.
+`deploy/install.sh` is the quick-setup path. It configures authority or client
+mode, links the selected skills, and installs the `ao` command. Managed skill
+installation uses `npx skills add` from the repository root. Keep the installer
+idempotent, safe for an existing copied skill, and testable in a temporary
+`HOME`.
 
 Skill deliverables live independently from internal project conventions. A
 published skill must be usable without reading this repository's developer
