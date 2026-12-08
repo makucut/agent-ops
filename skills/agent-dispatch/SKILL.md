@@ -104,6 +104,28 @@ Use when: the issue belongs to another project or requires human decision.
 - Do NOT dispatch a worker into another project without human authorization
 - Examples: environment errors in a dependency, bugs in another product, infrastructure changes
 
+## Dispatch channels
+
+Two channels exist for reaching a worker. They share the same task board for
+audit but use different communication mechanisms.
+
+| Channel | Tool | Use when |
+|---------|------|----------|
+| Subagent | `spawn_agent` / `send_input` | Worker runs on the same machine as the coordinator (e.g., Codex spawning a sub-model) |
+| External CLI | `ao dispatch` | Worker is a separate process (e.g., OpenCode with a different model) |
+
+Subagents bypass `ao dispatch` entirely. The coordinator creates the task,
+writes the dispatch comment, and sends the task ID directly to the subagent
+through the platform's built-in agent system. `ao dispatch` is for external
+CLI workers only.
+
+`ao reply` works for both channels when the recipient has a known session ID
+stored in task metadata.
+
+IMPORTANT: Subagents do NOT go through `ao dispatch`. If you are dispatching
+to a subagent, create the task, write the dispatch comment, and use
+`spawn_agent` directly. Do not call `ao dispatch` for subagent work.
+
 ## Review policy
 
 The owner may review its own work or delegate review. External review is

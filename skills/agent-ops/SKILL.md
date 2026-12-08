@@ -125,7 +125,7 @@ other task-state change is the acknowledgement; a queued message is not.
    record. A daily verified-close job may close only a final `result status: ok`
    followed by a matching `PASS` verdict.
 
-There is no hourly polling, automatic assignment, or automatic reopening.
+There is no hourly polling, automatic assignment, or automatic reopening. Subagent dispatch uses the platform's built-in agent system, not `ao dispatch`.
 
 ## Task-ID handoff and delivery
 
