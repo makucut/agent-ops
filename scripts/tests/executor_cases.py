@@ -394,6 +394,10 @@ raise SystemExit(int(os.environ.get("FAKE_CLAUDE_EXEC_RC", "0")))
         with open(self.presets, encoding="utf-8") as handle:
             self.assertIn("ego-browser", handle.read())
 
+    def test_executor_preset_is_published_by_npm_package(self):
+        package = read_json(os.path.join(ROOT, "package.json"))
+        self.assertIn("config/executor-presets.json", package.get("files", []))
+
     def test_preset_validation_fails_closed(self):
         self.refresh()
         self.write_custom_presets()

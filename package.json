@@ -8,6 +8,7 @@
   "files": [
     "bin/ao.js",
     "scripts/",
+    "config/executor-presets.json",
     "config/agentops.conf.example",
     "config/agentops-workers.json.example",
     "config/agentops-routes.json.example",
