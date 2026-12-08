@@ -80,6 +80,7 @@ ao claim <id> --worker model/client@machine
 ao release <id> --reason "reason and next step"
 ao comment <id> --stdin
 ao heartbeat-safe <id>
+ao handoff-inherit <main-id> --session <new-session-id>
 ```
 
 `board` shows all doing, review, and blocked tasks, the newest eight todo items,
@@ -126,6 +127,12 @@ other task-state change is the acknowledgement; a queued message is not.
    followed by a matching `PASS` verdict.
 
 There is no hourly polling, automatic assignment, or automatic reopening. Subagent dispatch uses the platform's built-in agent system, not `ao dispatch`.
+
+When a human main task needs a new coordinator session, the new coordinator
+runs `ao handoff-inherit`. The old coordinator does not need to be online. The
+command reads the old route from the main task, replaces coordinator routing on
+the main and active subtasks, and leaves worker, reviewer, and closed-task
+history unchanged.
 
 ## Task-ID handoff and delivery
 
@@ -204,6 +211,22 @@ next: Owner should confirm the target host before reclaiming.
 A close record includes the owner, actual closer, worker, reason, evidence, and
 checker diagnostic. The owner or human decides closure; the actor executing the
 decision may differ. A human closure request must not be refused.
+
+### inherit
+
+```handoff inherit
+task: <main-id>
+old-actor: <old-actor>
+new-actor: <new-actor>
+old-session-fingerprint: <short-hash>
+new-session-fingerprint: <short-hash>
+signature: <model/client@machine>
+subtasks: <comma-separated-ids-or-none>
+```
+
+Raw session IDs stay in task metadata and are never copied into a public
+handoff document. A project may provide `SOUL.md` for its non-technical
+communication and decision conventions.
 
 ### owner instruction
 

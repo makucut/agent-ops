@@ -8,6 +8,12 @@ deliverables. It is not a product application repository.
 The authority host owns the beads database. Client checkouts route task
 operations through SSH; they do not contain a local task database.
 
+Read `SOUL.md` before planning, delegating, or preparing a coordinator handoff.
+It contains the project's non-technical conventions: the human's role, reporting
+style, decision boundaries, delegation preference, and explicit non-goals.
+Keep `SOUL.md` as the single non-technical agreement; do not copy its contents
+into every Markdown file.
+
 ## Repository structure
 
 | Path | Purpose |
@@ -23,6 +29,7 @@ operations through SSH; they do not contain a local task database.
 | `TASKS.md` | Generated read-only board |
 | `handoffs/` | Synchronized handoff documents |
 | `reports/` | Authority-local operational reports |
+| `SOUL.md` | Non-technical project character and collaboration agreement |
 
 For Agent Ops protocol and usage, see the installed skills: `agent-ops` (base),
 `agent-dispatch` (coordinator), and `agent-worker` (worker). Those skills are

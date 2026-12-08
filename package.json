@@ -13,7 +13,8 @@
     "config/agentops-routes.json.example",
     "skills/",
     "deploy/install.sh",
-    "AGENTS.md"
+    "AGENTS.md",
+    "SOUL.md"
   ],
   "license": "MIT",
   "repository": {

@@ -32,7 +32,7 @@ review remains advisory.
 ```text
                          Git: one canonical repository
                     ┌────────────────────────────────┐
-                    │ AGENTS.md  scripts/  config/   │
+                    │ AGENTS.md  SOUL.md  scripts/   │
                     └───────────────┬────────────────┘
                                     │
               ┌─────────────────────┴─────────────────────┐
@@ -68,11 +68,18 @@ Read [INSTALL.md](INSTALL.md). The intended flow is interactive and small:
 The installer links skills and the `ao` command back to the Git checkout. It
 does not copy them into another directory. All skills live under `skills/`;
 `npx skills add` from the repository root discovers `agent-ops`,
-`agent-dispatch`, and `agent-worker`. After the first install, update with:
+`agent-dispatch`, and `agent-worker`.
+
+For the NPX distribution, the CLI and Skills update separately:
 
 ```sh
-git pull --ff-only
+npx @viqun/agent-ops@latest --help
+npx skills update
 ```
+
+Updating the Skills does not update the CLI. Publish and verify the npm package
+before updating installed Skills. Read [`SOUL.md`](SOUL.md) for the project's
+non-technical collaboration and reporting agreement.
 
 ## Daily use
 
@@ -139,6 +146,28 @@ when the work is done.
 The board shows `Kind` next to the task. An explicit metadata `kind` wins; a
 task with `parent` is shown as `subtask`; unclassified tasks are shown as
 `task`.
+
+## Coordinator handoff
+
+Long coordinator sessions eventually lose useful context. The old coordinator
+updates the roadmap, closes completed work, updates the handoff document, leaves
+its session reference on the human main task, and stops. The human opens a new
+session and gives the new coordinator the handoff document.
+
+The new coordinator reads `SOUL.md` when present, the roadmap, the handoff
+document, task details, and the live board, then runs:
+
+```sh
+ao handoff-inherit <main-id> --session <new-session-id>
+```
+
+The command replaces coordinator routing on the main task and active subtasks.
+It does not close the main task or change worker, reviewer, or closed-task
+history. The old coordinator does not need to be online.
+
+Public handoff documents include the main task ID, old actor, visible
+signature, session fingerprint, and lookup command. Raw session IDs stay in
+private task metadata.
 
 ## Cross-session work
 

@@ -112,20 +112,26 @@ AGENTOPS_SSH_REPO='~/agent-ops'
 
 ## Updates
 
-Do not copy skill files or protocol files between machines. Both roles use
-symlinks into the checkout:
+For the NPX distribution, update the CLI and Skills separately. Publishing or
+fetching a new CLI does not update already installed Skill files:
+
+```sh
+npx @viqun/agent-ops@latest --help
+npx skills update
+```
+
+For a development checkout that the installer links locally, update the
+checkout as before:
 
 ```sh
 git pull --ff-only
 ```
 
-The next agent session sees the updated repository immediately. If a global
-rules file already exists and is not managed by the installer, the installer
-leaves it unchanged and prints its path; merge it manually once.
-
-The checkout is the canonical source. Machine-specific values belong only in
-the ignored `config/agentops.conf` and `config/agentops-routes.json`; they are
-not maintained in a second skill or protocol copy.
+Do not copy skill files or protocol files between machines. Read
+[`SOUL.md`](SOUL.md) before planning or handing off a coordinator session.
+Machine-specific values belong only in the ignored `config/agentops.conf` and
+`config/agentops-routes.json`; they are not maintained in a second skill or
+protocol copy.
 
 ## Contract
 

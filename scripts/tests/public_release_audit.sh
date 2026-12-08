@@ -21,9 +21,9 @@ fail() {
 
 for required in README.md README.zh-CN.md INSTALL.md LICENSE CONTRIBUTING.md \
   SECURITY.md skills/agent-ops/SKILL.md skills/agent-dispatch/SKILL.md \
-  skills/agent-worker/SKILL.md AGENTS.md config/agentops.conf.example \
+  skills/agent-worker/SKILL.md AGENTS.md SOUL.md config/agentops.conf.example \
   config/agentops-routes.json.example deploy/install.sh \
-  scripts/agentops_bd.sh scripts/agentops_notify.py \
+  scripts/agentops_bd.sh scripts/agentops_inherit.py scripts/agentops_notify.py \
   scripts/tests/run_all.sh .github/workflows/tests.yml; do
   if [ -f "$required" ]; then
     ok "required file: $required"
@@ -35,7 +35,8 @@ done
 for executable in deploy/install.sh deploy/reminders/build_app.sh \
   scripts/agentops_bd.sh scripts/agentops_heartbeat.sh \
   scripts/bd_maintenance.sh scripts/bd_sync.sh scripts/close_verified.py \
-  scripts/close_verified.sh scripts/handoff_check.py scripts/handoff_close.py \
+  scripts/close_verified.sh scripts/agentops_inherit.py \
+  scripts/handoff_check.py scripts/handoff_close.py \
   scripts/tasks_view.py scripts/tests/run_all.sh \
   scripts/tests/public_release_audit.sh; do
   if [ -x "$executable" ]; then

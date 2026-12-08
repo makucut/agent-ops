@@ -7,6 +7,7 @@ AGENTS="$ROOT/AGENTS.md"
 BASE_SKILL="$ROOT/skills/agent-ops/SKILL.md"
 DISPATCH_SKILL="$ROOT/skills/agent-dispatch/SKILL.md"
 WORKER_SKILL="$ROOT/skills/agent-worker/SKILL.md"
+SOUL="$ROOT/SOUL.md"
 INSTALLER="$ROOT/deploy/install.sh"
 
 fail() {
@@ -36,11 +37,13 @@ contains "$BASE_SKILL" '```handoff result' 'agent-ops lacks the result template'
 contains "$BASE_SKILL" 'ao board' 'agent-ops lacks board commands'
 contains "$BASE_SKILL" 'AGENTOPS_ACTOR' 'agent-ops lacks the audit actor rule'
 contains "$BASE_SKILL" '## Task structure' 'agent-ops lacks task structure'
+contains "$BASE_SKILL" 'ao handoff-inherit' 'agent-ops lacks coordinator inheritance'
+contains "$BASE_SKILL" '```handoff inherit' 'agent-ops lacks the inherit template'
 excludes "$BASE_SKILL" 'For detailed protocol' \
   'agent-ops still delegates to a detailed protocol file'
 excludes "$BASE_SKILL" 'AGENTS.md' \
   'agent-ops references internal project conventions'
-check_size "$BASE_SKILL" 250 'agent-ops SKILL.md'
+check_size "$BASE_SKILL" 300 'agent-ops SKILL.md'
 
 # Coordinator skill owns project and dispatch boundaries without developer rules.
 [ -f "$DISPATCH_SKILL" ] || fail 'agent-dispatch SKILL.md is missing'
@@ -48,6 +51,10 @@ contains "$DISPATCH_SKILL" '## Project boundary' \
   'agent-dispatch lacks project boundary'
 contains "$DISPATCH_SKILL" '## Cross-project authorization' \
   'agent-dispatch lacks cross-project authorization'
+contains "$DISPATCH_SKILL" '## Coordinator handoff' \
+  'agent-dispatch lacks coordinator handoff'
+contains "$DISPATCH_SKILL" 'ao handoff-inherit' \
+  'agent-dispatch lacks the inheritance command'
 contains "$DISPATCH_SKILL" '## Dispatch flow' 'agent-dispatch lacks dispatch flow'
 contains "$DISPATCH_SKILL" '## Dispatch Strategy' 'agent-dispatch lacks dispatch strategy'
 for strategy in 'Private task' 'External task' 'Urgent execution' 'Awareness-only'; do
@@ -59,7 +66,7 @@ contains "$DISPATCH_SKILL" '## Incorrect examples' \
   'agent-dispatch lacks incorrect examples'
 excludes "$DISPATCH_SKILL" 'AGENTS.md' \
   'agent-dispatch references internal project conventions'
-check_size "$DISPATCH_SKILL" 180 'agent-dispatch SKILL.md'
+check_size "$DISPATCH_SKILL" 230 'agent-dispatch SKILL.md'
 
 # Worker skill owns claim, execution, and reporting boundaries.
 [ -f "$WORKER_SKILL" ] || fail 'agent-worker SKILL.md is missing'
@@ -78,6 +85,11 @@ check_size "$WORKER_SKILL" 120 'agent-worker SKILL.md'
 
 # The developer file is not a second external protocol.
 [ -f "$AGENTS" ] || fail 'internal AGENTS.md is missing'
+[ -f "$SOUL" ] || fail 'SOUL.md is missing'
+contains "$AGENTS" 'SOUL.md' 'internal AGENTS.md does not reference SOUL.md'
+contains "$SOUL" '协调者' 'SOUL.md lacks the coordinator agreement'
+contains "$SOUL" '委托' 'SOUL.md lacks the delegation agreement'
+excludes "$SOUL" 'ao handoff-inherit' 'SOUL.md contains command documentation'
 excludes "$AGENTS" 'handoff result' \
   'internal AGENTS.md leaks the result protocol'
 excludes "$AGENTS" 'AGENTOPS_ACTOR' \

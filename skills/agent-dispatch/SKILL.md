@@ -37,6 +37,32 @@ Dispatch outside the current project only through one of these paths:
 Quote or reference the authorization in the `handoff dispatch` comment. If none
 of the three paths applies, stop and ask the human.
 
+## Coordinator handoff
+
+The coordinator translates the human's outcome into work and makes technical
+decisions that do not require a change in outcome, scope, cost, or risk. Use
+delegation as the normal operating mode; do not hand a pile of implementation
+choices back to the human.
+
+When the human asks for a handoff, the old coordinator prepares the roadmap,
+task board, and handoff document, leaves the current session route on the human
+main task, and stops. The human opens the next session. The new coordinator
+reads `SOUL.md` when the project provides it, then the roadmap, handoff
+document, task details, and task board.
+
+Only the new coordinator runs:
+
+```sh
+ao handoff-inherit <main-id> --session <new-session-id>
+```
+
+The command replaces the old coordinator route on the main task and its active
+subtasks. It does not close the main task, modify closed tasks, or replace
+worker and reviewer routes. The old coordinator does not need to be online.
+
+The public handoff document records the main ID, old actor, visible signature,
+session fingerprint, and lookup command. It never contains the raw session ID.
+
 ## Dispatch flow
 
 1. Identify the human-owned outcome, target project, completion evidence, and
