@@ -85,6 +85,7 @@ Usage:
   agentops_bd.sh dispatch <issue-id> --worker <model/client@host> --session <id> --parent <main-id>
   agentops_bd.sh dispatch <issue-id> --worker <model/client@host> [--session <id>]
   agentops_bd.sh reply <issue-id> --message <text> [--session <id>]
+  agentops_bd.sh config [--role coordinator|worker] [...]
   agentops_bd.sh workers list|add|enable|disable [...]
   agentops_bd.sh notify <issue-id> --to coordinator|worker|reviewer
   agentops_bd.sh stats
@@ -166,7 +167,7 @@ esac
 
 needs_actor=true
 case "$1" in
-    --readonly|board|role|stats|workers) needs_actor=false ;;
+    --readonly|board|role|stats|workers|config) needs_actor=false ;;
 esac
 
 actor=${AGENTOPS_ACTOR:-}
@@ -193,6 +194,11 @@ case "$1" in
     workers)
         shift
         exec "$python_cmd" "$repo_root/scripts/agentops_workers.py" workers "$@"
+        ;;
+    config)
+        shift
+        exec "$python_cmd" "$repo_root/scripts/agentops_workers.py" config \
+            --ao "$script_path" "$@"
         ;;
     reply)
         shift
@@ -238,7 +244,7 @@ extract_child_id() {
     printf '%s\n' "$candidate"
 }
 
-if [ "$role" = authority ]; then
+if [ "$role" = authority ] || [ "$role" = worker ]; then
     cd "$repo_root" || exit 1
     if [ ! -d .beads ]; then
         echo "Agent Ops: no .beads directory in the authority checkout" >&2

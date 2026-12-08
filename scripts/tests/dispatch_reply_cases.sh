@@ -116,6 +116,12 @@ echo opencode-ack
 MOCK_OPENCODE_EOF
 chmod +x "$BIN/mock-opencode"
 
+cat >"$BIN/ssh" <<'MOCK_SSH_EOF'
+#!/bin/sh
+exit "${AGENTOPS_TEST_SSH_RC:-0}"
+MOCK_SSH_EOF
+chmod +x "$BIN/ssh"
+
 AUTH_WRAPPER="$AUTH/scripts/agentops_bd.sh"
 STATE="$TMP/state.json"
 BD_LOG="$TMP/bd.log"
@@ -124,6 +130,7 @@ WORKER_LOG="$TMP/worker.log"
 OPENCODE_LOG="$TMP/opencode.log"
 WORKERS_HOME="$TMP/worker-home"
 WORKERS_CONFIG="$WORKERS_HOME/.config/agent-ops/agentops-workers.json"
+SETUP_CONF="$WORKERS_HOME/.config/agent-ops/agentops.conf"
 export REAL_PYTHON
 
 reset_fixtures() { # status assignee metadata-json
@@ -153,6 +160,8 @@ STATE_PY_EOF
 
 noauth_env() {
   env -u AGENTOPS_ACTOR \
+    AGENTOPS_CONFIG= \
+    AGENTOPS_CONFIG= \
     AGENTOPS_BD_BIN="$BIN/bd" \
     AGENTOPS_PYTHON_BIN="$BIN/python" \
     AGENTOPS_WORKERS_CONFIG="$WORKERS_CONFIG" \
@@ -344,6 +353,130 @@ if [ ! -s "$COMMENTS" ]; then
 else
   fail "non-participant reply wrote a comment"
 fi
+
+echo "== ao config setup =="
+"$REAL_PYTHON" - "$SETUP_CONF" "$WORKERS_CONFIG" <<'CLEAN_CONFIG_PY_EOF'
+import os
+import sys
+
+for path in sys.argv[1:]:
+    try:
+        os.unlink(path)
+    except FileNotFoundError:
+        pass
+CLEAN_CONFIG_PY_EOF
+
+RC=$(run_rc auth_env "$AUTH_WRAPPER" config \
+  --role coordinator --ssh-host test-host)
+expect_rc 0 "$RC" "coordinator config writes without prompts"
+contains "$SETUP_CONF" "coordinator config records its role" "role=coordinator"
+contains "$SETUP_CONF" "coordinator config records the SSH host" "ssh_host=test-host"
+contains "$SETUP_CONF" "coordinator config records the default repository" \
+  "remote_repo=~/agent-ops"
+if "$REAL_PYTHON" - "$WORKERS_CONFIG" <<'EMPTY_REGISTRY_PY_EOF'
+import json
+import sys
+
+with open(sys.argv[1], encoding="utf-8") as handle:
+    data = json.load(handle)
+raise SystemExit(0 if data == {"workers": {}} else 1)
+EMPTY_REGISTRY_PY_EOF
+then
+  ok "coordinator config writes an empty worker registry"
+else
+  fail "coordinator config worker registry is wrong"
+fi
+
+RC=$(run_rc auth_env "$AUTH_WRAPPER" config \
+  --role worker --overwrite)
+expect_rc 0 "$RC" "worker config writes without SSH prompts"
+contains "$SETUP_CONF" "worker config records its role" "role=worker"
+if ! grep -q '^ssh_host=' "$SETUP_CONF" &&
+   ! grep -q '^remote_repo=' "$SETUP_CONF"; then
+  ok "worker config omits authority connection fields"
+else
+  fail "worker config includes authority-only fields"
+fi
+
+RC=$(run_rc auth_env "$AUTH_WRAPPER" config \
+  --role worker --overwrite \
+  --workers 'opencode/test-model@machine')
+expect_rc 0 "$RC" "opencode worker command is generated"
+if "$REAL_PYTHON" - "$WORKERS_CONFIG" <<'OPENCODE_REGISTRY_PY_EOF'
+import json
+import sys
+
+with open(sys.argv[1], encoding="utf-8") as handle:
+    row = json.load(handle)["workers"]["opencode/test-model@machine"]
+raise SystemExit(
+    0 if row["command"] == "opencode run --model alibaba-cn/test-model" else 1
+)
+OPENCODE_REGISTRY_PY_EOF
+then
+  ok "opencode setup auto-generates its CLI command"
+else
+  fail "opencode worker command was not generated"
+fi
+
+RC=$(run_rc auth_env "$AUTH_WRAPPER" config \
+  --role worker --overwrite \
+  --workers 'test/model@machine' \
+  --command 'custom worker command')
+expect_rc 0 "$RC" "custom worker command is accepted"
+if "$REAL_PYTHON" - "$WORKERS_CONFIG" <<'CUSTOM_REGISTRY_PY_EOF'
+import json
+import sys
+
+with open(sys.argv[1], encoding="utf-8") as handle:
+    row = json.load(handle)["workers"]["test/model@machine"]
+raise SystemExit(0 if row["command"] == "custom worker command" else 1)
+CUSTOM_REGISTRY_PY_EOF
+then
+  ok "custom worker command is stored in the registry"
+else
+  fail "custom worker command was not stored"
+fi
+
+RC=$(run_rc auth_env "$AUTH_WRAPPER" config \
+  --role coordinator --overwrite)
+expect_rc 1 "$RC" "coordinator setup rejects a missing SSH host"
+contains "$TMP/output" "missing SSH host is rejected" \
+  "coordinator setup requires --ssh-host"
+
+RC=$(run_rc auth_env "$AUTH_WRAPPER" config \
+  --role worker --overwrite \
+  --workers 'invalid-signature')
+expect_rc 1 "$RC" "config rejects an invalid worker signature"
+contains "$TMP/output" "invalid worker signature is rejected" \
+  "worker signature must look like model/client@machine"
+
+RC=$(run_rc auth_env "$AUTH_WRAPPER" config \
+  --role worker --overwrite \
+  --workers 'test/model@machine')
+expect_rc 1 "$RC" "non-opencode worker requires a command"
+contains "$TMP/output" "missing non-opencode command is rejected" \
+  "needs --command or an interactive command"
+
+run_config_rc() { # input command...
+  input=$1
+  shift
+  printf '%b\n' "$input" | "$@" >"$TMP/output" 2>&1
+  printf '%s' "$?"
+}
+
+RC=$(run_config_rc 'n' auth_env "$AUTH_WRAPPER" config)
+expect_rc 0 "$RC" "overwrite prompt accepts no"
+contains "$TMP/output" "overwrite prompt is shown" "overwrite? [y/N]:"
+contains "$TMP/output" "declined overwrite cancels setup" "Setup cancelled."
+contains "$SETUP_CONF" "declined overwrite preserves worker role" "role=worker"
+
+RC=$(run_config_rc 'y\n1\ntest-host\n\n' \
+  auth_env "$AUTH_WRAPPER" config)
+expect_rc 0 "$RC" "overwrite prompt accepts yes and completes setup"
+contains "$SETUP_CONF" "accepted overwrite writes coordinator role" \
+  "role=coordinator"
+contains "$TMP/output" "accepted overwrite completes setup" \
+  'Setup complete. Run `ao workers list` to verify.'
 
 printf '\ndispatch/reply cases: PASS=%s FAIL=%s\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]
