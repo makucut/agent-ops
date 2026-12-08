@@ -122,10 +122,12 @@ BD_LOG="$TMP/bd.log"
 COMMENTS="$TMP/comments.txt"
 WORKER_LOG="$TMP/worker.log"
 OPENCODE_LOG="$TMP/opencode.log"
-WORKERS_CONFIG="$TMP/workers.json"
+WORKERS_HOME="$TMP/worker-home"
+WORKERS_CONFIG="$WORKERS_HOME/.config/agent-ops/agentops-workers.json"
 export REAL_PYTHON
 
 reset_fixtures() { # status assignee metadata-json
+  mkdir -p "$WORKERS_HOME/.config/agent-ops"
   : >"$BD_LOG"
   : >"$COMMENTS"
   : >"$WORKER_LOG"
@@ -163,6 +165,7 @@ noauth_env() {
 
 auth_env() {
   env \
+    HOME="$WORKERS_HOME" \
     AGENTOPS_ACTOR="${AGENTOPS_ACTOR:-coord-actor}" \
     AGENTOPS_BD_BIN="$BIN/bd" \
     AGENTOPS_PYTHON_BIN="$BIN/python" \
@@ -207,6 +210,11 @@ then
   ok "added worker is enabled and stores the command"
 else
   fail "added worker data is wrong"
+fi
+if [ -f "$WORKERS_CONFIG" ] && [ ! -e "$AUTH/config/agentops-workers.json" ]; then
+  ok "worker registry resolves from the XDG directory"
+else
+  fail "worker registry did not use the XDG directory"
 fi
 
 RC=$(run_rc auth_env "$AUTH_WRAPPER" workers list)

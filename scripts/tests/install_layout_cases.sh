@@ -55,6 +55,7 @@ run_install() {
   skill_selection=${1:-both}
   HOME="$HOME_DIR" \
   PATH="$BIN:$PATH" \
+  AGENTOPS_CONFIG= \
   AGENTOPS_SKILLS_DIR="$HOME_DIR/.codex/skills" \
     sh "$FIXTURE/deploy/install.sh" \
       --role "$skill_selection" \
@@ -64,6 +65,7 @@ run_install() {
 run_authority_install() {
   HOME="$HOME_DIR" \
   PATH="$BIN:$PATH" \
+  AGENTOPS_CONFIG= \
   AGENTOPS_BD_BIN="$BIN/bd" \
   AGENTOPS_SKILLS_DIR="$HOME_DIR/.codex/skills" \
     sh "$FIXTURE/deploy/install.sh" \
@@ -101,11 +103,14 @@ else
   fail "existing personal rules were overwritten"
 fi
 
-if grep -Fxq 'role=client' "$FIXTURE/config/agentops.conf" &&
-   grep -Fxq 'ssh_host=agent-ops-server' "$FIXTURE/config/agentops.conf"; then
-  ok "installer writes machine-local client configuration"
+XDG_CONF="$HOME_DIR/.config/agent-ops/agentops.conf"
+if [ -f "$XDG_CONF" ] &&
+   grep -Fxq 'role=client' "$XDG_CONF" &&
+   grep -Fxq 'ssh_host=agent-ops-server' "$XDG_CONF" &&
+   [ ! -e "$FIXTURE/config/agentops.conf" ]; then
+  ok "installer writes machine-local client configuration under XDG"
 else
-  fail "client configuration is missing"
+  fail "client configuration is missing or written to the checkout"
 fi
 
 printf '\nlocal-change\n' >>"$FIXTURE/skills/agent-ops/SKILL.md"
@@ -175,8 +180,9 @@ else
 fi
 
 if [ -d "$FIXTURE/.beads" ] &&
-   grep -Fxq 'role=authority' "$FIXTURE/config/agentops.conf"; then
-  ok "authority install leaves a usable local database and configuration"
+   grep -Fxq 'role=authority' "$XDG_CONF" &&
+   [ ! -e "$FIXTURE/config/agentops.conf" ]; then
+  ok "authority install leaves a usable local database and XDG configuration"
 else
   fail "authority installation is incomplete"
 fi

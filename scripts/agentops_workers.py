@@ -14,6 +14,9 @@ SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(SCRIPT_DIR)
 DEFAULT_AO = os.path.join(SCRIPT_DIR, "agentops_bd.sh")
 DEFAULT_WORKERS_CONFIG = os.path.join(ROOT, "config", "agentops-workers.json")
+DEFAULT_XDG_WORKERS_CONFIG = os.path.expanduser(
+    "~/.config/agent-ops/agentops-workers.json"
+)
 DEFAULT_TIMEOUT = 120.0
 
 
@@ -100,7 +103,12 @@ def parse_worker_signature(signature):
 
 
 def config_path():
-    return os.environ.get("AGENTOPS_WORKERS_CONFIG") or DEFAULT_WORKERS_CONFIG
+    configured = os.environ.get("AGENTOPS_WORKERS_CONFIG")
+    if configured:
+        return configured
+    if os.path.isfile(DEFAULT_XDG_WORKERS_CONFIG):
+        return DEFAULT_XDG_WORKERS_CONFIG
+    return DEFAULT_WORKERS_CONFIG
 
 
 def load_registry(path=None):

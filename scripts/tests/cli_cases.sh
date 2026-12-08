@@ -152,6 +152,7 @@ auth_env() {
   fi
   if [ "$unset_actor" -eq 1 ]; then
     env -u AGENTOPS_ACTOR \
+      HOME="$AUTH" \
       AGENTOPS_BD_BIN="$BIN/bd" \
       AGENTOPS_PYTHON_BIN="$BIN/python" \
       FAKE_BD_LOG="$BD_LOG" \
@@ -161,6 +162,7 @@ auth_env() {
       "$@"
   else
     env \
+      HOME="$AUTH" \
       AGENTOPS_BD_BIN="$BIN/bd" \
       AGENTOPS_PYTHON_BIN="$BIN/python" \
       FAKE_BD_LOG="$BD_LOG" \
@@ -354,12 +356,14 @@ client_env() {
   fi
   if [ "$unset_actor" -eq 1 ]; then
     env -u AGENTOPS_ACTOR \
+      HOME="$CLIENT" \
       PATH="$BIN:$PATH" \
       AGENTOPS_TEST_SSH_ARGS="$SSH_ARGS" \
       FAKE_STATE="$STATE" \
       "$@"
   else
     env \
+      HOME="$CLIENT" \
       PATH="$BIN:$PATH" \
       AGENTOPS_TEST_SSH_ARGS="$SSH_ARGS" \
       FAKE_STATE="$STATE" \
@@ -442,6 +446,48 @@ if [ ! -e "$SSH_ARGS" ]; then
   ok "actor-free client write does not open SSH"
 else
   fail "actor-free client write still opened SSH"
+fi
+
+echo "== D: XDG and fallback config resolution =="
+XDG_HOME="$TMP/xdg-home"
+mkdir -p "$XDG_HOME/scripts" "$XDG_HOME/.config/agent-ops"
+cp "$WRAPPER" "$XDG_HOME/scripts/agentops_bd.sh"
+cat >"$XDG_HOME/.config/agent-ops/agentops.conf" <<'EOF'
+role=authority
+EOF
+RC=$(run_rc env -u AGENTOPS_ACTOR -u AGENTOPS_CONFIG \
+  HOME="$XDG_HOME" "$XDG_HOME/scripts/agentops_bd.sh" role)
+expect_rc 0 "$RC" "wrapper reads the XDG config"
+if [ "$(cat "$TMP/output")" = authority ]; then
+  ok "XDG config supplies authority role"
+else
+  fail "XDG config was not selected"
+fi
+
+cat >"$TMP/env-config" <<'EOF'
+role=authority
+EOF
+RC=$(run_rc env -u AGENTOPS_ACTOR \
+  HOME="$XDG_HOME" \
+  AGENTOPS_CONFIG="$TMP/env-config" \
+  "$XDG_HOME/scripts/agentops_bd.sh" role)
+expect_rc 0 "$RC" "env override works"
+if [ "$(cat "$TMP/output")" = authority ]; then
+  ok "environment config wins over XDG"
+else
+  fail "environment config did not override XDG"
+fi
+
+AUTO_HOME="$TMP/auto-home"
+mkdir -p "$AUTO_HOME/scripts"
+cp "$WRAPPER" "$AUTO_HOME/scripts/agentops_bd.sh"
+RC=$(run_rc env -u AGENTOPS_ACTOR -u AGENTOPS_CONFIG \
+  HOME="$AUTO_HOME" "$AUTO_HOME/scripts/agentops_bd.sh" role)
+expect_rc 0 "$RC" "no-config auto-detection works"
+if [ "$(cat "$TMP/output")" = client ]; then
+  ok "missing config and database defaults to client"
+else
+  fail "missing config did not default to client"
 fi
 
 printf '\ncli_cases: PASS=%s FAIL=%s\n' "$PASS" "$FAIL"

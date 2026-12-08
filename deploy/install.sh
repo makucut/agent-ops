@@ -10,7 +10,7 @@ Usage:
     --ssh-host <alias-or-user@host> [--remote-repo <path>]
 
 Environment:
-  AGENTOPS_CONFIG          Override the config path (default: config/agentops.conf)
+  AGENTOPS_CONFIG          Override the config path (default: ~/.config/agent-ops/agentops.conf)
   AGENTOPS_SKILLS_DIR      Install the skill into one custom skills directory
   AGENTOPS_BIN_DIR         Override the ao command directory (default: ~/.local/bin)
   AGENTOPS_BACKUP_DIR      Override the backup directory
@@ -95,7 +95,7 @@ uid_num=$(id -u)
 
 script_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 repo_root=$(CDPATH='' cd -- "$script_dir/.." && pwd)
-config=${AGENTOPS_CONFIG:-"$repo_root/config/agentops.conf"}
+config=${AGENTOPS_CONFIG:-"$HOME/.config/agent-ops/agentops.conf"}
 skills_dir=${AGENTOPS_SKILLS_DIR:-}
 bin_dir=${AGENTOPS_BIN_DIR:-"$HOME/.local/bin"}
 backup_root=${AGENTOPS_BACKUP_DIR:-"$HOME/.local/state/agent-ops/backups"}

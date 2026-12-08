@@ -1,0 +1,22 @@
+{
+  "name": "@makucut/agent-ops",
+  "version": "0.1.0",
+  "description": "Agent Ops task coordination CLI",
+  "bin": {
+    "ao": "./scripts/agentops_bd.sh"
+  },
+  "files": [
+    "scripts/",
+    "config/agentops.conf.example",
+    "config/agentops-workers.json.example",
+    "config/agentops-routes.json.example",
+    "skills/",
+    "deploy/install.sh",
+    "AGENTS.md"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/makucut/agent-ops.git"
+  }
+}

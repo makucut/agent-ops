@@ -14,7 +14,14 @@ while [ -L "$script_path" ]; do
 done
 script_dir=$(CDPATH='' cd -- "$(dirname -- "$script_path")" && pwd)
 repo_root=$(CDPATH='' cd -- "$script_dir/.." && pwd)
-conf=${AGENTOPS_CONFIG:-"$repo_root/config/agentops.conf"}
+conf=${AGENTOPS_CONFIG:-}
+if [ -z "$conf" ]; then
+    if [ -r "$HOME/.config/agent-ops/agentops.conf" ]; then
+        conf="$HOME/.config/agent-ops/agentops.conf"
+    elif [ -r "$repo_root/config/agentops.conf" ]; then
+        conf="$repo_root/config/agentops.conf"
+    fi
+fi
 role=
 ssh_host=
 remote_repo=
