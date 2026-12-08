@@ -20,7 +20,8 @@ fail() {
 }
 
 for required in README.md README.zh-CN.md INSTALL.md LICENSE CONTRIBUTING.md \
-  SECURITY.md SKILL.md AGENTS.md config/agentops.conf.example \
+  SECURITY.md skills/agent-ops/SKILL.md skills/agent-dispatch/SKILL.md \
+  skills/agent-worker/SKILL.md AGENTS.md config/agentops.conf.example \
   config/agentops-routes.json.example deploy/install.sh \
   scripts/agentops_bd.sh scripts/agentops_notify.py \
   scripts/tests/run_all.sh .github/workflows/tests.yml; do

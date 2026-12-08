@@ -101,7 +101,7 @@ bin_dir=${AGENTOPS_BIN_DIR:-"$HOME/.local/bin"}
 backup_root=${AGENTOPS_BACKUP_DIR:-"$HOME/.local/state/agent-ops/backups"}
 wrapper="$repo_root/scripts/agentops_bd.sh"
 
-check_source "$repo_root/SKILL.md"
+check_source "$repo_root/skills/agent-ops/SKILL.md"
 check_source "$wrapper"
 check_source "$repo_root/skills/agent-dispatch/SKILL.md"
 check_source "$repo_root/skills/agent-worker/SKILL.md"
@@ -204,7 +204,7 @@ else
 fi
 
 for skills_root in $skills_roots; do
-  link_path "$repo_root/SKILL.md" "$skills_root/agent-ops"
+  link_path "$repo_root/skills/agent-ops/SKILL.md" "$skills_root/agent-ops"
   case "$skill_role" in
     coordinator|both)
       link_path "$repo_root/skills/agent-dispatch/SKILL.md" \

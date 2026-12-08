@@ -66,8 +66,9 @@ Read [INSTALL.md](INSTALL.md). The intended flow is interactive and small:
 5. The authority runs the full installation.
 
 The installer links skills and the `ao` command back to the Git checkout. It
-does not copy them into another directory. For managed skill discovery, use
-`npx skills add` from the repository root. After the first install, update with:
+does not copy them into another directory. All skills live under `skills/`;
+`npx skills add` from the repository root discovers `agent-ops`,
+`agent-dispatch`, and `agent-worker`. After the first install, update with:
 
 ```sh
 git pull --ff-only

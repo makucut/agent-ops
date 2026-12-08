@@ -14,6 +14,7 @@ operations through SSH; they do not contain a local task database.
 | --- | --- |
 | `scripts/` | `ao` wrapper, board rendering, handoff, close, and maintenance tools |
 | `scripts/tests/` | Shell and Python suites for offline behavior checks |
+| `skills/agent-ops/` | Published universal base skill |
 | `skills/agent-dispatch/` | Published coordinator skill |
 | `skills/agent-worker/` | Published worker skill |
 | `deploy/` | Installer, host configuration examples, launchd templates, and reminders |

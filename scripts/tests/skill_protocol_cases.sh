@@ -4,7 +4,7 @@ set -euo pipefail
 
 ROOT=$(CDPATH='' cd -- "$(dirname "$0")/../.." && pwd)
 AGENTS="$ROOT/AGENTS.md"
-BASE_SKILL="$ROOT/SKILL.md"
+BASE_SKILL="$ROOT/skills/agent-ops/SKILL.md"
 DISPATCH_SKILL="$ROOT/skills/agent-dispatch/SKILL.md"
 WORKER_SKILL="$ROOT/skills/agent-worker/SKILL.md"
 INSTALLER="$ROOT/deploy/install.sh"

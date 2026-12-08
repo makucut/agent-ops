@@ -129,7 +129,8 @@ not maintained in a second skill or protocol copy.
 
 ## Contract
 
-- One `agent-ops` skill is the only task skill in this repository.
+- Skills live under `skills/`: `agent-ops` is the universal base; `agent-dispatch`
+  and `agent-worker` define role boundaries.
 - Agents that also have the upstream `beads` skill still route task work
   through `ao`.
 - All task commands go through `ao`, which is

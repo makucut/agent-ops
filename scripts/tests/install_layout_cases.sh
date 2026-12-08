@@ -36,7 +36,7 @@ expect_link() { # path expected label
 }
 
 mkdir -p "$FIXTURE/config" "$HOME_DIR/.codex/skills/agent-ops" "$BIN"
-cp "$ROOT/SKILL.md" "$ROOT/AGENTS.md" "$ROOT/INSTALL.md" "$FIXTURE/"
+cp "$ROOT/AGENTS.md" "$ROOT/INSTALL.md" "$FIXTURE/"
 cp "$ROOT/config/agentops.conf.example" "$FIXTURE/config/"
 cp -R "$ROOT/scripts" "$ROOT/deploy" "$FIXTURE/"
 mkdir -p "$FIXTURE/skills"
@@ -77,7 +77,7 @@ else
   sed 's/^/       /' "$TMP/install.out"
 fi
 
-expect_link "$HOME_DIR/.codex/skills/agent-ops" "$FIXTURE/SKILL.md" \
+expect_link "$HOME_DIR/.codex/skills/agent-ops" "$FIXTURE/skills/agent-ops/SKILL.md" \
   "universal skill links to its checkout source"
 expect_link "$HOME_DIR/.codex/skills/agent-dispatch" \
   "$FIXTURE/skills/agent-dispatch/SKILL.md" \
@@ -108,7 +108,7 @@ else
   fail "client configuration is missing"
 fi
 
-printf '\nlocal-change\n' >>"$FIXTURE/SKILL.md"
+printf '\nlocal-change\n' >>"$FIXTURE/skills/agent-ops/SKILL.md"
 if grep -Fq 'local-change' "$HOME_DIR/.codex/skills/agent-ops"; then
   ok "editing the checkout updates the installed skill without copying"
 else
