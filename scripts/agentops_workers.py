@@ -631,6 +631,8 @@ def reply_role(issue, actor):
         return "coordinator", metadata
     if actor and actor in (worker, worker_actor):
         return "worker", metadata
+    if actor and actor == text(issue.get("assignee")):
+        return "worker", metadata
     return None, metadata
 
 

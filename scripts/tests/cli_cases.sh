@@ -343,10 +343,25 @@ RC=$(run_rc auth_env \
   AGENTOPS_NOW=2026-12-07T12:00:00Z \
   "$AUTH_WRAPPER" claim ao-cli --worker 'gpt-5/codex@server.local')
 expect_rc 0 "$RC" "claim with visible worker succeeds"
-if grep -Fxq 'actor=claim-actor update ao-cli --claim --set-metadata worker=gpt-5/codex@server.local --set-metadata worker_client=codex --set-metadata worker_machine=server.local --set-metadata work_started_at=2026-12-07T12:00:00Z --set-metadata last_heartbeat_at=2026-12-07T12:00:00Z' "$BD_LOG"; then
+if grep -Fxq 'actor=claim-actor update ao-cli --claim --set-metadata worker=gpt-5/codex@server.local --set-metadata worker_client=codex --set-metadata worker_machine=server.local --set-metadata worker_actor=claim-actor --set-metadata work_started_at=2026-12-07T12:00:00Z --set-metadata last_heartbeat_at=2026-12-07T12:00:00Z' "$BD_LOG"; then
   ok "claim records identity and timestamps in one write"
 else
   fail "claim was not a single write with metadata"
+fi
+
+reset_authority
+RC=$(run_rc auth_env \
+  AGENTOPS_ACTOR=claim-actor \
+  AGENTOPS_NOW=2026-12-07T12:00:30Z \
+  "$AUTH_WRAPPER" claim ao-cli \
+  --worker 'gpt-5/codex@server.local' \
+  --session claim-session)
+expect_rc 0 "$RC" "claim with session succeeds"
+if grep -q 'worker_actor=claim-actor' "$BD_LOG" &&
+   grep -q 'worker_session=claim-session' "$BD_LOG"; then
+  ok "claim with session records worker actor and route"
+else
+  fail "claim session metadata is incomplete"
 fi
 
 reset_authority

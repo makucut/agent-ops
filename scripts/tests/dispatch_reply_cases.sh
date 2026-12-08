@@ -424,6 +424,25 @@ contains "$COMMENTS" "reply audit records sender and recipient" \
 contains "$COMMENTS" "reply audit records the message" "message: ack"
 contains "$COMMENTS" "successful reply is marked delivered" "delivered: yes"
 
+reset_fixtures open "claimed-actor" \
+  '{"kind":"task","coordinator":"coord/deepseek-flash@test.local","coordinator_actor":"coord-actor","coordinator_session":"coord-session","coordinator_client":"opencode","worker":"worker/deepseek-flash@test.local"}'
+RC=$(run_rc auth_env AGENTOPS_ACTOR=claimed-actor \
+  "$AUTH_WRAPPER" reply ao-x --message "legacy claim fallback")
+expect_rc 0 "$RC" "assignee fallback fixes legacy claim without worker_actor"
+contains "$COMMENTS" "legacy claim reply is from worker" "reply_from: worker"
+contains "$COMMENTS" "legacy claim reply carries the message" \
+  "message: legacy claim fallback"
+
+reset_fixtures open "coord-actor" \
+  '{"kind":"subtask","coordinator":"coord/deepseek-flash@test.local","coordinator_actor":"coord-actor","coordinator_session":"coord-session","coordinator_client":"opencode","worker":"worker/deepseek-flash@test.local","worker_actor":"worker-actor","worker_session":"worker-session","worker_client":"opencode"}'
+RC=$(run_rc auth_env AGENTOPS_ACTOR=coord-actor \
+  "$AUTH_WRAPPER" reply ao-x --message "coordinator priority")
+expect_rc 0 "$RC" "explicit coordinator route wins over assignee fallback"
+contains "$COMMENTS" "coordinator priority keeps sender coordinator" \
+  "reply_from: coordinator"
+contains "$OPENCODE_LOG" "coordinator priority targets the worker session" \
+  "run --session worker-session coordinator priority"
+
 reset_fixtures closed "worker-actor" \
   '{"worker":"worker/deepseek-flash@test.local","worker_actor":"worker-actor"}'
 RC=$(run_rc env \
@@ -444,7 +463,7 @@ else
   fail "closed task reply wrote a comment"
 fi
 
-reset_fixtures open "other-actor" \
+reset_fixtures open "someone-else" \
   '{"kind":"task","coordinator":"coord/deepseek-flash@test.local","worker":"worker/deepseek-flash@test.local"}'
 RC=$(run_rc auth_env AGENTOPS_ACTOR=other-actor \
   "$AUTH_WRAPPER" reply ao-x --message ack)

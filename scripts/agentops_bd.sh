@@ -337,6 +337,7 @@ if [ "$role" = authority ] || [ "$role" = worker ]; then
                     --set-metadata "worker_client=$worker_client" \
                     --set-metadata "worker_machine=$worker_machine" \
                     --set-metadata "worker_session=$session" \
+                    --set-metadata "worker_actor=$actor" \
                     --set-metadata "work_started_at=$claimed_at" \
                     --set-metadata "last_heartbeat_at=$claimed_at"; then
                     echo "Agent Ops claim: issue claimed but worker metadata update failed" >&2
@@ -347,6 +348,7 @@ if [ "$role" = authority ] || [ "$role" = worker ]; then
                     --set-metadata "worker=$worker" \
                     --set-metadata "worker_client=$worker_client" \
                     --set-metadata "worker_machine=$worker_machine" \
+                    --set-metadata "worker_actor=$actor" \
                     --set-metadata "work_started_at=$claimed_at" \
                     --set-metadata "last_heartbeat_at=$claimed_at"; then
                     echo "Agent Ops claim: issue claimed but worker metadata update failed" >&2
