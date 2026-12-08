@@ -354,6 +354,18 @@ raise SystemExit(int(os.environ.get("FAKE_CLAUDE_EXEC_RC", "0")))
         shown = self.run_cli("inventory", "show")
         self.assertEqual(shown.returncode, 0, shown.stderr)
         self.assertEqual(json.loads(shown.stdout)["version"], 1)
+        shown_value = json.loads(shown.stdout)
+        self.assertEqual(
+            shown_value["mcp_servers"]["demo"]["config"]["env"]["TOKEN"],
+            "[redacted]",
+        )
+        self.assertEqual(
+            shown_value["mcp_servers"]["remote"]["config"]["headers"][
+                "Authorization"
+            ],
+            "[redacted]",
+        )
+        self.assertNotIn("placeholder", shown.stdout)
 
     def test_inventory_refresh_failure_preserves_existing_file(self):
         self.refresh()

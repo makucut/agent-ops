@@ -2,6 +2,7 @@
 """Manage isolated Claude Code executor profiles."""
 
 import argparse
+import copy
 import json
 import os
 import re
@@ -786,7 +787,20 @@ def diagnose_profile(name):
 
 
 def print_inventory(inventory):
-    print(json.dumps(inventory, ensure_ascii=True, indent=2, sort_keys=True))
+    public = copy.deepcopy(inventory)
+    for row in public.get("mcp_servers", {}).values():
+        if not isinstance(row, dict):
+            continue
+        config = row.get("config")
+        if not isinstance(config, dict):
+            continue
+        for section in ("headers", "env"):
+            values = config.get(section)
+            if isinstance(values, dict):
+                config[section] = {
+                    key: "[redacted]" for key in values if isinstance(key, str)
+                }
+    print(json.dumps(public, ensure_ascii=True, indent=2, sort_keys=True))
 
 
 def print_presets(value):
