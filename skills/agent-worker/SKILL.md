@@ -65,6 +65,27 @@ scope, do not guess. Write a release or ask the owner before proceeding.
 A bare task ID from a human is different from an agent-to-agent handoff: ask
 the human what they want before claiming or editing.
 
+## Three-party session
+
+When a human sends a task ID and says this is a three-party or joint-debugging
+session, inspect the task and claim it with your own `AGENTOPS_ACTOR`. Then
+reply through the task channel as work progresses.
+
+Use a short briefing in each substantive reply:
+
+```text
+BRIEF
+state: claimed|running|blocked|done
+issue: current problem or none
+human: none or the decision/attention requested
+next: next concrete step
+```
+
+Do not wait for the coordinator to claim the task first. Do not close the task.
+Continue replying until the coordinator sends `handoff end` or the human ends
+the session. Keep the briefing understandable to a non-specialist human; the
+coordinator will relay it.
+
 ## Correct examples
 
 ```text

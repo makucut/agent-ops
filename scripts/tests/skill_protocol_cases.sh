@@ -39,6 +39,8 @@ contains "$BASE_SKILL" 'AGENTOPS_ACTOR' 'agent-ops lacks the audit actor rule'
 contains "$BASE_SKILL" '## Task structure' 'agent-ops lacks task structure'
 contains "$BASE_SKILL" 'ao handoff-inherit' 'agent-ops lacks coordinator inheritance'
 contains "$BASE_SKILL" '```handoff inherit' 'agent-ops lacks the inherit template'
+contains "$BASE_SKILL" 'Three-party session' 'agent-ops lacks the three-party session'
+contains "$BASE_SKILL" 'BRIEF' 'agent-ops lacks the human briefing convention'
 excludes "$BASE_SKILL" 'For detailed protocol' \
   'agent-ops still delegates to a detailed protocol file'
 excludes "$BASE_SKILL" 'AGENTS.md' \
@@ -55,6 +57,10 @@ contains "$DISPATCH_SKILL" '## Coordinator handoff' \
   'agent-dispatch lacks coordinator handoff'
 contains "$DISPATCH_SKILL" 'ao handoff-inherit' \
   'agent-dispatch lacks the inheritance command'
+contains "$DISPATCH_SKILL" '## Three-party session' \
+  'agent-dispatch lacks the three-party session'
+contains "$DISPATCH_SKILL" 'BRIEF' \
+  'agent-dispatch lacks the human briefing convention'
 contains "$DISPATCH_SKILL" '## Dispatch flow' 'agent-dispatch lacks dispatch flow'
 contains "$DISPATCH_SKILL" '## Dispatch Strategy' 'agent-dispatch lacks dispatch strategy'
 for strategy in 'Private task' 'External task' 'Urgent execution' 'Awareness-only'; do
@@ -73,6 +79,10 @@ check_size "$DISPATCH_SKILL" 230 'agent-dispatch SKILL.md'
 contains "$WORKER_SKILL" 'ao claim' 'agent-worker lacks ao claim'
 contains "$WORKER_SKILL" 'handoff result' 'agent-worker lacks handoff result'
 contains "$WORKER_SKILL" 'allow scope' 'agent-worker lacks allow scope'
+contains "$WORKER_SKILL" '## Three-party session' \
+  'agent-worker lacks the three-party session'
+contains "$WORKER_SKILL" 'BRIEF' \
+  'agent-worker lacks the human briefing convention'
 contains "$WORKER_SKILL" '## Correct examples' \
   'agent-worker lacks correct examples'
 contains "$WORKER_SKILL" '## Incorrect examples' \

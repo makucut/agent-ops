@@ -134,6 +134,19 @@ command reads the old route from the main task, replaces coordinator routing on
 the main and active subtasks, and leaves worker, reviewer, and closed-task
 history unchanged.
 
+### Three-party session
+
+`开启三方会话` or `共同调试` means a human, a coordinator, and one executor are
+collaborating through one task. The coordinator creates the task and keeps its
+coordinator route; the human sends the task ID to the executor; the executor
+claims and replies. The coordinator may reply again or end the conversation.
+The human may intervene after any round.
+
+Each side should include a short `BRIEF` block in substantive updates:
+`state`, `issue`, `human`, and `next`. The executor sends it through `reply`;
+the coordinator relays it and adds its own briefing. This is a communication
+convention, not a parser requirement or a new command.
+
 ## Task-ID handoff and delivery
 
 Only a task ID is sent between sessions. Do not add greetings, handshakes, route

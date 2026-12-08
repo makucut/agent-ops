@@ -169,6 +169,11 @@ Public handoff documents include the main task ID, old actor, visible
 signature, session fingerprint, and lookup command. Raw session IDs stay in
 private task metadata.
 
+For a manual three-party session, the coordinator creates a task with its
+coordinator route, gives the task ID to the human, and lets the executor claim
+it. The two agents use `reply` for rounds and include a short `BRIEF` block for
+the human. The protocol is described in the coordinator and worker Skills.
+
 ## Cross-session work
 
 Choose the smallest collaboration mode that adds real confidence:

@@ -63,6 +63,36 @@ worker and reviewer routes. The old coordinator does not need to be online.
 The public handoff document records the main ID, old actor, visible signature,
 session fingerprint, and lookup command. It never contains the raw session ID.
 
+## Three-party session
+
+Treat `开启三方会话`, `共同调试`, or an equivalent request as a three-party
+session between the human, the coordinator, and one executor. This is a soft
+convention built from `create`, `claim`, and `reply`; it is not a new transport
+or a mandatory state machine.
+
+1. Restate the goal and completion evidence briefly in Chinese.
+2. Create a task with project, allow scope, acceptance evidence, and coordinator
+   route metadata.
+3. Send only the task ID to the human. The human passes it to the executor.
+4. Let the executor claim the task. Do not require the coordinator to claim it.
+5. Read each worker reply, then send the human a short briefing.
+6. Continue with `reply` for another round, or write `handoff end` when the
+   conversation is finished. Closure remains the owner or human decision.
+
+Both sides should include a short human briefing in each significant update:
+
+```text
+BRIEF
+state: claimed|running|blocked|done
+issue: current problem or none
+human: none or the decision/attention requested
+next: next concrete step
+```
+
+The executor sends its briefing through `reply`; the coordinator relays it and
+adds its own briefing to the human. If the executor has a direct human channel,
+it may also report directly, but the task reply remains the shared evidence.
+
 ## Dispatch flow
 
 1. Identify the human-owned outcome, target project, completion evidence, and
