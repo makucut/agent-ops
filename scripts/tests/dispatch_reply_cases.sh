@@ -109,6 +109,19 @@ echo ack
 MOCK_WORKER_EOF
 chmod +x "$BIN/mock-worker"
 
+cat >"$BIN/mock-slow-worker" <<MOCK_SLOW_WORKER_EOF
+#!/bin/sh
+exec "$REAL_PYTHON" -c 'import time; time.sleep(1)'
+MOCK_SLOW_WORKER_EOF
+chmod +x "$BIN/mock-slow-worker"
+
+cat >"$BIN/mock-async-worker" <<MOCK_ASYNC_WORKER_EOF
+#!/bin/sh
+printf 'async-started\n' >>"\$WORKER_LOG"
+exec "$REAL_PYTHON" -c 'import time; time.sleep(2)'
+MOCK_ASYNC_WORKER_EOF
+chmod +x "$BIN/mock-async-worker"
+
 cat >"$BIN/mock-opencode" <<'MOCK_OPENCODE_EOF'
 #!/bin/sh
 printf '%s\n' "$*" >>"$OPENCODE_LOG"
@@ -310,6 +323,94 @@ else
   fail "disabled dispatch produced an automation side effect"
 fi
 
+echo "== dispatch timeout and async mode =="
+if "$REAL_PYTHON" - "$HELPER" <<'DISPATCH_DEFAULT_PY_EOF'
+import importlib.util
+import sys
+
+spec = importlib.util.spec_from_file_location("agentops_workers", sys.argv[1])
+module = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(module)
+args = module.build_parser().parse_args(
+    ["dispatch", "ao-x", "--worker", "test/model@machine"]
+)
+assert args.timeout is None
+assert module.DEFAULT_DISPATCH_TIMEOUT == 300.0
+DISPATCH_DEFAULT_PY_EOF
+then
+  ok "dispatch default timeout is 300 seconds"
+else
+  fail "dispatch default timeout is not 300 seconds"
+fi
+
+reset_fixtures open "coord-actor" \
+  '{"kind":"subtask","coordinator":"coord/deepseek-flash@test.local","coordinator_actor":"coord-actor"}'
+RC=$(run_rc auth_env "$AUTH_WRAPPER" dispatch ao-x \
+  --worker test/deepseek-flash@test.local \
+  --timeout 0)
+expect_rc 1 "$RC" "dispatch rejects a zero timeout"
+contains "$TMP/output" "zero timeout is rejected" \
+  "--timeout must be greater than zero"
+if [ ! -s "$COMMENTS" ]; then
+  ok "zero timeout writes no dispatch comment"
+else
+  fail "zero timeout produced a dispatch comment"
+fi
+
+reset_fixtures open "coord-actor" \
+  '{"kind":"subtask","coordinator":"coord/deepseek-flash@test.local","coordinator_actor":"coord-actor"}'
+auth_env "$AUTH_WRAPPER" workers add \
+  test/deepseek-flash@test.local \
+  --command "$BIN/mock-slow-worker" >/dev/null
+RC=$(run_rc auth_env "$AUTH_WRAPPER" dispatch ao-x \
+  --worker test/deepseek-flash@test.local \
+  --timeout 0.01)
+expect_rc 1 "$RC" "custom timeout stops a slow worker"
+contains "$TMP/output" "slow worker timeout is reported" "worker command timed out"
+contains "$COMMENTS" "timeout audit records rc 124" "dispatch_rc: 124"
+
+reset_fixtures open "coord-actor" \
+  '{"kind":"subtask","coordinator":"coord/deepseek-flash@test.local","coordinator_actor":"coord-actor"}'
+auth_env "$AUTH_WRAPPER" workers add \
+  test/deepseek-flash@test.local \
+  --command "$BIN/mock-async-worker" >/dev/null
+START=$("$REAL_PYTHON" -c 'import time; print(time.monotonic())')
+RC=$(run_rc auth_env "$AUTH_WRAPPER" dispatch ao-x \
+  --worker test/deepseek-flash@test.local \
+  --async)
+END=$("$REAL_PYTHON" -c 'import time; print(time.monotonic())')
+ELAPSED=$("$REAL_PYTHON" - "$START" "$END" <<'ELAPSED_PY_EOF'
+import sys
+print(float(sys.argv[2]) - float(sys.argv[1]))
+ELAPSED_PY_EOF
+)
+expect_rc 0 "$RC" "async dispatch returns immediately"
+if "$REAL_PYTHON" - "$ELAPSED" <<'ELAPSED_ASSERT_PY_EOF'
+import sys
+raise SystemExit(0 if float(sys.argv[1]) < 1 else 1)
+ELAPSED_ASSERT_PY_EOF
+then
+  ok "async dispatch does not wait for a two-second worker"
+else
+  fail "async dispatch waited for the worker (elapsed=$ELAPSED)"
+fi
+attempt=0
+while ! grep -Fq 'async-started' "$WORKER_LOG" && [ "$attempt" -lt 20 ]; do
+  sleep 0.05
+  attempt=$((attempt + 1))
+done
+if grep -Fq 'async-started' "$WORKER_LOG"; then
+  ok "async worker was started"
+else
+  fail "async worker was not started"
+fi
+if ! grep -Fq 'dispatch_rc:' "$COMMENTS"; then
+  ok "async dispatch writes no completion audit"
+else
+  fail "async dispatch wrote a completion audit"
+fi
+contains "$TMP/output" "async dispatch reports its mode" "asynchronously"
+
 echo "== reply channel =="
 reset_fixtures open "worker-actor" \
   '{"kind":"subtask","coordinator":"coord/deepseek-flash@test.local","coordinator_actor":"coord-actor","coordinator_session":"coord-session","coordinator_client":"opencode","worker":"worker/deepseek-flash@test.local","worker_actor":"worker-actor","worker_session":"worker-session","worker_client":"opencode"}'
@@ -326,7 +427,9 @@ contains "$COMMENTS" "successful reply is marked delivered" "delivered: yes"
 reset_fixtures closed "worker-actor" \
   '{"worker":"worker/deepseek-flash@test.local","worker_actor":"worker-actor"}'
 RC=$(run_rc env \
+  HOME="$WORKERS_HOME" \
   AGENTOPS_ACTOR=worker-actor \
+  AGENTOPS_CONFIG= \
   AGENTOPS_BD_BIN="$BIN/bd" \
   AGENTOPS_PYTHON_BIN="$BIN/python" \
   FAKE_BD_LOG="$BD_LOG" \

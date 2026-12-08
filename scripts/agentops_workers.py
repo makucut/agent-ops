@@ -19,6 +19,7 @@ DEFAULT_XDG_WORKERS_CONFIG = os.path.expanduser(
 )
 DEFAULT_XDG_CONFIG = os.path.expanduser("~/.config/agent-ops/agentops.conf")
 DEFAULT_TIMEOUT = 120.0
+DEFAULT_DISPATCH_TIMEOUT = 300.0
 
 
 class CommandError(Exception):
@@ -34,10 +35,10 @@ def now_utc():
     )
 
 
-def timeout_from_env(name):
+def timeout_from_env(name, default=None):
     raw = str(os.environ.get(name) or "").strip()
     if not raw:
-        return DEFAULT_TIMEOUT
+        return DEFAULT_TIMEOUT if default is None else default
     try:
         value = float(raw)
     except ValueError as exc:
@@ -317,6 +318,25 @@ def execute_worker(command_args, timeout):
     return process.returncode, process.stdout, process.stderr
 
 
+def start_worker_async(command_args):
+    try:
+        process = subprocess.Popen(
+            command_args,
+            cwd=ROOT,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+    except FileNotFoundError:
+        raise CommandError("command not found: %s" % command_args[0]) from None
+    except PermissionError as exc:
+        raise CommandError(str(exc)) from None
+    except OSError as exc:
+        raise CommandError("could not start worker: %s" % exc) from None
+    return process
+
+
 def flat_output(value, limit=1000):
     value = " ".join(text(value).split())
     if len(value) > limit:
@@ -535,6 +555,8 @@ def command_config(args):
 
 def command_dispatch(args):
     ao = args.ao
+    if args.timeout is not None and args.timeout <= 0:
+        raise CommandError("--timeout must be greater than zero")
     issue = checked_issue(ao, args.issue)
     metadata = dispatch_task_kind(issue)
     if metadata is None:
@@ -562,7 +584,18 @@ def command_dispatch(args):
 
     message = "Task ID: %s. Read the dispatch comment and execute." % args.issue
     command_args = worker_command(worker["command"], args.session, message)
-    timeout = timeout_from_env("AGENTOPS_DISPATCH_TIMEOUT")
+    if args.run_async:
+        start_worker_async(command_args)
+        print("dispatched %s to %s asynchronously" % (args.issue, args.worker))
+        return 0
+
+    timeout = (
+        args.timeout
+        if args.timeout is not None
+        else timeout_from_env(
+            "AGENTOPS_DISPATCH_TIMEOUT", DEFAULT_DISPATCH_TIMEOUT
+        )
+    )
     rc, stdout, stderr = execute_worker(command_args, timeout)
     status = "ok" if rc == 0 else "failed"
     result = [
@@ -717,6 +750,18 @@ def build_parser():
     dispatch.add_argument("--worker", required=True)
     dispatch.add_argument("--session", default="")
     dispatch.add_argument("--coordinator-session", default="")
+    dispatch.add_argument(
+        "--timeout",
+        type=float,
+        default=None,
+        help="seconds to wait for the worker (default: 300)",
+    )
+    dispatch.add_argument(
+        "--async",
+        dest="run_async",
+        action="store_true",
+        help="start the worker without waiting for completion",
+    )
     dispatch.add_argument(
         "--ao",
         default=os.environ.get("AGENTOPS_AO_BIN", DEFAULT_AO),

@@ -1,6 +1,11 @@
 {
+<<<<<<< HEAD
   "name": "@viqun/agent-ops",
-  "version": "0.1.0",
+  "version": "0.1.1",
+=======
+  "name": "@makucut/agent-ops",
+  "version": "0.1.1",
+>>>>>>> codex/ao-dispatch-reply
   "description": "Agent Ops task coordination CLI",
   "bin": {
     "ao": "./bin/ao.js"
