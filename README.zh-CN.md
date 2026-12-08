@@ -205,6 +205,61 @@ worker 收到后不回复、不 ACK、不再修改任务，直接静默结束执
 别名。模板见
 [`config/agentops-routes.json.example`](config/agentops-routes.json.example)。
 
+## 执行者 Profile
+
+Executor profile 用于启动只面向一类任务的 Claude Code worker，例如浏览器调试
+或后端实现。它是 `ao` 的一部分，不是独立 skill：协调者先发现本机资源，再选择
+预设，只给任务派发所需的专家上下文。
+
+创建 profile 前先刷新本机资源清单：
+
+```sh
+ao executor inventory refresh
+ao executor inventory show
+ao executor presets list
+```
+
+清单包含已安装的 Claude Code skills、plugins 和已配置的 MCP servers。`show`
+会遮蔽 MCP headers 和环境变量 secret。profile 默认保存在
+`~/.local/share/agent-ops/executor/`，使用私有文件权限，绝不提交到 Git。
+如果选中的 MCP server 需要 credentials，它们只会写入这个 profile 的私有 MCP
+config。
+
+从预设创建并检查 profile：
+
+```sh
+ao executor create front-debug --preset front-debug
+ao executor doctor front-debug
+```
+
+预设引用的资源必须已经在本机存在，否则创建会失败且不留下半个 profile。
+profile 只包含选中的 skills、MCP servers、plugin 路径和显式工具权限，不会
+继承无关的用户 skills、plugins、hooks 或项目设置。
+
+从中性工作目录启动 profile，需要时显式添加目标目录：
+
+```sh
+ao executor exec front-debug \
+  --target-dir /path/to/project \
+  -- --model glm-5 --print "检查页面并返回证据。"
+```
+
+`--` 后面是转发给 Claude Code 的参数。`exec` 使用隔离的
+`CLAUDE_CONFIG_DIR`、显式 `--mcp-config` 加 `--strict-mcp-config`、user-only
+settings 和中性工作目录。provider 认证可以在启动时按白名单从当前 Claude
+settings 桥接；凭据不会复制进 profile，也不会显示出来。
+
+要把 profile 接入 worker registry，在本机注册它的启动命令：
+
+```sh
+ao workers add claude/front-debug@<machine> \
+  --command "/path/to/agent-ops/scripts/agentops_bd.sh executor exec front-debug" \
+  --model claude --client claude-profile --machine <machine>
+```
+
+之后就可以像其他启用的 worker 一样派发到
+`claude/front-debug@<machine>`。
+
 ## Apple 提醒事项（可选）
 
 提醒事项同步只能在服务端按需启用，只把近期看板镜像到 Apple 提醒事项，绝不

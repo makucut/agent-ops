@@ -110,6 +110,26 @@ AGENTOPS_SSH_HOST=agent-ops-server
 AGENTOPS_SSH_REPO='~/agent-ops'
 ```
 
+## Executor profiles
+
+Agent Ops can create machine-local, role-scoped Claude Code profiles from
+resources that are already installed. Inventory and profiles are not synced
+between machines.
+
+```sh
+ao executor inventory refresh
+ao executor presets list
+ao executor create front-debug --preset front-debug
+ao executor doctor front-debug
+ao executor exec front-debug --target-dir /path/to/project -- --print "task"
+```
+
+Preset references fail closed. Profiles contain only selected skills, MCP
+servers, plugin paths, and explicit tool permissions; `exec` uses an isolated
+Claude config directory and neutral workspace. Profile files can contain
+machine-local credentials and must never be committed or copied between
+machines.
+
 ## Updates
 
 For the NPX distribution, update the CLI and Skills separately. Publishing or
@@ -142,6 +162,8 @@ protocol copy.
 - All task commands go through `ao`, which is
   `scripts/agentops_bd.sh`.
 - The authority owns `.beads`; clients never create a local task database.
+- Executor inventory and profiles are machine-local state; only curated preset
+  definitions are shared through Git.
 - `TASKS.md` is a generated view, not the source of truth.
 - The owner or a human decides closure. Any actor may execute it after writing
   a `handoff close` record with the owner, actual closer, worker, reason,

@@ -92,6 +92,20 @@ claim.
 
 Labels are optional filters on `ready` (`--label` or `--label-any`).
 
+## Executor profiles
+
+`ao executor` launches a role-scoped Claude Code session from already installed local resources. Refresh inventory before selecting a preset.
+
+```sh
+ao executor inventory refresh
+ao executor presets list
+ao executor create <name> --preset <preset>
+ao executor doctor <name>
+ao executor exec <name> --target-dir <project> -- --print "<task>"
+```
+
+Preset references fail closed. A profile contains only selected skills, MCP servers, tool permissions, and config; exec starts in a neutral workspace. Inventory display redacts MCP secrets, while a profile can hold machine-local secrets. Never bypass permissions or install resources from a preset.
+
 ## Receiving a task ID
 
 When a human sends only a task ID without intent, do not claim, close, edit,

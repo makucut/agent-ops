@@ -41,6 +41,12 @@ contains "$BASE_SKILL" 'ao handoff-inherit' 'agent-ops lacks coordinator inherit
 contains "$BASE_SKILL" '```handoff inherit' 'agent-ops lacks the inherit template'
 contains "$BASE_SKILL" 'Three-party session' 'agent-ops lacks the three-party session'
 contains "$BASE_SKILL" 'BRIEF' 'agent-ops lacks the human briefing convention'
+contains "$BASE_SKILL" '## Executor profiles' \
+  'agent-ops lacks executor profiles'
+contains "$BASE_SKILL" 'ao executor inventory refresh' \
+  'agent-ops lacks executor inventory'
+contains "$BASE_SKILL" 'fail closed' \
+  'agent-ops lacks executor fail-closed boundary'
 excludes "$BASE_SKILL" 'For detailed protocol' \
   'agent-ops still delegates to a detailed protocol file'
 excludes "$BASE_SKILL" 'AGENTS.md' \

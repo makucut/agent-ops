@@ -228,6 +228,67 @@ The ignored `config/agentops-routes.json` maps display machine names to SSH
 aliases. Start from
 [`config/agentops-routes.json.example`](config/agentops-routes.json.example).
 
+## Executor profiles
+
+Executor profiles launch a narrow Claude Code worker for one kind of task, such
+as browser debugging or backend implementation. They are part of `ao`, not a
+separate skill: the coordinator discovers local resources once, selects a
+curated preset, and dispatches only the specialist context that the task needs.
+
+Refresh the machine-local inventory before creating a profile:
+
+```sh
+ao executor inventory refresh
+ao executor inventory show
+ao executor presets list
+```
+
+The inventory includes installed Claude Code skills and plugins plus configured
+MCP servers. `show` redacts MCP headers and environment secrets. Profiles are
+stored under `~/.local/share/agent-ops/executor/` with private file permissions
+and are never committed.
+If a selected MCP server needs credentials, they are written only to that
+profile's private MCP config.
+
+Create and verify a profile from a preset:
+
+```sh
+ao executor create front-debug --preset front-debug
+ao executor doctor front-debug
+```
+
+Preset references must exist locally or creation fails without leaving a partial
+profile. A profile contains only its selected skills, MCP servers, plugin paths,
+and explicit tool permissions. It does not inherit unrelated user skills,
+plugins, hooks, or project settings.
+
+Launch the profile from a neutral workspace and add an explicit target only when
+needed:
+
+```sh
+ao executor exec front-debug \
+  --target-dir /path/to/project \
+  -- --model glm-5 --print "Inspect the page and return evidence."
+```
+
+`--` separates Agent Ops options from Claude Code arguments. `exec` uses an
+isolated `CLAUDE_CONFIG_DIR`, explicit `--mcp-config` with
+`--strict-mcp-config`, user settings only, and a neutral working directory.
+Provider authentication can be bridged at launch from the current Claude
+settings with an allowlist; credentials are not copied into the profile or
+displayed.
+
+To use a profile through the worker registry, register its launcher on this
+machine:
+
+```sh
+ao workers add claude/front-debug@<machine> \
+  --command "/path/to/agent-ops/scripts/agentops_bd.sh executor exec front-debug" \
+  --model claude --client claude-profile --machine <machine>
+```
+
+Then dispatch to `claude/front-debug@<machine>` like any other enabled worker.
+
 ## Apple Reminders (optional)
 
 The reminder bridge is server-side and optional. If enabled, it mirrors only the
