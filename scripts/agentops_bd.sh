@@ -70,6 +70,7 @@ Usage:
   agentops_bd.sh board
   agentops_bd.sh --readonly <bd-command ...>
   agentops_bd.sh <bd-command ...>
+  agentops_bd.sh create|new [--id <issue-id>] [...]
   agentops_bd.sh claim <issue-id> --worker <model/client@host>
   agentops_bd.sh private <issue-id> --owner <model/client@host> [--session <id>]
   agentops_bd.sh route <issue-id> --role <role> --signature <model/client@host> --session <id>
@@ -81,6 +82,11 @@ Usage:
   agentops_bd.sh heartbeat-safe <issue-id>
   agentops_bd.sh handoff-check <issue-id>
   agentops_bd.sh handoff-close <issue-id> --notes <summary>
+
+Create flags:
+  --id       Use only for a standalone task (no --parent). Explicit stable ID.
+  --parent   Use for a subtask under a main task. bd auto-assigns <parent>.<n>.
+             Do not combine --id and --parent.
 
 board, --help, stats and --readonly do not require AGENTOPS_ACTOR.
 claim also accepts AO_WORKER when --worker is omitted.
@@ -98,6 +104,55 @@ if [ "$#" -eq 0 ]; then
     print_usage >&2
     exit 2
 fi
+
+# bd rejects --id with --parent, but its terse error does not explain parent mode.
+# Validate the common mistake here so the actionable message reaches the caller.
+validate_create_flags() {
+    command_name=$1
+    shift
+    CREATE_HAS_ID=0
+    CREATE_HAS_PARENT=0
+    CREATE_PARENT_VALUE=
+    while [ "$#" -gt 0 ]; do
+        case "$1" in
+            --id)
+                CREATE_HAS_ID=1
+                if [ "$#" -lt 2 ]; then
+                    return 0
+                fi
+                shift 2 ;;
+            --id=*)
+                CREATE_HAS_ID=1
+                shift ;;
+            --parent)
+                CREATE_HAS_PARENT=1
+                if [ "$#" -lt 2 ]; then
+                    return 0
+                fi
+                CREATE_PARENT_VALUE=$2
+                shift 2 ;;
+            --parent=*)
+                CREATE_HAS_PARENT=1
+                CREATE_PARENT_VALUE=${1#*=}
+                shift ;;
+            --)
+                return 0 ;;
+            *)
+                shift ;;
+        esac
+    done
+    if [ "$CREATE_HAS_ID" -eq 1 ] && [ "$CREATE_HAS_PARENT" -eq 1 ]; then
+        printf '%s\n' \
+          'Error: --parent mode auto-assigns the child ID (e.g. <parent-id>.1, <parent-id>.2).' \
+          'Remove --id to let bd assign it, or create without --parent to use a custom --id.' >&2
+        exit 2
+    fi
+}
+
+case "$1" in
+    create|new)
+        validate_create_flags "$@" ;;
+esac
 
 needs_actor=true
 case "$1" in
@@ -121,6 +176,27 @@ case "$1" in
             --ao "$script_path" "$@"
         ;;
 esac
+
+extract_child_id() {
+    candidate=$(printf '%s\n' "$1" | awk '
+        !found && match($0, /"id"[ \t]*:[ \t]*"[A-Za-z0-9._-]+"/) {
+            value = substr($0, RSTART, RLENGTH)
+            sub(/^.*"/, "", value)
+            sub(/"$/, "", value)
+            print value
+            exit
+        }
+    ')
+    if [ -z "$candidate" ]; then
+        candidate=$(printf '%s\n' "$1" | awk '
+            !found && match($0, /[A-Za-z][A-Za-z0-9]+-[A-Za-z0-9._-]+/) {
+                print substr($0, RSTART, RLENGTH)
+                exit
+            }
+        ')
+    fi
+    printf '%s\n' "$candidate"
+}
 
 if [ "$role" = authority ]; then
     cd "$repo_root" || exit 1
@@ -357,6 +433,24 @@ print(data.get("status") or "")
                 handoff-check) exec "$python_cmd" "$repo_root/scripts/handoff_check.py" "$@" ;;
                 handoff-close) exec "$python_cmd" "$repo_root/scripts/handoff_close.py" "$@" ;;
             esac ;;
+        create|new)
+            if [ "$CREATE_HAS_PARENT" -eq 1 ] && [ "$CREATE_HAS_ID" -ne 1 ]; then
+                set +e
+                create_output=$("$bd_cmd" --actor "$actor" "$@" 2>&1)
+                create_rc=$?
+                set -e
+                if [ "$create_rc" -ne 0 ]; then
+                    printf '%s\n' "$create_output" >&2
+                    exit "$create_rc"
+                fi
+                printf '%s\n' "$create_output"
+                child_id=$(extract_child_id "$create_output")
+                if [ -n "$child_id" ]; then
+                    printf '%s\n' "✓ Child task created: $child_id"
+                fi
+                exit 0
+            fi
+            exec "$bd_cmd" --actor "$actor" "$@" ;;
         *)
             if [ "$needs_actor" = true ]; then
                 exec "$bd_cmd" --actor "$actor" "$@"

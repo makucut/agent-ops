@@ -95,6 +95,19 @@ PY
     ;;
   update|close)
     ;;
+  create|new)
+    case "$*" in
+      *--parent*--id*|*--id*--parent*|*--parent=*--id=*|*--id=*--parent=*)
+        exit 22
+        ;;
+      *--parent*|*--parent=*)
+        printf '%s\n' 'bd-test1.1'
+        ;;
+      *)
+        printf '%s\n' 'bd-test1'
+        ;;
+    esac
+    ;;
   *)
     exit 98
     ;;
@@ -171,6 +184,46 @@ if grep -q 'board' "$TMP/output" &&
   ok "help lists board, claim, private, dispatch, release and heartbeat-safe"
 else
   fail "help is missing a new command"
+fi
+
+echo "== A: create flag constraints =="
+reset_authority
+RC=$(run_rc env \
+  AGENTOPS_ACTOR=creator \
+  "$AUTH_WRAPPER" create --id test-child --parent test-parent --title test)
+expect_rc 2 "$RC" "create rejects --id with --parent"
+if grep -Eq 'auto-assigns|Remove --id' "$TMP/output"; then
+  ok "create conflict explains parent auto-assignment"
+else
+  fail "create conflict message is unclear"
+fi
+if [ ! -s "$BD_LOG" ]; then
+  ok "create conflict is rejected before bd"
+else
+  fail "create conflict reached bd"
+fi
+
+reset_authority
+RC=$(run_rc auth_env AGENTOPS_ACTOR=creator \
+  "$AUTH_WRAPPER" create --id bd-test1 --title test)
+expect_rc 0 "$RC" "create allows --id without --parent"
+if grep -q '^actor=creator create --id bd-test1 --title test$' "$BD_LOG" &&
+   [ "$(cat "$TMP/output")" = 'bd-test1' ] &&
+   ! grep -q 'Child task created' "$TMP/output"; then
+  ok "standalone explicit ID is forwarded without a child hint"
+else
+  fail "standalone explicit ID forwarding changed"
+fi
+
+reset_authority
+RC=$(run_rc auth_env AGENTOPS_ACTOR=creator \
+  "$AUTH_WRAPPER" create --parent bd-test1 --title test)
+expect_rc 0 "$RC" "create allows --parent without --id"
+if grep -q '^actor=creator create --parent bd-test1 --title test$' "$BD_LOG" &&
+   grep -Fq '✓ Child task created: bd-test1.1' "$TMP/output"; then
+  ok "parent mode forwards and reports the auto-assigned ID"
+else
+  fail "parent mode forwarding or child hint failed"
 fi
 
 RC=$(run_rc env -u AGENTOPS_ACTOR "$AUTH_WRAPPER" role)

@@ -8,12 +8,12 @@ description: >
 # Agent Ops
 
 Agent Ops coordinates work across agents, clients, and machines. The authority
-host owns the beads database; clients route task operations to it. Use `ao`; do
-not copy upstream `bd` examples or call a bare `bd` command.
+host owns the beads database; clients route task operations to it. Use `ao`;
+do not copy upstream `bd` examples or call a bare `bd` command.
 
 Role-specific behavior is defined by the additional `agent-dispatch` or
-`agent-worker` skill. This base skill defines commands, task structure, state,
-templates, and evidence common to both roles.
+`agent-worker` skill. This base skill defines shared commands, task structure,
+state, templates, and evidence.
 
 ## Entry point and identity
 
@@ -68,8 +68,7 @@ Record hierarchy in metadata:
 | `parent` | Parent main-task ID for a subtask |
 | `worker` / `worker_session` | Current worker signature and internal session route |
 
-An explicit `kind` wins; `parent` displays as `subtask`. Hierarchy organizes
-responsibility, not closure.
+An explicit `kind` wins; `parent` displays as `subtask`. Hierarchy organizes responsibility, not closure. Subtask ID is auto-assigned when using `--parent`; do not pass `--id` with `--parent`.
 
 ## Board commands and usage
 
