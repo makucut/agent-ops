@@ -1045,6 +1045,7 @@ def parse_cli_args(parser, argv):
         command="exec",
         name=argv[1],
         target_dir=None,
+        session=None,
         claude_args=[],
     )
     index = 2
@@ -1061,6 +1062,16 @@ def parse_cli_args(parser, argv):
             continue
         if value.startswith("--target-dir="):
             args.target_dir = value.split("=", 1)[1]
+            index += 1
+            continue
+        if value == "--session":
+            if index + 1 >= len(argv):
+                raise ExecutorError("--session requires a value")
+            args.session = argv[index + 1]
+            index += 2
+            continue
+        if value.startswith("--session="):
+            args.session = value.split("=", 1)[1]
             index += 1
             continue
         args.claude_args = list(argv[index:])

@@ -523,6 +523,8 @@ raise SystemExit(int(os.environ.get("FAKE_CLAUDE_EXEC_RC", "0")))
         process = self.run_cli(
             "exec",
             "front-worker",
+            "--session",
+            "agent-ops-worker-session",
             "--target-dir",
             target,
             "--",
@@ -544,6 +546,8 @@ raise SystemExit(int(os.environ.get("FAKE_CLAUDE_EXEC_RC", "0")))
             args[args.index("--plugin-dir") + 1], self.plugin_path
         )
         self.assertEqual(args[args.index("--add-dir") + 1], target)
+        self.assertNotIn("--session", args)
+        self.assertNotIn("agent-ops-worker-session", args)
         self.assertEqual(args[-2:], ["--print", "hello"])
         self.assertNotIn("--dangerously-skip-permissions", args)
         self.assertTrue(record["auth_identity_present"])
