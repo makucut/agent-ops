@@ -228,7 +228,11 @@ else
   fail "parent mode forwarding or child hint failed"
 fi
 
-RC=$(run_rc env -u AGENTOPS_ACTOR "$AUTH_WRAPPER" role)
+RC=$(run_rc env \
+  -u AGENTOPS_ACTOR \
+  -u AGENTOPS_CONFIG \
+  HOME="$AUTH" \
+  "$AUTH_WRAPPER" role)
 expect_rc 0 "$RC" "role works without actor"
 if [ "$(cat "$TMP/output")" = "authority" ]; then
   ok "role reports the configured authority role"

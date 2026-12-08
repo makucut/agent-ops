@@ -1,6 +1,6 @@
 {
   "name": "@makucut/agent-ops",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Agent Ops task coordination CLI",
   "bin": {
     "ao": "./bin/ao.js"
