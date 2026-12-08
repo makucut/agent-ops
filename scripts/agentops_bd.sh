@@ -87,6 +87,11 @@ Usage:
   agentops_bd.sh reply <issue-id> --message <text> [--session <id>]
   agentops_bd.sh config [--role coordinator|worker] [...]
   agentops_bd.sh workers list|add|enable|disable [...]
+  agentops_bd.sh executor inventory refresh|show
+  agentops_bd.sh executor presets list
+  agentops_bd.sh executor create <name> --preset <preset>
+  agentops_bd.sh executor doctor <name>
+  agentops_bd.sh executor exec <name> [--target-dir <path>] [--] [claude args...]
   agentops_bd.sh notify <issue-id> --to coordinator|worker|reviewer
   agentops_bd.sh stats
   agentops_bd.sh release <issue-id> --reason <reason>
@@ -168,7 +173,7 @@ esac
 
 needs_actor=true
 case "$1" in
-    --readonly|board|role|stats|workers|config) needs_actor=false ;;
+    --readonly|board|role|stats|workers|config|executor) needs_actor=false ;;
 esac
 
 actor=${AGENTOPS_ACTOR:-}
@@ -192,6 +197,10 @@ dispatch_has_parent() {
 # Worker registry and direct reply commands are machine-local. Registry dispatch
 # reuses the dispatch name, while the legacy --parent form remains a route command.
 case "$1" in
+    executor)
+        shift
+        exec "$python_cmd" "$repo_root/scripts/agentops_executor.py" "$@"
+        ;;
     workers)
         shift
         exec "$python_cmd" "$repo_root/scripts/agentops_workers.py" workers "$@"

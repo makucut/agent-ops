@@ -1,0 +1,51 @@
+{
+  "version": 1,
+  "presets": {
+    "backend-dev": {
+      "description": "Backend implementation and test worker with repository tools only.",
+      "skills": [
+        "agent-worker"
+      ],
+      "plugins": [],
+      "mcp_servers": [],
+      "tools": {
+        "allow": [
+          "Read",
+          "Glob",
+          "Grep",
+          "Edit",
+          "Write",
+          "Bash"
+        ],
+        "deny": [
+          "Bash(git push *)",
+          "Bash(sudo *)",
+          "Bash(rm -rf *)"
+        ]
+      }
+    },
+    "front-debug": {
+      "description": "Frontend debugging worker with the ego-browser skill and local tools.",
+      "skills": [
+        "ego-browser"
+      ],
+      "plugins": [],
+      "mcp_servers": [],
+      "tools": {
+        "allow": [
+          "Read",
+          "Glob",
+          "Grep",
+          "Edit",
+          "Write",
+          "Bash"
+        ],
+        "deny": [
+          "Bash(git push *)",
+          "Bash(sudo *)",
+          "Bash(rm -rf *)"
+        ]
+      }
+    }
+  }
+}

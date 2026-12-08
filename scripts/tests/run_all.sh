@@ -9,6 +9,7 @@ export PYTHONDONTWRITEBYTECODE=1
 
 bash scripts/tests/install_layout_cases.sh
 bash scripts/tests/cli_cases.sh
+python3 scripts/tests/executor_cases.py
 bash scripts/tests/dispatch_reply_cases.sh
 bash scripts/tests/handoff_cases.sh
 python3 scripts/tests/handoff_check_cases.py

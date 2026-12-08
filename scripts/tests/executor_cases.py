@@ -1,0 +1,547 @@
+#!/usr/bin/env python3
+"""Offline tests for isolated Claude executor profiles."""
+
+import json
+import os
+import shutil
+import stat
+import subprocess
+import sys
+import tempfile
+import unittest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+EXECUTOR = os.path.join(ROOT, "scripts", "agentops_executor.py")
+WRAPPER = os.path.join(ROOT, "scripts", "agentops_bd.sh")
+PLAN = os.path.join(
+    ROOT, "docs", "plans", "2026-12-08-claude-executor-profiles.md"
+)
+
+
+def write(path, content, mode=0o600):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as handle:
+        handle.write(content)
+    os.chmod(path, mode)
+
+
+def write_json(path, value):
+    write(path, json.dumps(value, indent=2) + "\n")
+
+
+def read_json(path):
+    with open(path, encoding="utf-8") as handle:
+        return json.load(handle)
+
+
+class ExecutorCases(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.mkdtemp(prefix="agentops-executor.")
+        self.home = os.path.join(self.temp, "home")
+        self.executor_home = os.path.join(self.home, "executor")
+        self.inventory = os.path.join(self.executor_home, "inventory.json")
+        self.profiles = os.path.join(self.executor_home, "profiles")
+        self.skills_root = os.path.join(self.temp, "skills")
+        self.plugins_root = os.path.join(self.temp, "plugins")
+        self.bin = os.path.join(self.temp, "bin")
+        self.logs = os.path.join(self.temp, "logs")
+        os.makedirs(self.bin)
+        os.makedirs(self.logs)
+
+        self.ego = self.make_skill("ego-browser")
+        self.worker = self.make_skill("agent-worker")
+        self.unrelated = self.make_skill("unrelated")
+        self.plugin_path = os.path.join(self.plugins_root, "playwright")
+        os.makedirs(self.plugin_path)
+        write(
+            os.path.join(self.plugin_path, ".claude-plugin", "plugin.json"),
+            '{"name":"playwright"}\n',
+        )
+        self.disabled_plugin_path = os.path.join(self.plugins_root, "disabled")
+        os.makedirs(self.disabled_plugin_path)
+
+        self.skills_json = os.path.join(self.temp, "skills.json")
+        write_json(
+            self.skills_json,
+            [
+                {
+                    "name": "ego-browser",
+                    "path": self.ego,
+                    "scope": "global",
+                    "agents": ["Claude Code"],
+                    "status": "untracked",
+                    "source": None,
+                },
+                {
+                    "name": "agent-worker",
+                    "path": self.worker,
+                    "scope": "global",
+                    "agents": ["Claude Code"],
+                    "status": "tracked",
+                    "source": "agent-ops",
+                },
+                {
+                    "name": "unrelated",
+                    "path": self.unrelated,
+                    "scope": "global",
+                    "agents": ["Claude Code"],
+                    "status": "tracked",
+                    "source": "other",
+                },
+            ],
+        )
+        self.plugins_json = os.path.join(self.temp, "plugins.json")
+        write_json(
+            self.plugins_json,
+            [
+                {
+                    "id": "playwright@market",
+                    "version": "1.0.0",
+                    "scope": "user",
+                    "enabled": True,
+                    "installPath": self.plugin_path,
+                    "mcpServers": {
+                        "plugin-playwright": {
+                            "command": "plugin-server",
+                            "args": ["--stdio"],
+                        }
+                    },
+                },
+                {
+                    "id": "disabled@market",
+                    "version": "1.0.0",
+                    "scope": "user",
+                    "enabled": False,
+                    "installPath": self.disabled_plugin_path,
+                },
+            ],
+        )
+        self.mcp_list = os.path.join(self.temp, "mcp-list.txt")
+        write(
+            self.mcp_list,
+            "Checking MCP server health...\n\n"
+            "demo: demo-server --flag - connected\n"
+            "remote: https://example.invalid/mcp (HTTP) - connected\n",
+            mode=0o600,
+        )
+        self.mcp_get = os.path.join(self.temp, "mcp-get.json")
+        write_json(
+            self.mcp_get,
+            {
+                "demo": (
+                    "demo:\n"
+                    "  Scope: User config\n"
+                    "  Type: stdio\n"
+                    "  Command: demo-server\n"
+                    "  Args: --flag \"two words\"\n"
+                    "  Environment:\n"
+                    "    TOKEN=placeholder\n"
+                ),
+                "remote": (
+                    "remote:\n"
+                    "  Scope: User config\n"
+                    "  Type: http\n"
+                    "  URL: https://example.invalid/mcp\n"
+                    "  Headers:\n"
+                    "    Authorization: Bearer placeholder\n"
+                ),
+            },
+        )
+
+        self.npx_log = os.path.join(self.logs, "npx.log")
+        self.exec_log = os.path.join(self.logs, "exec.json")
+        self.npx = os.path.join(self.bin, "npx")
+        self.claude = os.path.join(self.bin, "claude")
+        self.make_fake_npx()
+        self.make_fake_claude()
+
+        self.presets = os.path.join(self.temp, "presets.json")
+        shutil.copyfile(
+            os.path.join(ROOT, "config", "executor-presets.json"),
+            self.presets,
+        )
+        self.env = os.environ.copy()
+        self.env.update(
+            {
+                "AGENTOPS_EXECUTOR_HOME": self.executor_home,
+                "AGENTOPS_EXECUTOR_INVENTORY": self.inventory,
+                "AGENTOPS_EXECUTOR_PROFILES_DIR": self.profiles,
+                "AGENTOPS_EXECUTOR_PRESETS": self.presets,
+                "AGENTOPS_NPX_BIN": self.npx,
+                "AGENTOPS_CLAUDE_BIN": self.claude,
+                "AGENTOPS_NOW": "2026-12-08T12:00:00Z",
+                "AGENTOPS_EXECUTOR_TIMEOUT": "5",
+                "FAKE_NPX_LOG": self.npx_log,
+                "FAKE_NPX_JSON_PATH": self.skills_json,
+                "FAKE_CLAUDE_PLUGINS": self.plugins_json,
+                "FAKE_CLAUDE_MCP_LIST": self.mcp_list,
+                "FAKE_CLAUDE_MCP_GET": self.mcp_get,
+                "FAKE_CLAUDE_EXEC_LOG": self.exec_log,
+            }
+        )
+
+    def tearDown(self):
+        shutil.rmtree(self.temp, ignore_errors=True)
+
+    def make_skill(self, name):
+        path = os.path.join(self.skills_root, name)
+        os.makedirs(path)
+        write(os.path.join(path, "SKILL.md"), "# %s\n" % name)
+        write(os.path.join(path, "helper.txt"), "helper\n")
+        return path
+
+    def make_fake_npx(self):
+        source = """#!%s
+import json
+import os
+import sys
+
+with open(os.environ["FAKE_NPX_LOG"], "a", encoding="utf-8") as handle:
+    handle.write(" ".join(sys.argv[1:]) + "\\n")
+with open(os.environ["FAKE_NPX_JSON_PATH"], encoding="utf-8") as handle:
+    sys.stdout.write(handle.read())
+""" % sys.executable
+        write(self.npx, source, mode=0o700)
+
+    def make_fake_claude(self):
+        source = """#!%s
+import json
+import os
+import sys
+
+args = sys.argv[1:]
+if args == ["plugin", "list", "--json"]:
+    with open(os.environ["FAKE_CLAUDE_PLUGINS"], encoding="utf-8") as handle:
+        sys.stdout.write(handle.read())
+    raise SystemExit(0)
+if args == ["mcp", "list"]:
+    with open(os.environ["FAKE_CLAUDE_MCP_LIST"], encoding="utf-8") as handle:
+        sys.stdout.write(handle.read())
+    raise SystemExit(0)
+if len(args) >= 3 and args[:2] == ["mcp", "get"]:
+    with open(os.environ["FAKE_CLAUDE_MCP_GET"], encoding="utf-8") as handle:
+        values = json.load(handle)
+    if args[2] not in values:
+        print("missing fake MCP server", file=sys.stderr)
+        raise SystemExit(17)
+    sys.stdout.write(values[args[2]])
+    raise SystemExit(0)
+
+with open(os.environ["FAKE_CLAUDE_EXEC_LOG"], "w", encoding="utf-8") as handle:
+    json.dump(
+        {
+            "args": args,
+            "cwd": os.getcwd(),
+            "config_dir": os.environ.get("CLAUDE_CONFIG_DIR"),
+        },
+        handle,
+        indent=2,
+    )
+    handle.write("\\n")
+raise SystemExit(int(os.environ.get("FAKE_CLAUDE_EXEC_RC", "0")))
+""" % sys.executable
+        write(self.claude, source, mode=0o700)
+
+    def run_cli(self, *args):
+        return subprocess.run(
+            [sys.executable, EXECUTOR, *args],
+            cwd=ROOT,
+            env=self.env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+    def refresh(self):
+        process = self.run_cli("inventory", "refresh")
+        self.assertEqual(process.returncode, 0, process.stderr or process.stdout)
+
+    def write_custom_presets(self):
+        tools = {
+            "allow": ["Read", "Bash"],
+            "deny": ["Bash(git push *)"],
+        }
+        write_json(
+            self.presets,
+            {
+                "version": 1,
+                "presets": {
+                    "custom": {
+                        "description": "custom",
+                        "skills": ["ego-browser"],
+                        "plugins": ["playwright@market"],
+                        "mcp_servers": ["demo"],
+                        "tools": tools,
+                    },
+                    "missing-skill": {
+                        "description": "bad",
+                        "skills": ["not-installed"],
+                        "plugins": [],
+                        "mcp_servers": [],
+                        "tools": tools,
+                    },
+                    "missing-plugin": {
+                        "description": "bad",
+                        "skills": [],
+                        "plugins": ["missing@market"],
+                        "mcp_servers": [],
+                        "tools": tools,
+                    },
+                    "disabled-plugin": {
+                        "description": "bad",
+                        "skills": [],
+                        "plugins": ["disabled@market"],
+                        "mcp_servers": [],
+                        "tools": tools,
+                    },
+                    "missing-mcp": {
+                        "description": "bad",
+                        "skills": [],
+                        "plugins": [],
+                        "mcp_servers": ["missing-mcp"],
+                        "tools": tools,
+                    },
+                },
+            },
+        )
+
+    def create_custom(self, name="front-worker"):
+        process = self.run_cli("create", name, "--preset", "custom")
+        self.assertEqual(process.returncode, 0, process.stderr or process.stdout)
+        return os.path.join(self.profiles, name)
+
+    def test_plan_has_required_sections(self):
+        with open(PLAN, encoding="utf-8") as handle:
+            plan = handle.read()
+        for marker in (
+            "## Goal and background",
+            "Non-goals:",
+            "## Technical stack",
+            "## Tasks",
+            "Verification:",
+            "Expected:",
+            "## Change summary",
+        ):
+            self.assertIn(marker, plan)
+
+    def test_inventory_refresh_parses_fake_resources(self):
+        self.refresh()
+        inventory = read_json(self.inventory)
+        with open(self.npx_log, encoding="utf-8") as handle:
+            npx_args = handle.read().strip()
+        self.assertEqual(
+            npx_args, "--yes skills ls -g -a claude-code --json"
+        )
+        self.assertEqual(inventory["generated_at"], "2026-12-08T12:00:00Z")
+        self.assertIn("ego-browser", inventory["skills"])
+        self.assertTrue(inventory["plugins"]["playwright@market"]["enabled"])
+        self.assertEqual(
+            inventory["mcp_servers"]["demo"]["config"],
+            {
+                "type": "stdio",
+                "command": "demo-server",
+                "args": ["--flag", "two words"],
+                "env": {"TOKEN": "placeholder"},
+            },
+        )
+        self.assertEqual(
+            inventory["mcp_servers"]["remote"]["config"]["headers"],
+            {"Authorization": "Bearer placeholder"},
+        )
+        self.assertIn("plugin-playwright", inventory["mcp_servers"])
+        self.assertEqual(stat.S_IMODE(os.stat(self.inventory).st_mode), 0o600)
+
+        shown = self.run_cli("inventory", "show")
+        self.assertEqual(shown.returncode, 0, shown.stderr)
+        self.assertEqual(json.loads(shown.stdout)["version"], 1)
+
+    def test_inventory_refresh_failure_preserves_existing_file(self):
+        self.refresh()
+        with open(self.inventory, encoding="utf-8") as handle:
+            before = handle.read()
+        write(self.skills_json, "{invalid\n")
+        failed = self.run_cli("inventory", "refresh")
+        self.assertNotEqual(failed.returncode, 0)
+        self.assertIn("invalid JSON", failed.stderr)
+        with open(self.inventory, encoding="utf-8") as handle:
+            self.assertEqual(handle.read(), before)
+
+    def test_inventory_refresh_keeps_skills_when_plugin_listing_fails(self):
+        self.env["FAKE_CLAUDE_PLUGINS"] = os.path.join(self.temp, "missing.json")
+        self.refresh()
+        inventory = read_json(self.inventory)
+        self.assertIn("ego-browser", inventory["skills"])
+        self.assertTrue(inventory["warnings"])
+        self.assertIn("Claude plugin inventory", inventory["warnings"][0])
+
+    def test_curated_presets_list_expected_roles(self):
+        listed = self.run_cli("presets", "list")
+        self.assertEqual(listed.returncode, 0, listed.stderr)
+        self.assertIn("front-debug", listed.stdout)
+        self.assertIn("backend-dev", listed.stdout)
+        with open(self.presets, encoding="utf-8") as handle:
+            self.assertIn("ego-browser", handle.read())
+
+    def test_preset_validation_fails_closed(self):
+        self.refresh()
+        self.write_custom_presets()
+        for preset, profile in (
+            ("not-a-preset", "missing-preset-profile"),
+            ("missing-skill", "missing-skill-profile"),
+            ("missing-plugin", "missing-plugin-profile"),
+            ("disabled-plugin", "disabled-plugin-profile"),
+            ("missing-mcp", "missing-mcp-profile"),
+        ):
+            process = self.run_cli("create", profile, "--preset", preset)
+            self.assertNotEqual(process.returncode, 0, preset)
+            self.assertFalse(os.path.exists(os.path.join(self.profiles, profile)), preset)
+
+    def test_profile_layout_is_isolated(self):
+        self.refresh()
+        self.write_custom_presets()
+        profile = self.create_custom()
+        manifest = read_json(os.path.join(profile, "manifest.json"))
+        skills_dir = os.path.join(profile, "claude-config", "skills")
+        self.assertEqual(os.listdir(skills_dir), ["ego-browser"])
+        self.assertTrue(os.path.islink(os.path.join(skills_dir, "ego-browser")))
+        self.assertFalse(os.path.exists(os.path.join(skills_dir, "agent-worker")))
+        self.assertFalse(os.path.exists(os.path.join(skills_dir, "unrelated")))
+
+        mcp = read_json(os.path.join(profile, "mcp.json"))
+        self.assertEqual(list(mcp["mcpServers"]), ["demo"])
+        settings = read_json(os.path.join(profile, "claude-config", "settings.json"))
+        self.assertEqual(
+            settings["permissions"],
+            {"allow": ["Read", "Bash"], "deny": ["Bash(git push *)"]},
+        )
+        self.assertEqual(manifest["plugins"][0]["id"], "playwright@market")
+        self.assertFalse(os.path.exists(os.path.join(profile, "claude-config", "hooks")))
+        for name in ("manifest.json", "mcp.json", "claude-config/settings.json"):
+            mode = stat.S_IMODE(os.stat(os.path.join(profile, name)).st_mode)
+            self.assertEqual(mode, 0o600, name)
+
+        duplicate = self.run_cli("create", "front-worker", "--preset", "custom")
+        self.assertNotEqual(duplicate.returncode, 0)
+        self.assertIn("already exists", duplicate.stderr)
+
+    def test_doctor_detects_broken_skill(self):
+        self.refresh()
+        self.write_custom_presets()
+        profile = self.create_custom()
+        healthy = self.run_cli("doctor", "front-worker")
+        self.assertEqual(healthy.returncode, 0, healthy.stderr or healthy.stdout)
+        self.assertIn("doctor: ok", healthy.stdout)
+
+        os.unlink(os.path.join(profile, "claude-config", "skills", "ego-browser"))
+        broken = self.run_cli("doctor", "front-worker")
+        self.assertNotEqual(broken.returncode, 0)
+        self.assertIn("FAIL skill ego-browser", broken.stdout)
+
+    def test_doctor_checks_settings_mcp_plugin_and_claude(self):
+        self.refresh()
+        self.write_custom_presets()
+
+        tools_profile = self.create_custom("doctor-tools")
+        write_json(
+            os.path.join(tools_profile, "claude-config", "settings.json"),
+            {"permissions": {"allow": [], "deny": []}},
+        )
+        tools = self.run_cli("doctor", "doctor-tools")
+        self.assertNotEqual(tools.returncode, 0)
+        self.assertIn("FAIL explicit tool permissions", tools.stdout)
+
+        mcp_profile = self.create_custom("doctor-mcp")
+        write_json(
+            os.path.join(mcp_profile, "mcp.json"),
+            {"mcpServers": {}},
+        )
+        mcp = self.run_cli("doctor", "doctor-mcp")
+        self.assertNotEqual(mcp.returncode, 0)
+        self.assertIn("FAIL selected MCP server set", mcp.stdout)
+
+        plugin_profile = self.create_custom("doctor-plugin")
+        shutil.rmtree(self.plugin_path)
+        plugin = self.run_cli("doctor", "doctor-plugin")
+        self.assertNotEqual(plugin.returncode, 0)
+        self.assertIn("FAIL plugin playwright@market", plugin.stdout)
+
+        self.env["AGENTOPS_CLAUDE_BIN"] = os.path.join(self.bin, "missing-claude")
+        claude = self.run_cli("doctor", "doctor-plugin")
+        self.assertNotEqual(claude.returncode, 0)
+        self.assertIn("FAIL Claude executable", claude.stdout)
+
+    def test_exec_builds_isolated_command(self):
+        self.refresh()
+        self.write_custom_presets()
+        profile = self.create_custom()
+        target = os.path.join(self.temp, "target")
+        os.makedirs(target)
+        neutral = os.path.join(self.temp, "neutral")
+        os.makedirs(neutral)
+        self.env["AGENTOPS_EXECUTOR_WORKDIR"] = neutral
+        process = self.run_cli(
+            "exec",
+            "front-worker",
+            "--target-dir",
+            target,
+            "--",
+            "--print",
+            "hello",
+        )
+        self.assertEqual(process.returncode, 0, process.stderr)
+        record = read_json(self.exec_log)
+        args = record["args"]
+        self.assertEqual(args[0], "--mcp-config")
+        self.assertIn("--strict-mcp-config", args)
+        self.assertIn("--setting-sources", args)
+        self.assertEqual(args[args.index("--setting-sources") + 1], "user")
+        self.assertEqual(
+            args[args.index("--settings") + 1],
+            os.path.join(profile, "claude-config", "settings.json"),
+        )
+        self.assertEqual(
+            args[args.index("--plugin-dir") + 1], self.plugin_path
+        )
+        self.assertEqual(args[args.index("--add-dir") + 1], target)
+        self.assertEqual(args[-2:], ["--print", "hello"])
+        self.assertNotIn("--dangerously-skip-permissions", args)
+        self.assertEqual(
+            record["config_dir"], os.path.join(profile, "claude-config")
+        )
+        self.assertEqual(
+            os.path.realpath(record["cwd"]),
+            os.path.realpath(neutral),
+        )
+
+    def test_wrapper_routes_without_actor_or_ssh(self):
+        env = self.env.copy()
+        env.pop("AGENTOPS_ACTOR", None)
+        env["AGENTOPS_ROLE"] = "client"
+        env["AGENTOPS_CONFIG"] = os.path.join(self.temp, "missing.conf")
+        env["AGENTOPS_SSH_HOST"] = "must-not-be-used.invalid"
+        env["AGENTOPS_PYTHON_BIN"] = sys.executable
+        process = subprocess.run(
+            [WRAPPER, "executor", "--help"],
+            cwd=ROOT,
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(process.returncode, 0, process.stderr)
+        self.assertIn("inventory", process.stdout)
+
+        help_process = subprocess.run(
+            [WRAPPER, "--help"],
+            cwd=ROOT,
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(help_process.returncode, 0, help_process.stderr)
+        self.assertIn("executor inventory refresh|show", help_process.stdout)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
