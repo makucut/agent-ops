@@ -26,73 +26,9 @@ Record the authorization evidence in the dispatch comment. If no path applies,
 the coordinator stops and asks; project ownership does not create cross-project
 authority.
 
-## Role Detection
-
-Role comes from task metadata, not from what an agent calls itself:
-
-- If you created or own the task, you act as coordinator. You plan, dispatch,
-  track, review, and close according to the task boundary.
-- If you claimed the task as worker, you execute it and write a result. You do
-  not dispatch sub-tasks or expand the project scope.
-- If a task has no owner metadata and no assignee, read its description, then
-  ask the human before acting.
-
-### Correct coordinator sequence
-
-```sh
-export AGENTOPS_ACTOR=coordinator-session-20261208
-
-ao create "Fix install layout" \
-  --type task \
-  --labels agent-ops \
-  --metadata '{"kind":"subtask","owner":"gpt-5/codex@server.local","parent":"ao-main","project":"agent-ops"}'
-
-ao comment ao-subtask --stdin <<'EOF'
-```handoff dispatch
-task: ao-subtask
-owner: human
-worker: deepseek-flash/codex@client-a.local
-coordinator: gpt-5/codex@server.local
-project: agent-ops
-allow: scripts/, reports/
-accept: bash scripts/tests/run_all.sh | rc=0
-```
-EOF
-
-# Send only `ao-subtask` through the existing client transport. Then wait.
-ao --readonly show ao-subtask --json
-ao handoff-close ao-subtask --notes "PASS: tests passed and scope matches dispatch"
-```
-
-### Correct worker sequence
-
-```sh
-ao --readonly show ao-subtask --json
-ao claim ao-subtask --worker deepseek-flash/codex@client-a.local
-
-# Execute only the instruction in the task. Then record evidence.
-ao comment ao-subtask --stdin <<'EOF'
-```handoff result
-task: ao-subtask
-actor: deepseek-flash/codex@client-a.local
-status: ok
-files: scripts/install.sh (M)
-cmd: bash scripts/tests/run_all.sh | rc=0
-notes: Delivered within the project and allow scope.
-```
-EOF
-
-# Send only `ao-subtask` to the owner through the existing client transport.
-```
-
-### Incorrect examples
-
-- A worker creates another task and tries to dispatch it. Only the coordinator
-  may create and dispatch under the human main task.
-- A coordinator dispatches a worker into project B because project A is done.
-  That cross-project dispatch is invalid without human authorization.
-- An agent receives a bare task ID with no owner or assignee and immediately
-  claims it. It must first inspect the task and ask the human.
+The installed `agent-dispatch` and `agent-worker` skills define the detailed
+behavior boundaries for each role. This shared reference remains authoritative
+for command syntax, task structure, handoff evidence, and closure records.
 
 ## Entry point and identity
 
@@ -447,6 +383,8 @@ reply, acknowledge, claim, or edit the task again; it ends silently.
 | `TASKS.md` | Generated read-only board |
 | `scripts/` | `ao`, board, handoff, and maintenance implementation |
 | `config/` | Public examples and ignored local configuration |
+| `deploy/skills/agent-dispatch/` | Coordinator behavior boundary |
+| `deploy/skills/agent-worker/` | Worker behavior boundary |
 | `deploy/` | Installation, launchd, and optional reminder bridge |
 | `handoffs/` | Synchronized cross-role handoff documents |
 

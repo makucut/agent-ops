@@ -50,10 +50,12 @@ printf '%s\n' stale >"$HOME_DIR/.codex/skills/agent-ops/SKILL.md"
 printf '%s\n' custom-global >"$HOME_DIR/.codex/AGENTS.md"
 
 run_install() {
+  skill_selection=${1:-both}
   HOME="$HOME_DIR" \
   PATH="$BIN:$PATH" \
   AGENTOPS_SKILLS_DIR="$HOME_DIR/.codex/skills" \
     sh "$FIXTURE/deploy/install.sh" \
+      --role "$skill_selection" \
       --client --ssh-host agent-ops-server >"$TMP/install.out" 2>&1
 }
 
@@ -73,8 +75,14 @@ else
   sed 's/^/       /' "$TMP/install.out"
 fi
 
-expect_link "$HOME_DIR/.codex/skills/agent-ops" "$FIXTURE" \
-  "skill links directly to the checkout"
+expect_link "$HOME_DIR/.codex/skills/agent-ops" "$FIXTURE/SKILL.md" \
+  "universal skill links to its checkout source"
+expect_link "$HOME_DIR/.codex/skills/agent-dispatch" \
+  "$FIXTURE/deploy/skills/agent-dispatch/SKILL.md" \
+  "default install links dispatch skill"
+expect_link "$HOME_DIR/.codex/skills/agent-worker" \
+  "$FIXTURE/deploy/skills/agent-worker/SKILL.md" \
+  "default install links worker skill"
 expect_link "$HOME_DIR/.local/bin/ao" "$FIXTURE/scripts/agentops_bd.sh" \
   "ao links directly to the checkout wrapper"
 expect_link "$HOME_DIR/.agents/AGENTS.md" "$FIXTURE/deploy/AGENTS.global.md" \
@@ -101,8 +109,8 @@ else
   fail "client configuration is missing"
 fi
 
-printf '\nlocal-change\n' >>"$FIXTURE/AGENTS.md"
-if grep -Fq 'local-change' "$HOME_DIR/.codex/skills/agent-ops/AGENTS.md"; then
+printf '\nlocal-change\n' >>"$FIXTURE/SKILL.md"
+if grep -Fq 'local-change' "$HOME_DIR/.codex/skills/agent-ops"; then
   ok "editing the checkout updates the installed skill without copying"
 else
   fail "installed skill is a stale copy"
@@ -187,6 +195,38 @@ if FAKE_BD_LIST_RC=1 run_authority_install; then
   fail "authority install reports success when the smoke test fails"
 else
   ok "authority install fails when the task database cannot be read"
+fi
+
+# A coordinator install replaces the default set and leaves no worker skill.
+if run_install coordinator; then
+  ok "coordinator install exits 0"
+else
+  fail "coordinator install exits nonzero"
+  sed 's/^/       /' "$TMP/install.out"
+fi
+expect_link "$HOME_DIR/.codex/skills/agent-dispatch" \
+  "$FIXTURE/deploy/skills/agent-dispatch/SKILL.md" \
+  "coordinator install keeps dispatch skill"
+if [ -e "$HOME_DIR/.codex/skills/agent-worker" ]; then
+  fail "coordinator install leaves worker skill"
+else
+  ok "coordinator install removes worker skill"
+fi
+
+# A worker install replaces the coordinator set symmetrically.
+if run_install worker; then
+  ok "worker install exits 0"
+else
+  fail "worker install exits nonzero"
+  sed 's/^/       /' "$TMP/install.out"
+fi
+expect_link "$HOME_DIR/.codex/skills/agent-worker" \
+  "$FIXTURE/deploy/skills/agent-worker/SKILL.md" \
+  "worker install keeps worker skill"
+if [ -e "$HOME_DIR/.codex/skills/agent-dispatch" ]; then
+  fail "worker install leaves dispatch skill"
+else
+  ok "worker install removes dispatch skill"
 fi
 
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"

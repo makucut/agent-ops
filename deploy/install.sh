@@ -5,8 +5,9 @@ set -eu
 usage() {
   cat >&2 <<'EOF'
 Usage:
-  sh deploy/install.sh --authority [--with-reminders]
-  sh deploy/install.sh --client --ssh-host <alias-or-user@host> [--remote-repo <path>]
+  sh deploy/install.sh [--role coordinator|worker|both] --authority [--with-reminders]
+  sh deploy/install.sh [--role coordinator|worker|both] --client \
+    --ssh-host <alias-or-user@host> [--remote-repo <path>]
 
 Environment:
   AGENTOPS_CONFIG          Override the config path (default: config/agentops.conf)
@@ -21,7 +22,12 @@ die() {
   exit 2
 }
 
+check_source() {
+  [ -e "$1" ] || die "Install source not found: $1"
+}
+
 role=
+skill_role=both
 ssh_host=
 with_reminders=0
 
@@ -46,6 +52,11 @@ while [ "$#" -gt 0 ]; do
       remote_repo=$2
       shift 2
       ;;
+    --role)
+      [ "$#" -ge 2 ] || die "--role requires a value."
+      skill_role=$2
+      shift 2
+      ;;
     --with-reminders)
       with_reminders=1
       shift
@@ -56,6 +67,13 @@ while [ "$#" -gt 0 ]; do
       ;;
   esac
 done
+
+case "$skill_role" in
+  coordinator|worker|both) ;;
+  *)
+    die "--role must be coordinator, worker, or both."
+    ;;
+esac
 
 case "$role" in
   authority)
@@ -84,9 +102,12 @@ backup_root=${AGENTOPS_BACKUP_DIR:-"$HOME/.local/state/agent-ops/backups"}
 wrapper="$repo_root/scripts/agentops_bd.sh"
 global_rule_source="$repo_root/deploy/AGENTS.global.md"
 
-for source in "$repo_root/SKILL.md" "$repo_root/AGENTS.md" "$wrapper" "$global_rule_source"; do
-  [ -e "$source" ] || die "Install source not found: $source"
-done
+check_source "$repo_root/SKILL.md"
+check_source "$repo_root/AGENTS.md"
+check_source "$wrapper"
+check_source "$global_rule_source"
+check_source "$repo_root/deploy/skills/agent-dispatch/SKILL.md"
+check_source "$repo_root/deploy/skills/agent-worker/SKILL.md"
 
 if [ "$role" = authority ]; then
   bd_cmd=${AGENTOPS_BD_BIN:-bd}
@@ -166,15 +187,46 @@ link_path() {
   ln -s "$source_path" "$destination"
 }
 
-# The checkout is the skill directory. Every installed path is a symlink back
-# to it, so a fast-forward update changes the next agent session immediately.
+# Remove a link from another skill set so switching roles does not leave a
+# stale boundary skill installed.
+retire_path() {
+  destination=$1
+  if [ -L "$destination" ] || [ -e "$destination" ]; then
+    saved=$(backup_path "$destination")
+    mv "$destination" "$saved"
+    printf 'Backed up unselected skill to %s\n' "$saved" >&2
+  fi
+}
+
+# Skill links point at the actual SKILL.md source so updates remain live and
+# the selected role exposes only its boundary skill in addition to the base.
 if [ -n "$skills_dir" ]; then
-  link_path "$repo_root" "$skills_dir/agent-ops"
+  skills_roots=$skills_dir
 else
-  link_path "$repo_root" "$HOME/.codex/skills/agent-ops"
-  link_path "$repo_root" "$HOME/.agents/skills/agent-ops"
-  link_path "$repo_root" "$HOME/.config/opencode/skills/agent-ops"
+  skills_roots="$HOME/.codex/skills $HOME/.agents/skills $HOME/.config/opencode/skills"
 fi
+
+for skills_root in $skills_roots; do
+  link_path "$repo_root/SKILL.md" "$skills_root/agent-ops"
+  case "$skill_role" in
+    coordinator|both)
+      link_path "$repo_root/deploy/skills/agent-dispatch/SKILL.md" \
+        "$skills_root/agent-dispatch"
+      ;;
+    *)
+      retire_path "$skills_root/agent-dispatch"
+      ;;
+  esac
+  case "$skill_role" in
+    worker|both)
+      link_path "$repo_root/deploy/skills/agent-worker/SKILL.md" \
+        "$skills_root/agent-worker"
+      ;;
+    *)
+      retire_path "$skills_root/agent-worker"
+      ;;
+  esac
+done
 
 link_path "$wrapper" "$bin_dir/ao"
 
@@ -204,8 +256,9 @@ do
 done
 
 printf 'Installed role: %s\n' "$role"
+printf 'Skill set: %s\n' "$skill_role"
 printf 'Config: %s\n' "$config"
-printf 'Skill: %s\n' "$repo_root"
+printf 'Skill source: %s\n' "$repo_root"
 printf 'Command: %s\n' "$bin_dir/ao"
 
 case ":$PATH:" in
