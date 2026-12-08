@@ -3,9 +3,10 @@
   "version": "0.1.0",
   "description": "Agent Ops task coordination CLI",
   "bin": {
-    "ao": "./scripts/agentops_bd.sh"
+    "ao": "./bin/ao.js"
   },
   "files": [
+    "bin/ao.js",
     "scripts/",
     "config/agentops.conf.example",
     "config/agentops-workers.json.example",
