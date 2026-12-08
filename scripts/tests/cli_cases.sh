@@ -49,6 +49,7 @@ cp "$WRAPPER" "$AUTH/scripts/agentops_bd.sh"
 cp "$WRAPPER" "$CLIENT/scripts/agentops_bd.sh"
 cp "$ROOT/scripts/agentops_notify.py" "$AUTH/scripts/agentops_notify.py"
 cp "$ROOT/scripts/agentops_notify.py" "$CLIENT/scripts/agentops_notify.py"
+cp "$ROOT/scripts/agentops_inherit.py" "$AUTH/scripts/agentops_inherit.py"
 
 cat >"$AUTH/config/agentops.conf" <<'EOF'
 role=authority
@@ -75,6 +76,12 @@ printf 'actor=%s %s\n' "$actor" "$*" >>"$FAKE_BD_LOG"
 case "${1:-}" in
   show)
     cat "$FAKE_STATE"
+    ;;
+  children)
+    cat "$FAKE_CHILDREN"
+    ;;
+  comments)
+    cat "${FAKE_COMMENTS:-/dev/null}"
     ;;
   comment)
     cat >"$FAKE_COMMENT"
@@ -114,6 +121,48 @@ PY
 esac
 SH
 chmod +x "$BIN/bd"
+
+cat >"$TMP/handoff-main.json" <<'JSON'
+{
+  "id": "ao-main",
+  "status": "open",
+  "metadata": {
+    "kind": "main",
+    "owner": "human",
+    "coordinator": "gpt-5/codex@old-machine",
+    "coordinator_actor": "old-actor",
+    "coordinator_session": "old-session",
+    "coordinator_client": "codex",
+    "coordinator_machine": "old-machine"
+  }
+}
+JSON
+
+cat >"$TMP/handoff-children.json" <<'JSON'
+[
+  {
+    "id": "ao-main.1",
+    "status": "open",
+    "metadata": {
+      "kind": "subtask",
+      "parent": "ao-main",
+      "owner": "gpt-5/codex@old-machine",
+      "coordinator_actor": "old-actor",
+      "coordinator_session": "old-session"
+    }
+  },
+  {
+    "id": "ao-main.2",
+    "status": "closed",
+    "metadata": {
+      "kind": "subtask",
+      "parent": "ao-main",
+      "owner": "gpt-5/codex@old-machine",
+      "coordinator_session": "old-session"
+    }
+  }
+]
+JSON
 
 cat >"$BIN/python" <<SH
 #!/bin/sh
@@ -159,6 +208,7 @@ auth_env() {
       FAKE_BOARD_LOG="$BOARD_LOG" \
       FAKE_COMMENT="$COMMENT" \
       FAKE_STATE="$STATE" \
+      FAKE_CHILDREN="$TMP/handoff-children.json" \
       "$@"
   else
     env \
@@ -169,6 +219,7 @@ auth_env() {
       FAKE_BOARD_LOG="$BOARD_LOG" \
       FAKE_COMMENT="$COMMENT" \
       FAKE_STATE="$STATE" \
+      FAKE_CHILDREN="$TMP/handoff-children.json" \
       "$@"
   fi
 }
@@ -181,11 +232,28 @@ if grep -q 'board' "$TMP/output" &&
    grep -q 'private <issue-id> --owner' "$TMP/output" &&
    grep -q 'register-coordinator <main-id>' "$TMP/output" &&
    grep -q 'dispatch <issue-id>' "$TMP/output" &&
+   grep -q 'handoff-inherit <main-id>' "$TMP/output" &&
    grep -q 'release <issue-id> --reason' "$TMP/output" &&
    grep -q 'heartbeat-safe' "$TMP/output"; then
   ok "help lists board, claim, private, dispatch, release and heartbeat-safe"
 else
   fail "help is missing a new command"
+fi
+
+reset_authority
+cp "$TMP/handoff-main.json" "$STATE"
+RC=$(run_rc auth_env AGENTOPS_ACTOR=new-actor "$AUTH_WRAPPER" \
+  handoff-inherit ao-main --session new-session \
+  --signature gpt-6/codex@new-machine --dry-run --json)
+expect_rc 0 "$RC" "handoff-inherit dry-run works through authority wrapper"
+if grep -q '"task": "ao-main"' "$TMP/output" &&
+   grep -q '"new_actor": "new-actor"' "$TMP/output" &&
+   grep -q '"dry_run": true' "$TMP/output" &&
+   ! grep -q '^.* update ' "$BD_LOG" &&
+   ! grep -q '^.* comment ' "$BD_LOG"; then
+  ok "handoff-inherit dry-run reads the main and children without writes"
+else
+  fail "handoff-inherit dry-run routing or write boundary is wrong"
 fi
 
 echo "== A: create flag constraints =="

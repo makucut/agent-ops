@@ -93,6 +93,7 @@ Usage:
   agentops_bd.sh heartbeat-safe <issue-id>
   agentops_bd.sh handoff-check <issue-id>
   agentops_bd.sh handoff-close <issue-id> --notes <summary>
+  agentops_bd.sh handoff-inherit <main-id> --session <new-session> [--signature <model/client@host>] [--dry-run] [--json]
 
 Create flags:
   --id       Use only for a standalone task (no --parent). Explicit stable ID.
@@ -472,12 +473,14 @@ print(data.get("status") or "")
         heartbeat-safe)
             shift
             exec /bin/sh scripts/agentops_heartbeat.sh "$@" ;;
-        handoff-check|handoff-close)
+        handoff-check|handoff-close|handoff-inherit)
             gate=$1
             shift
             case "$gate" in
                 handoff-check) exec "$python_cmd" "$repo_root/scripts/handoff_check.py" "$@" ;;
                 handoff-close) exec "$python_cmd" "$repo_root/scripts/handoff_close.py" "$@" ;;
+                handoff-inherit)
+                    exec "$python_cmd" "$repo_root/scripts/agentops_inherit.py" "$@" ;;
             esac ;;
         create|new)
             if [ "$CREATE_HAS_PARENT" -eq 1 ] && [ "$CREATE_HAS_ID" -ne 1 ]; then
