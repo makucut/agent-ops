@@ -3,6 +3,9 @@
   "presets": {
     "backend-dev": {
       "description": "Backend implementation and test worker with repository tools only.",
+      "auth": {
+        "source": "default-settings"
+      },
       "skills": [
         "agent-worker"
       ],
@@ -26,6 +29,9 @@
     },
     "front-debug": {
       "description": "Frontend debugging worker with the ego-browser skill and local tools.",
+      "auth": {
+        "source": "default-settings"
+      },
       "skills": [
         "ego-browser"
       ],

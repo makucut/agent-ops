@@ -47,6 +47,16 @@ class ExecutorCases(unittest.TestCase):
         self.logs = os.path.join(self.temp, "logs")
         os.makedirs(self.bin)
         os.makedirs(self.logs)
+        self.auth_settings = os.path.join(self.temp, "claude-settings.json")
+        write_json(
+            self.auth_settings,
+            {
+                "env": {
+                    "ANTHROPIC_AUTH_TOKEN": "placeholder",
+                    "ANTHROPIC_BASE_URL": "https://provider.invalid",
+                }
+            },
+        )
 
         self.ego = self.make_skill("ego-browser")
         self.worker = self.make_skill("agent-worker")
@@ -167,6 +177,7 @@ class ExecutorCases(unittest.TestCase):
                 "AGENTOPS_EXECUTOR_INVENTORY": self.inventory,
                 "AGENTOPS_EXECUTOR_PROFILES_DIR": self.profiles,
                 "AGENTOPS_EXECUTOR_PRESETS": self.presets,
+                "AGENTOPS_EXECUTOR_AUTH_SETTINGS": self.auth_settings,
                 "AGENTOPS_NPX_BIN": self.npx,
                 "AGENTOPS_CLAUDE_BIN": self.claude,
                 "AGENTOPS_NOW": "2026-12-08T12:00:00Z",
@@ -233,6 +244,10 @@ with open(os.environ["FAKE_CLAUDE_EXEC_LOG"], "w", encoding="utf-8") as handle:
             "args": args,
             "cwd": os.getcwd(),
             "config_dir": os.environ.get("CLAUDE_CONFIG_DIR"),
+            "auth_identity_present": bool(
+                os.environ.get("ANTHROPIC_AUTH_TOKEN")
+                or os.environ.get("ANTHROPIC_API_KEY")
+            ),
         },
         handle,
         indent=2,
@@ -271,6 +286,7 @@ raise SystemExit(int(os.environ.get("FAKE_CLAUDE_EXEC_RC", "0")))
                         "skills": ["ego-browser"],
                         "plugins": ["playwright@market"],
                         "mcp_servers": ["demo"],
+                        "auth": {"source": "default-settings"},
                         "tools": tools,
                     },
                     "missing-skill": {
@@ -292,6 +308,14 @@ raise SystemExit(int(os.environ.get("FAKE_CLAUDE_EXEC_RC", "0")))
                         "skills": [],
                         "plugins": ["disabled@market"],
                         "mcp_servers": [],
+                        "tools": tools,
+                    },
+                    "invalid-auth": {
+                        "description": "bad",
+                        "skills": [],
+                        "plugins": [],
+                        "mcp_servers": [],
+                        "auth": {"source": "not-supported"},
                         "tools": tools,
                     },
                     "missing-mcp": {
@@ -406,6 +430,7 @@ raise SystemExit(int(os.environ.get("FAKE_CLAUDE_EXEC_RC", "0")))
             ("missing-skill", "missing-skill-profile"),
             ("missing-plugin", "missing-plugin-profile"),
             ("disabled-plugin", "disabled-plugin-profile"),
+            ("invalid-auth", "invalid-auth-profile"),
             ("missing-mcp", "missing-mcp-profile"),
         ):
             process = self.run_cli("create", profile, "--preset", preset)
@@ -521,6 +546,7 @@ raise SystemExit(int(os.environ.get("FAKE_CLAUDE_EXEC_RC", "0")))
         self.assertEqual(args[args.index("--add-dir") + 1], target)
         self.assertEqual(args[-2:], ["--print", "hello"])
         self.assertNotIn("--dangerously-skip-permissions", args)
+        self.assertTrue(record["auth_identity_present"])
         self.assertEqual(
             record["config_dir"], os.path.join(profile, "claude-config")
         )

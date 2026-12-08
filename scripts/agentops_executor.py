@@ -18,6 +18,15 @@ ROOT = os.path.dirname(SCRIPT_DIR)
 DEFAULT_HOME = os.path.expanduser("~/.local/share/agent-ops/executor")
 DEFAULT_PRESETS = os.path.join(ROOT, "config", "executor-presets.json")
 DEFAULT_TIMEOUT = 30.0
+DEFAULT_AUTH_SETTINGS = os.path.expanduser("~/.claude/settings.json")
+AUTH_ENV_KEYS = (
+    "ANTHROPIC_AUTH_TOKEN",
+    "ANTHROPIC_API_KEY",
+    "ANTHROPIC_BASE_URL",
+    "ANTHROPIC_MODEL",
+    "ANTHROPIC_CUSTOM_HEADERS",
+    "API_TIMEOUT_MS",
+)
 INVENTORY_VERSION = 1
 PROFILE_VERSION = 1
 
@@ -63,6 +72,13 @@ def presets_path():
     if configured:
         return os.path.abspath(os.path.expanduser(configured))
     return DEFAULT_PRESETS
+
+
+def auth_settings_path():
+    configured = os.environ.get("AGENTOPS_EXECUTOR_AUTH_SETTINGS")
+    if configured:
+        return os.path.abspath(os.path.expanduser(configured))
+    return DEFAULT_AUTH_SETTINGS
 
 
 def command_parts(env_name, default):
@@ -464,6 +480,46 @@ def list_names(preset_id, preset, key):
     return names
 
 
+def validate_auth(preset_id, value):
+    if value is None:
+        return {"source": "none"}
+    if not isinstance(value, dict):
+        raise ExecutorError("preset %s auth must be an object" % preset_id)
+    source = text(value.get("source")) or "none"
+    if source not in ("none", "default-settings"):
+        raise ExecutorError(
+            "preset %s has unsupported auth source: %s" % (preset_id, source)
+        )
+    return {"source": source}
+
+
+def auth_environment(manifest):
+    auth = manifest.get("auth")
+    source = text(auth.get("source")) if isinstance(auth, dict) else "none"
+    if source == "none":
+        return {}
+    if source != "default-settings":
+        raise ExecutorError("unsupported executor auth source: %s" % source)
+    settings = read_json_file(auth_settings_path(), "executor auth settings")
+    configured = settings.get("env") if isinstance(settings, dict) else None
+    if not isinstance(configured, dict):
+        raise ExecutorError(
+            "executor auth settings have no env object: %s" % auth_settings_path()
+        )
+    values = {}
+    for key in AUTH_ENV_KEYS:
+        value = configured.get(key)
+        if value is not None:
+            values[key] = str(value)
+    if not values.get("ANTHROPIC_AUTH_TOKEN") and not values.get(
+        "ANTHROPIC_API_KEY"
+    ):
+        raise ExecutorError(
+            "executor auth settings have no ANTHROPIC_AUTH_TOKEN or ANTHROPIC_API_KEY"
+        )
+    return values
+
+
 def validate_preset(preset_id, preset, inventory):
     if not isinstance(preset, dict):
         raise ExecutorError("preset %s must be an object" % preset_id)
@@ -485,6 +541,8 @@ def validate_preset(preset_id, preset, inventory):
             "preset %s allows and denies the same tool: %s"
             % (preset_id, ", ".join(overlap))
         )
+
+    auth = validate_auth(preset_id, preset.get("auth"))
 
     selected_skills = []
     for name in skill_names:
@@ -539,6 +597,7 @@ def validate_preset(preset_id, preset, inventory):
         "plugins": selected_plugins,
         "mcp_servers": selected_mcp,
         "tools": {"allow": allow, "deny": deny},
+        "auth": auth,
     }
 
 
@@ -631,6 +690,7 @@ def create_profile(name, preset_id):
                 for row in selected["mcp_servers"]
             ],
             "tools": selected["tools"],
+            "auth": selected["auth"],
         }
         manifest_path = os.path.join(temporary, "manifest.json")
         write_profile_component(manifest_path, manifest)
@@ -721,6 +781,21 @@ def diagnose_profile(name):
             "deny tool permissions",
             isinstance(deny, list) and deny == expected.get("deny", []),
         )
+
+    auth = manifest.get("auth")
+    auth_source = text(auth.get("source")) if isinstance(auth, dict) else "none"
+    if auth_source == "none":
+        check("executor auth", True, "explicit none")
+    else:
+        try:
+            auth_values = auth_environment(manifest)
+            has_identity = bool(
+                auth_values.get("ANTHROPIC_AUTH_TOKEN")
+                or auth_values.get("ANTHROPIC_API_KEY")
+            )
+            check("executor auth", has_identity, "auth bridge has no identity")
+        except ExecutorError as exc:
+            check("executor auth", False, str(exc))
 
     skills = manifest.get("skills")
     if not isinstance(skills, list):
@@ -884,6 +959,12 @@ def exec_command(profile, manifest):
     return command, config_dir, workspace
 
 
+def launch_environment(manifest):
+    env = os.environ.copy()
+    env.update(auth_environment(manifest))
+    return env
+
+
 def command_exec(args):
     profile, manifest = manifest_for(args.name)
     checks = diagnose_profile(args.name)
@@ -907,7 +988,7 @@ def command_exec(args):
         forwarded = forwarded[1:]
     command.extend(forwarded)
 
-    env = os.environ.copy()
+    env = launch_environment(manifest)
     env["CLAUDE_CONFIG_DIR"] = config_dir
     try:
         process = subprocess.run(command, cwd=workspace, env=env, check=False)

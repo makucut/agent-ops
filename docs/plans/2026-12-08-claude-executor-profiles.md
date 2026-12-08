@@ -167,6 +167,9 @@ Changes:
 - Add `--target-dir` as an explicit `--add-dir` option without changing the
   launch cwd.
 - Never add trust, permission bypass, or project/local setting-source flags.
+- Allow a preset to select `default-settings` auth. At launch, read only an
+  allowlist of provider variables from the user's current Claude settings and
+  inject them into the child environment; never copy or display them.
 
 Verification:
 
@@ -211,6 +214,7 @@ evidence rather than hidden.
 | Executor implementation | 1 | 0 | 0 |
 | Presets | 1 | 0 | 0 |
 | Wrapper | 0 | 0 | 1 |
+| Package manifest | 0 | 0 | 1 |
 | Tests | 1 | 0 | 1 |
 
 ## Rollback
