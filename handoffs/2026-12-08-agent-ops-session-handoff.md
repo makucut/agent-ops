@@ -3,8 +3,8 @@
 - 日期：2026-12-08
 - 项目：Agent Ops
 - 仓库：`https://github.com/makucut/agent-ops`
-- 交接单提交前功能基线：`7d72bf38af8d664f7048536512b95d8de92a19ed`
-- npm 包：`@viqun/agent-ops@0.1.1`
+- 交接单提交前功能基线：`873e7cee20cb46f737e2a2199de2b6c84f3c12f7`
+- npm 包：`@viqun/agent-ops@0.1.3`
 - 交接角色：协调者（coordinator）
 
 ## 1. 交接目标
@@ -42,6 +42,8 @@ Agent Ops 使用三个 Skill：
 6. 外部 worker 才使用 `ao dispatch`。外部线路默认异步、可能不稳定，不应作为必须立即
    完成的关键路径。
 7. 协调者只处理当前项目。跨项目可以登记问题供人类查看，但派发前必须获得人类明确授权。
+8. `SOUL.md` 是非技术约定，不重复命令和目录；协调者负责翻译需求、做决定和委托。
+9. 默认使用 NPX CLI 和 NPX Skills。CLI 与 Skill 分开更新，不能假设其中一个会带动另一个。
 
 ## 3. 已完成事项
 
@@ -59,21 +61,28 @@ Agent Ops 使用三个 Skill：
 - `ao reply`：协调者与 worker 的双向消息通道；任务关闭后拒绝继续回复。
 - `ao workers`：本机 worker registry 的 list/add/enable/disable。
 - `ao config`：交互式选择角色、SSH 主机和 worker。
-- npm 发布：`@viqun/agent-ops@0.1.1` 已可从 npm 解析并执行。
-- E2E：`my-provider/glm-5` 外部 worker 已完成 receive、claim、result、close 闭环。
+- `ao handoff-inherit`：新协调者用新 session 继承 human `main` 和活跃子任务路由。
+- `claim` 现在写入 `worker_actor`；存量 claim 通过 assignee fallback 兼容 `reply`。
+- 三方会话协议：协调者创建任务，人类转交任务号，执行者 claim/reply，双方用 `BRIEF`
+  向人类同步；协调者决定继续或结束。
+- `SOUL.md`：项目性质、用户角色、委托、汇报、重点和明确不做的企业级能力。
+- npm 发布：`@viqun/agent-ops@0.1.3` 已发布，`latest=0.1.3`。
+- 本次真实任务证据：`ao-vdv` 已关闭，claim/reply 双向验证通过；`ao-oc5` 已关闭。
 
 本机当前状态：
 
-- `~/agent-ops` 是 `origin/main` 的纯净 Git checkout。
+- `~/agent-ops` 是本机开发 checkout，旧内部历史仍保留；不要直接用它做 public authority。
+- authority 的 public 工作树是 `~/agent-ops-public`，跟踪 `public/main`，`.beads` 指向旧库。
 - `~/.local/bin/ao` 指向 `~/agent-ops/scripts/agentops_bd.sh`。
 - 本机角色为 `coordinator`，SSH 配置在 `~/.config/agent-ops/agentops.conf`。
+- `remote_repo=~/agent-ops-public`。
 - worker registry 在 `~/.config/agent-ops/agentops-workers.json`。
 - 当前启用的 worker：
   - `zhipu/glm-5.4`
   - `opencode-go/deepseek-v4.1-flash`
   - `my-provider/glm-5`
-- `~/.agents/skills/{agent-ops,agent-dispatch,agent-worker}/SKILL.md` 与仓库当前
-  skill 哈希一致。
+- `~/.agents/skills/{agent-ops,agent-dispatch,agent-worker}/SKILL.md` 已通过
+  `npx skills update` 更新，并与仓库当前 hash 一致。
 
 旧客户端目录的完整备份仍在：
 
@@ -92,29 +101,40 @@ git -C ~/agent-ops status --short
 # 输出为空
 
 git -C ~/agent-ops rev-parse HEAD origin/main
-# 本交接单提交前：
-# 7d72bf38af8d664f7048536512b95d8de92a19ed
-# 7d72bf38af8d664f7048536512b95d8de92a19ed
+# 873e7cee20cb46f737e2a2199de2b6c84f3c12f7
+# 873e7cee20cb46f737e2a2199de2b6c84f3c12f7
 
 ao --help
-# 包含 dispatch、reply、workers、config
+# 包含 dispatch、reply、workers、config、handoff-inherit
 
 ao workers list
-# 3 个启用条目，模型分别为：
-# zhipu/glm-5.4
-# opencode-go/deepseek-v4.1-flash
-# my-provider/glm-5
+# 当前 worker registry 仍可读
 
-npx --yes @viqun/agent-ops@0.1.1 --help
-# 成功
+npx --yes @viqun/agent-ops@latest --help
+# handoff-inherit 存在
 
 npm view @viqun/agent-ops version dist-tags --json
-# latest: 0.1.1
+# latest: 0.1.3
+
+npx skills list -g --json
+# agent-ops、agent-dispatch、agent-worker 均为 tracked
+
+npx skills update agent-ops agent-dispatch agent-worker -g -y
+# 成功；安全审计仍有既有 Socket/Snyk 告警
+
+ao --readonly show ao-vdv --json
+# 已关闭；worker_actor=executor-session-20261208-claim-fix
+
+ao --readonly show ao-oc5 --json
+# 已关闭；三方会话协议已记录
 
 bash scripts/tests/public_release_audit.sh
-# PASS=40 FAIL=1
+# PASS=43 FAIL=1
 # 整体仍失败：commit metadata contains a known personal identity
 ```
+
+全量功能回归在 `scripts/tests/run_all.sh` 中通过；脚本最后因公开发布审计的历史
+commit 身份项返回非零。
 
 ## 5. 未收口事项
 
@@ -124,13 +144,13 @@ bash scripts/tests/public_release_audit.sh
 | `ao-42h` | open | 设计并实现 blocked 任务的 owner 接管/改派路径，保留审计 actor 和普通 claim 原子性 |
 | `ao-e6v` | open | 处理 skills.sh 的 Socket/Snyk 告警误报申诉 |
 | `ao-md5` | open | 已有旧“指针 Skill”方案 result 但任务未关闭；确认已被三 Skill 架构取代后关闭或重写 |
-| `ao-ldq.7` | in_progress | 父任务 `ao-ldq` 已关闭；子任务租约已过期，worker 已记录 reply ack 但 `delivered: no` 且 coordinator notify 为 `no-route`，应由 owner 检查并关闭或补齐路由证据 |
+| `ao-ldq.7` | closed | 已完成 E2E 协议测试并关闭 |
 | `ao-sql` | blocked | 开源发布收口仍为 blocked；当前公开审计只剩 commit metadata 个人身份问题，需决定改历史还是调整发布审计策略 |
 
 ## 6. 建议顺序
 
-1. 先清理任务板失真：处理 `ao-ldq.7`，复核并更新 `ao-s1b`，决定 `ao-md5` 是否按
-   已被三 Skill 架构取代而关闭。
+1. 先清理任务板失真：复核并更新 `ao-s1b`，决定 `ao-md5` 是否按已被三 Skill
+   架构取代而关闭。
 2. 设计 `ao-42h`。这是当前最明确的协议缺口，也影响 blocked 任务恢复。
 3. 处理 `ao-e6v` 安全告警申诉。
 4. 复核 `ao-sql` 的剩余阻塞项，再决定是否进入开源发布收口。
@@ -141,22 +161,28 @@ bash scripts/tests/public_release_audit.sh
 ## 7. 下一任协调者入口
 
 ```sh
-cd ~/agent-ops
-git pull --ff-only
-export AGENTOPS_ACTOR=coordinator-session-YYYYMMDD
+cd ~/agent-ops-public
+git fetch public
+git merge --ff-only public/main
+export AGENTOPS_ACTOR=<new-coordinator-session>
 ao role
 ao board
 ao --readonly ready --label agent-ops
 ao workers list
+ao --readonly show ao-ez1 --json
+ao handoff-inherit ao-ez1 --session <new-coordinator-session>
 ```
 
 派发前确认：
 
+- 先读 `SOUL.md`、路线图、交接单和任务板。
 - 目标是否属于当前项目。
 - 是否需要人类跨项目授权。
 - 应该创建 `private`、独立 `task`，还是挂到人类 `main` 任务下的 `subtask`。
 - 子代理使用平台原生工具；外部 CLI 才使用 `ao dispatch`。
 - 验收命令必须能输出明确的 `rc=` 证据。
+- `ao-ez1` 的旧 session 是 `coordinator-session-20261208-keyrotator`；新协调者
+  只在真实接手时执行继承。
 
 ## 8. 不要重复的工作
 
@@ -166,3 +192,5 @@ ao workers list
 - 不要让 Skill 反向依赖仓库根目录的开发 `AGENTS.md`。
 - 不要把子代理派发写成 `ao dispatch`。
 - 不要等待外部 worker 时阻塞所有其他协调工作。
+- 不要直接 reset、stash 或覆盖 authority 旧 `~/agent-ops` 的未提交文件。
+- 不要把 CLI 发布和 Skill 更新当成同一次更新；先验证 NPX，再更新 Skills。
