@@ -1,5 +1,5 @@
 {
-  "name": "@makucut/agent-ops",
+  "name": "@viqun/agent-ops",
   "version": "0.1.0",
   "description": "Agent Ops task coordination CLI",
   "bin": {
