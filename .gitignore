@@ -1,6 +1,7 @@
 # Machine-local configuration and secrets
 config/agentops.conf
 config/agentops-routes.json
+config/agentops-workers.json
 config/*.local
 .env
 .env.*

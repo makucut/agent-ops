@@ -1,0 +1,341 @@
+#!/usr/bin/env bash
+# Offline behavior tests for the worker registry, registry dispatch, and reply channel.
+set -u
+
+ROOT=$(cd "$(dirname "$0")/../.." && pwd)
+WRAPPER="$ROOT/scripts/agentops_bd.sh"
+HELPER="$ROOT/scripts/agentops_workers.py"
+REAL_PYTHON=$(command -v python3)
+TMP=$(mktemp -d "${TMPDIR:-/tmp}/agentops-dispatch.XXXXXX")
+BIN="$TMP/bin"
+AUTH="$TMP/authority"
+PASS=0
+FAIL=0
+
+cleanup() {
+  rm -rf "$TMP"
+}
+trap cleanup EXIT
+
+ok() {
+  PASS=$((PASS + 1))
+  printf '  ok   %s\n' "$1"
+}
+
+fail() {
+  FAIL=$((FAIL + 1))
+  printf '  FAIL %s\n' "$1"
+  if [ -s "$TMP/output" ]; then
+    sed 's/^/       /' "$TMP/output"
+  fi
+}
+
+expect_rc() { # want got label
+  if [ "$2" = "$1" ]; then
+    ok "$3 (rc=$2)"
+  else
+    fail "$3 (want rc=$1, got rc=$2)"
+  fi
+}
+
+run_rc() { # command...
+  "$@" >"$TMP/output" 2>&1
+  printf '%s' "$?"
+}
+
+contains() { # file label fixed-string
+  if grep -Fq -- "$3" "$1"; then
+    ok "$2"
+  else
+    fail "$2 (missing: $3)"
+    sed 's/^/       /' "$1" | tail -20
+  fi
+}
+
+mkdir -p "$BIN" "$AUTH/scripts" "$AUTH/config" "$AUTH/.beads"
+cp "$WRAPPER" "$AUTH/scripts/agentops_bd.sh"
+cp "$HELPER" "$AUTH/scripts/agentops_workers.py"
+chmod +x "$AUTH/scripts/agentops_bd.sh" "$AUTH/scripts/agentops_workers.py"
+
+cat >"$AUTH/config/agentops.conf" <<'EOF'
+role=authority
+EOF
+
+cat >"$BIN/bd" <<'FAKE_BD_EOF'
+#!/usr/bin/env bash
+set -u
+if [ "${1:-}" = --readonly ]; then
+  shift
+fi
+actor=none
+if [ "${1:-}" = --actor ]; then
+  actor=$2
+  shift 2
+fi
+printf 'actor=%s %s\n' "$actor" "$*" >>"$FAKE_BD_LOG"
+case "${1:-}" in
+  show)
+    cat "$FAKE_STATE"
+    ;;
+  update)
+    ;;
+  comment)
+    {
+      printf -- '---COMMENT---\n'
+      cat
+    } >>"$FAKE_COMMENTS"
+    ;;
+  *)
+    exit 98
+    ;;
+esac
+FAKE_BD_EOF
+chmod +x "$BIN/bd"
+
+cat >"$BIN/python" <<FAKE_PYTHON_EOF
+#!/bin/sh
+if [ "\${1:-}" = scripts/tasks_view.py ]; then
+  exit 0
+fi
+exec "$REAL_PYTHON" "\$@"
+FAKE_PYTHON_EOF
+chmod +x "$BIN/python"
+
+cat >"$BIN/mock-worker" <<'MOCK_WORKER_EOF'
+#!/bin/sh
+printf 'args=' >>"$WORKER_LOG"
+printf '%s\n' "$*" >>"$WORKER_LOG"
+echo ack
+MOCK_WORKER_EOF
+chmod +x "$BIN/mock-worker"
+
+cat >"$BIN/mock-opencode" <<'MOCK_OPENCODE_EOF'
+#!/bin/sh
+printf '%s\n' "$*" >>"$OPENCODE_LOG"
+echo opencode-ack
+MOCK_OPENCODE_EOF
+chmod +x "$BIN/mock-opencode"
+
+AUTH_WRAPPER="$AUTH/scripts/agentops_bd.sh"
+STATE="$TMP/state.json"
+BD_LOG="$TMP/bd.log"
+COMMENTS="$TMP/comments.txt"
+WORKER_LOG="$TMP/worker.log"
+OPENCODE_LOG="$TMP/opencode.log"
+WORKERS_CONFIG="$TMP/workers.json"
+export REAL_PYTHON
+
+reset_fixtures() { # status assignee metadata-json
+  : >"$BD_LOG"
+  : >"$COMMENTS"
+  : >"$WORKER_LOG"
+  : >"$OPENCODE_LOG"
+  : >"$WORKERS_CONFIG"
+  "$REAL_PYTHON" - "$STATE" "$1" "$2" "$3" <<'STATE_PY_EOF'
+import json
+import sys
+
+path, status, assignee, metadata = sys.argv[1:]
+with open(path, "w", encoding="utf-8") as handle:
+    json.dump(
+        {
+            "id": "ao-x",
+            "status": status,
+            "assignee": assignee,
+            "metadata": json.loads(metadata),
+        },
+        handle,
+    )
+STATE_PY_EOF
+}
+
+noauth_env() {
+  env -u AGENTOPS_ACTOR \
+    AGENTOPS_BD_BIN="$BIN/bd" \
+    AGENTOPS_PYTHON_BIN="$BIN/python" \
+    AGENTOPS_WORKERS_CONFIG="$WORKERS_CONFIG" \
+    FAKE_BD_LOG="$BD_LOG" \
+    FAKE_COMMENTS="$COMMENTS" \
+    FAKE_STATE="$STATE" \
+    PATH="$BIN:/usr/bin:/bin:/usr/sbin:/sbin" \
+    "$@"
+}
+
+auth_env() {
+  env \
+    AGENTOPS_ACTOR="${AGENTOPS_ACTOR:-coord-actor}" \
+    AGENTOPS_BD_BIN="$BIN/bd" \
+    AGENTOPS_PYTHON_BIN="$BIN/python" \
+    AGENTOPS_WORKERS_CONFIG="$WORKERS_CONFIG" \
+    AGENTOPS_OPENCODE_BIN="$BIN/mock-opencode" \
+    AGENTOPS_SESSION="${AGENTOPS_SESSION:-}" \
+    FAKE_BD_LOG="$BD_LOG" \
+    FAKE_COMMENTS="$COMMENTS" \
+    FAKE_STATE="$STATE" \
+    WORKER_LOG="$WORKER_LOG" \
+    OPENCODE_LOG="$OPENCODE_LOG" \
+    PATH="$BIN:/usr/bin:/bin:/usr/sbin:/sbin" \
+    "$@"
+}
+
+echo "== workers registry =="
+reset_fixtures open "" '{}'
+RC=$(run_rc noauth_env "$AUTH_WRAPPER" workers list)
+expect_rc 0 "$RC" "empty registry lists without an actor"
+if [ "$(cat "$TMP/output")" = "no workers configured" ]; then
+  ok "empty registry reports no workers configured"
+else
+  fail "empty registry output is wrong"
+fi
+
+RC=$(run_rc auth_env "$AUTH_WRAPPER" workers add \
+  test/deepseek-flash@test.local \
+  --command "$BIN/mock-worker" \
+  --model test/deepseek-flash \
+  --client deepseek-flash \
+  --machine test.local)
+expect_rc 0 "$RC" "workers add writes the registry"
+if "$REAL_PYTHON" - "$WORKERS_CONFIG" <<'REGISTRY_PY_EOF'
+import json
+import sys
+
+with open(sys.argv[1], encoding="utf-8") as handle:
+    row = json.load(handle)["workers"]["test/deepseek-flash@test.local"]
+raise SystemExit(0 if row["enabled"] is True and row["command"].endswith("mock-worker") else 1)
+REGISTRY_PY_EOF
+then
+  ok "added worker is enabled and stores the command"
+else
+  fail "added worker data is wrong"
+fi
+
+RC=$(run_rc auth_env "$AUTH_WRAPPER" workers list)
+expect_rc 0 "$RC" "workers list succeeds after add"
+contains "$TMP/output" "worker list shows an enabled worker" "✓ test/deepseek-flash@test.local"
+
+RC=$(run_rc auth_env "$AUTH_WRAPPER" workers disable \
+  test/deepseek-flash@test.local --reason 'quota exceeded')
+expect_rc 0 "$RC" "workers disable succeeds"
+RC=$(run_rc auth_env "$AUTH_WRAPPER" workers list)
+expect_rc 0 "$RC" "workers list succeeds after disable"
+contains "$TMP/output" "disabled worker shows its reason" \
+  "✗ test/deepseek-flash@test.local  (disabled: quota exceeded)"
+
+RC=$(run_rc auth_env "$AUTH_WRAPPER" workers enable test/deepseek-flash@test.local)
+expect_rc 0 "$RC" "workers enable succeeds"
+RC=$(run_rc auth_env "$AUTH_WRAPPER" workers list)
+expect_rc 0 "$RC" "workers list succeeds after enable"
+contains "$TMP/output" "enabled worker returns to the enabled list" \
+  "✓ test/deepseek-flash@test.local"
+
+echo "== dispatch classifications =="
+reset_fixtures open "private-actor" \
+  '{"kind":"private","owner":"private-agent","worker":"private-agent"}'
+RC=$(run_rc auth_env AGENTOPS_ACTOR=private-actor \
+  "$AUTH_WRAPPER" dispatch ao-x --worker test/deepseek-flash@test.local)
+expect_rc 0 "$RC" "private dispatch is an informational refusal"
+contains "$TMP/output" "private refusal message is clear" \
+  "private task is your own business, can't auto dispatch to another agent"
+if [ ! -s "$COMMENTS" ] && [ ! -s "$WORKER_LOG" ]; then
+  ok "private dispatch writes no comment and runs no worker"
+else
+  fail "private dispatch produced an automation side effect"
+fi
+
+reset_fixtures open "owner-actor" '{"kind":"task","owner":"owner-agent"}'
+RC=$(run_rc auth_env AGENTOPS_ACTOR=owner-actor \
+  "$AUTH_WRAPPER" dispatch ao-x --worker test/deepseek-flash@test.local)
+expect_rc 0 "$RC" "standalone dispatch is an informational refusal"
+contains "$TMP/output" "standalone refusal message is clear" \
+  "standalone task cannot be auto dispatched; create a main task and subtask first"
+if [ ! -s "$COMMENTS" ] && [ ! -s "$WORKER_LOG" ]; then
+  ok "standalone dispatch writes no comment and runs no worker"
+else
+  fail "standalone dispatch produced an automation side effect"
+fi
+
+reset_fixtures open "coord-actor" \
+  '{"kind":"subtask","owner":"coord/deepseek-flash@test.local","coordinator":"coord/deepseek-flash@test.local","coordinator_actor":"coord-actor","project":"demo","allow":"scripts/","accept":"true | rc=0"}'
+auth_env "$AUTH_WRAPPER" workers add \
+  test/deepseek-flash@test.local \
+  --command "$BIN/mock-worker" >/dev/null
+RC=$(run_rc auth_env AGENTOPS_SESSION=coord-session \
+  "$AUTH_WRAPPER" dispatch ao-x \
+  --worker test/deepseek-flash@test.local \
+  --session worker-session)
+expect_rc 0 "$RC" "subtask dispatch runs the enabled worker"
+contains "$WORKER_LOG" "worker receives task ID and instruction" \
+  "Task ID: ao-x. Read the dispatch comment and execute."
+contains "$WORKER_LOG" "worker receives the registry session" "--session worker-session"
+contains "$COMMENTS" "dispatch comment records the worker" "worker: test/deepseek-flash@test.local"
+contains "$COMMENTS" "dispatch audit records success" "dispatch_rc: 0"
+if grep -q 'worker_session=worker-session' "$BD_LOG" &&
+   grep -q 'coordinator_session=coord-session' "$BD_LOG"; then
+  ok "dispatch stores worker and coordinator sessions separately"
+else
+  fail "dispatch session metadata is incomplete"
+fi
+
+reset_fixtures open "coord-actor" \
+  '{"kind":"subtask","coordinator":"coord/deepseek-flash@test.local","coordinator_actor":"coord-actor"}'
+auth_env "$AUTH_WRAPPER" workers add \
+  test/deepseek-flash@test.local \
+  --command "$BIN/mock-worker" >/dev/null
+auth_env "$AUTH_WRAPPER" workers disable \
+  test/deepseek-flash@test.local --reason 'quota exceeded' >/dev/null
+RC=$(run_rc auth_env "$AUTH_WRAPPER" dispatch ao-x \
+  --worker test/deepseek-flash@test.local)
+expect_rc 1 "$RC" "disabled worker dispatch fails"
+contains "$TMP/output" "disabled dispatch exposes the reason" "worker disabled: quota exceeded"
+if [ ! -s "$COMMENTS" ] && [ ! -s "$WORKER_LOG" ]; then
+  ok "disabled dispatch writes no comment and runs no worker"
+else
+  fail "disabled dispatch produced an automation side effect"
+fi
+
+echo "== reply channel =="
+reset_fixtures open "worker-actor" \
+  '{"kind":"subtask","coordinator":"coord/deepseek-flash@test.local","coordinator_actor":"coord-actor","coordinator_session":"coord-session","coordinator_client":"opencode","worker":"worker/deepseek-flash@test.local","worker_actor":"worker-actor","worker_session":"worker-session","worker_client":"opencode"}'
+RC=$(run_rc auth_env AGENTOPS_ACTOR=worker-actor \
+  "$AUTH_WRAPPER" reply ao-x --message ack)
+expect_rc 0 "$RC" "participant reply succeeds"
+contains "$OPENCODE_LOG" "reply is delivered to the coordinator session" \
+  "run --session coord-session ack"
+contains "$COMMENTS" "reply audit records sender and recipient" \
+  "reply_from: worker"
+contains "$COMMENTS" "reply audit records the message" "message: ack"
+contains "$COMMENTS" "successful reply is marked delivered" "delivered: yes"
+
+reset_fixtures closed "worker-actor" \
+  '{"worker":"worker/deepseek-flash@test.local","worker_actor":"worker-actor"}'
+RC=$(run_rc env \
+  AGENTOPS_ACTOR=worker-actor \
+  AGENTOPS_BD_BIN="$BIN/bd" \
+  AGENTOPS_PYTHON_BIN="$BIN/python" \
+  FAKE_BD_LOG="$BD_LOG" \
+  FAKE_COMMENTS="$COMMENTS" \
+  FAKE_STATE="$STATE" \
+  "$AUTH_WRAPPER" reply ao-x --message ack)
+expect_rc 1 "$RC" "closed task reply is refused"
+contains "$TMP/output" "closed task closes the channel" "channel closed (task closed)"
+if [ ! -s "$COMMENTS" ]; then
+  ok "closed task reply writes no comment"
+else
+  fail "closed task reply wrote a comment"
+fi
+
+reset_fixtures open "other-actor" \
+  '{"kind":"task","coordinator":"coord/deepseek-flash@test.local","worker":"worker/deepseek-flash@test.local"}'
+RC=$(run_rc auth_env AGENTOPS_ACTOR=other-actor \
+  "$AUTH_WRAPPER" reply ao-x --message ack)
+expect_rc 1 "$RC" "non-participant reply is refused"
+contains "$TMP/output" "non-participant refusal is clear" \
+  "you are not a participant on this task"
+if [ ! -s "$COMMENTS" ]; then
+  ok "non-participant reply writes no comment"
+else
+  fail "non-participant reply wrote a comment"
+fi
+
+printf '\ndispatch/reply cases: PASS=%s FAIL=%s\n' "$PASS" "$FAIL"
+[ "$FAIL" -eq 0 ]

@@ -1,0 +1,22 @@
+{
+  "workers": {
+    "example/deepseek-flash@example.local": {
+      "command": "opencode run --model example/deepseek-flash",
+      "model": "example/deepseek-flash",
+      "client": "opencode",
+      "machine": "example.local",
+      "enabled": true,
+      "disabled_reason": null,
+      "disabled_at": null
+    },
+    "example/glm-flash@example.local": {
+      "command": "opencode run --model example/glm-flash",
+      "model": "example/glm-flash",
+      "client": "opencode",
+      "machine": "example.local",
+      "enabled": true,
+      "disabled_reason": null,
+      "disabled_at": null
+    }
+  }
+}

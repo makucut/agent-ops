@@ -76,6 +76,9 @@ Usage:
   agentops_bd.sh route <issue-id> --role <role> --signature <model/client@host> --session <id>
   agentops_bd.sh register-coordinator <main-id> --signature <model/client@host> --session <id>
   agentops_bd.sh dispatch <issue-id> --worker <model/client@host> --session <id> --parent <main-id>
+  agentops_bd.sh dispatch <issue-id> --worker <model/client@host> [--session <id>]
+  agentops_bd.sh reply <issue-id> --message <text> [--session <id>]
+  agentops_bd.sh workers list|add|enable|disable [...]
   agentops_bd.sh notify <issue-id> --to coordinator|worker|reviewer
   agentops_bd.sh stats
   agentops_bd.sh release <issue-id> --reason <reason>
@@ -156,7 +159,7 @@ esac
 
 needs_actor=true
 case "$1" in
-    --readonly|board|role|stats) needs_actor=false ;;
+    --readonly|board|role|stats|workers) needs_actor=false ;;
 esac
 
 actor=${AGENTOPS_ACTOR:-}
@@ -167,6 +170,36 @@ if [ "$needs_actor" = true ]; then
             exit 2 ;;
     esac
 fi
+
+dispatch_has_parent() {
+    for arg do
+        case "$arg" in
+            --parent|--parent=*) return 0 ;;
+        esac
+    done
+    return 1
+}
+
+# Worker registry and direct reply commands are machine-local. Registry dispatch
+# reuses the dispatch name, while the legacy --parent form remains a route command.
+case "$1" in
+    workers)
+        shift
+        exec "$python_cmd" "$repo_root/scripts/agentops_workers.py" workers "$@"
+        ;;
+    reply)
+        shift
+        exec "$python_cmd" "$repo_root/scripts/agentops_workers.py" reply \
+            --ao "$script_path" "$@"
+        ;;
+    dispatch)
+        if ! dispatch_has_parent "$@"; then
+            shift
+            exec "$python_cmd" "$repo_root/scripts/agentops_workers.py" dispatch \
+                --ao "$script_path" "$@"
+        fi
+        ;;
+esac
 
 case "$1" in
     route|register-coordinator|dispatch|private|notify|stats)

@@ -1,0 +1,540 @@
+#!/usr/bin/env python3
+"""Manage machine-local workers and automate dispatch/reply delivery."""
+
+import argparse
+import json
+import os
+import shlex
+import subprocess
+import sys
+import tempfile
+from datetime import datetime, timezone
+
+SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(SCRIPT_DIR)
+DEFAULT_AO = os.path.join(SCRIPT_DIR, "agentops_bd.sh")
+DEFAULT_WORKERS_CONFIG = os.path.join(ROOT, "config", "agentops-workers.json")
+DEFAULT_TIMEOUT = 120.0
+
+
+class CommandError(Exception):
+    """A user-facing worker, dispatch, or reply error."""
+
+
+def now_utc():
+    override = str(os.environ.get("AGENTOPS_NOW") or "").strip()
+    if override:
+        return override
+    return datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace(
+        "+00:00", "Z"
+    )
+
+
+def timeout_from_env(name):
+    raw = str(os.environ.get(name) or "").strip()
+    if not raw:
+        return DEFAULT_TIMEOUT
+    try:
+        value = float(raw)
+    except ValueError as exc:
+        raise CommandError("%s must be a number" % name) from exc
+    if value <= 0:
+        raise CommandError("%s must be greater than zero" % name)
+    return value
+
+
+def run_ao(ao, args, input_text=None):
+    return subprocess.run(
+        [ao, *args],
+        cwd=ROOT,
+        input=input_text,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+def read_issue(ao, issue_id):
+    process = run_ao(ao, ["--readonly", "show", issue_id, "--json"])
+    if process.returncode != 0:
+        raise CommandError(
+            (process.stderr or process.stdout or "ao show failed").strip()[:500]
+        )
+    try:
+        issue = json.loads(process.stdout)
+    except json.JSONDecodeError as exc:
+        raise CommandError("ao show returned invalid JSON") from exc
+    if isinstance(issue, list):
+        issue = issue[0] if issue else None
+    if not isinstance(issue, dict):
+        raise CommandError("ao show returned no issue")
+    return issue
+
+
+def metadata_of(issue):
+    metadata = issue.get("metadata") or {}
+    if isinstance(metadata, dict):
+        return metadata
+    if isinstance(metadata, str):
+        try:
+            parsed = json.loads(metadata)
+        except ValueError:
+            return {}
+        return parsed if isinstance(parsed, dict) else {}
+    return {}
+
+
+def text(value):
+    return str(value or "").strip()
+
+
+def parse_worker_signature(signature):
+    signature = text(signature)
+    identity, separator, machine = signature.rpartition("@")
+    if not separator or not identity or not machine:
+        raise CommandError("worker signature must look like model/client@machine")
+    model, separator, client = identity.partition("/")
+    if not separator or not model or not client:
+        raise CommandError("worker signature must look like model/client@machine")
+    return model, client, machine
+
+
+def config_path():
+    return os.environ.get("AGENTOPS_WORKERS_CONFIG") or DEFAULT_WORKERS_CONFIG
+
+
+def load_registry(path=None):
+    path = path or config_path()
+    if not os.path.isfile(path) or os.path.getsize(path) == 0:
+        return {"workers": {}}
+    try:
+        with open(path, encoding="utf-8") as handle:
+            data = json.load(handle)
+    except (OSError, ValueError) as exc:
+        raise CommandError("cannot read worker registry %s: %s" % (path, exc)) from exc
+    if not isinstance(data, dict) or not isinstance(data.get("workers"), dict):
+        raise CommandError("worker registry must contain a workers object")
+    return data
+
+
+def write_registry(data, path=None):
+    path = path or config_path()
+    directory = os.path.dirname(path) or "."
+    os.makedirs(directory, exist_ok=True)
+    temporary = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            dir=directory,
+            prefix=".agentops-workers.",
+            delete=False,
+        ) as handle:
+            temporary = handle.name
+            json.dump(data, handle, ensure_ascii=False, indent=2)
+            handle.write("\n")
+            handle.flush()
+            os.chmod(temporary, 0o600)
+        os.replace(temporary, path)
+    except OSError as exc:
+        if temporary:
+            try:
+                os.unlink(temporary)
+            except OSError:
+                pass
+        raise CommandError("cannot write worker registry %s: %s" % (path, exc)) from exc
+
+
+def worker_row(signature, command, model, client, machine):
+    return {
+        "command": text(command),
+        "model": text(model),
+        "client": text(client),
+        "machine": text(machine),
+        "enabled": True,
+        "disabled_reason": None,
+        "disabled_at": None,
+    }
+
+
+def command_workers(args):
+    registry = load_registry()
+    workers = registry["workers"]
+
+    if args.workers_command == "list":
+        if not workers:
+            print("no workers configured")
+            return 0
+        for signature, row in workers.items():
+            if row.get("enabled") is True:
+                print("✓ %s" % signature)
+                continue
+            reason = text(row.get("disabled_reason"))
+            suffix = "  (disabled: %s)" % reason if reason else "  (disabled)"
+            print("✗ %s%s" % (signature, suffix))
+        return 0
+
+    if args.workers_command == "add":
+        if args.signature in workers:
+            raise CommandError("worker already exists: %s" % args.signature)
+        model, client, machine = parse_worker_signature(args.signature)
+        workers[args.signature] = worker_row(
+            args.signature,
+            args.command,
+            args.model or model,
+            args.client or client,
+            args.machine or machine,
+        )
+        write_registry(registry)
+        print("✓ added %s" % args.signature)
+        return 0
+
+    signature = args.signature
+    if signature not in workers:
+        raise CommandError("worker not found: %s" % signature)
+    row = workers[signature]
+    if args.workers_command == "disable":
+        if not text(args.reason):
+            raise CommandError("disable requires --reason")
+        row["enabled"] = False
+        row["disabled_reason"] = text(args.reason)
+        row["disabled_at"] = now_utc()
+        write_registry(registry)
+        print("✗ disabled %s" % signature)
+    else:
+        row["enabled"] = True
+        row["disabled_reason"] = None
+        row["disabled_at"] = None
+        write_registry(registry)
+        print("✓ enabled %s" % signature)
+    return 0
+
+
+def checked_issue(ao, issue_id, closed_message=None):
+    issue = read_issue(ao, issue_id)
+    if text(issue.get("status")).lower() == "closed":
+        raise CommandError(closed_message or ("task is closed: %s" % issue_id))
+    return issue
+
+
+def add_comment(ao, issue_id, body):
+    process = run_ao(ao, ["comment", issue_id, "--stdin"], input_text=body)
+    if process.returncode != 0:
+        raise CommandError(
+            (process.stderr or process.stdout or "ao comment failed").strip()[:500]
+        )
+
+
+def update_metadata(ao, issue_id, values):
+    ao_args = ["update", issue_id]
+    for key, value in values.items():
+        ao_args.extend(["--set-metadata", "%s=%s" % (key, value)])
+    process = run_ao(ao, ao_args)
+    if process.returncode != 0:
+        raise CommandError(
+            (process.stderr or process.stdout or "ao update failed").strip()[:500]
+        )
+
+
+def get_worker(registry, signature):
+    workers = registry["workers"]
+    row = workers.get(signature)
+    if not isinstance(row, dict):
+        raise CommandError("worker not found in registry: %s" % signature)
+    if row.get("enabled") is not True:
+        reason = text(row.get("disabled_reason"))
+        raise CommandError(
+            "worker disabled: %s" % reason if reason else "worker disabled"
+        )
+    command = text(row.get("command"))
+    if not command:
+        raise CommandError("worker has no command: %s" % signature)
+    return row
+
+
+def dispatch_task_kind(issue):
+    metadata = metadata_of(issue)
+    kind = text(metadata.get("kind")).lower()
+    parent = text(metadata.get("parent"))
+    if kind == "private":
+        print(
+            "private task is your own business, can't auto dispatch to another agent"
+        )
+        return None
+    if (not kind or kind == "task") and not parent:
+        print(
+            "standalone task cannot be auto dispatched; "
+            "create a main task and subtask first"
+        )
+        return None
+    if kind == "subtask" or parent:
+        return metadata
+    raise CommandError("task kind cannot be auto dispatched: %s" % (kind or "unknown"))
+
+
+def worker_command(argv, session, message):
+    parts = shlex.split(argv)
+    if not parts:
+        raise CommandError("worker command is empty")
+    if session:
+        parts.extend(["--session", session])
+    parts.append(message)
+    return parts
+
+
+def execute_worker(command_args, timeout):
+    try:
+        process = subprocess.run(
+            command_args,
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=timeout,
+        )
+    except FileNotFoundError:
+        return 127, "", "command not found: %s" % command_args[0]
+    except PermissionError as exc:
+        return 126, "", str(exc)
+    except subprocess.TimeoutExpired as exc:
+        stdout = exc.stdout if isinstance(exc.stdout, str) else (exc.stdout or b"").decode(
+            "utf-8", "replace"
+        )
+        stderr = exc.stderr if isinstance(exc.stderr, str) else (exc.stderr or b"").decode(
+            "utf-8", "replace"
+        )
+        return 124, stdout, stderr or "worker command timed out"
+    return process.returncode, process.stdout, process.stderr
+
+
+def flat_output(value, limit=1000):
+    value = " ".join(text(value).split())
+    if len(value) > limit:
+        value = value[:limit] + "..."
+    return value
+
+
+def dispatch_comment(issue_id, metadata, worker):
+    owner = text(metadata.get("owner")) or text(metadata.get("coordinator")) or "unknown"
+    coordinator = text(metadata.get("coordinator")) or owner
+    lines = [
+        "```handoff dispatch",
+        "task: %s" % issue_id,
+        "owner: %s" % owner,
+        "coordinator: %s" % coordinator,
+        "worker: %s" % worker,
+    ]
+    optional = (
+        "coordinator_actor",
+        "project",
+        "allow",
+        "accept",
+    )
+    lines.extend(
+        "%s: %s" % (key, text(metadata.get(key)))
+        for key in optional
+        if text(metadata.get(key))
+    )
+    lines.append("```")
+    return "\n".join(lines) + "\n"
+
+
+def command_dispatch(args):
+    ao = args.ao
+    issue = checked_issue(ao, args.issue)
+    metadata = dispatch_task_kind(issue)
+    if metadata is None:
+        return 0
+
+    registry = load_registry()
+    worker = get_worker(registry, args.worker)
+    model, client, machine = parse_worker_signature(args.worker)
+
+    coordinator_session = text(
+        args.coordinator_session or os.environ.get("AGENTOPS_SESSION")
+    )
+    metadata_values = {
+        "worker": args.worker,
+        "worker_client": client,
+        "worker_machine": machine,
+        "last_dispatch_at": now_utc(),
+    }
+    if args.session:
+        metadata_values["worker_session"] = args.session
+    if coordinator_session:
+        metadata_values["coordinator_session"] = coordinator_session
+    update_metadata(ao, args.issue, metadata_values)
+    add_comment(ao, args.issue, dispatch_comment(args.issue, metadata, args.worker))
+
+    message = "Task ID: %s. Read the dispatch comment and execute." % args.issue
+    command_args = worker_command(worker["command"], args.session, message)
+    timeout = timeout_from_env("AGENTOPS_DISPATCH_TIMEOUT")
+    rc, stdout, stderr = execute_worker(command_args, timeout)
+    status = "ok" if rc == 0 else "failed"
+    result = [
+        "dispatch_from: coordinator",
+        "dispatch_to: %s" % args.worker,
+        "dispatch_command: %s" % shlex.join(command_args),
+        "dispatch_rc: %d" % rc,
+    ]
+    if status == "ok":
+        result.append("dispatch_output: %s" % (flat_output(stdout) or "no output"))
+    else:
+        result.append("dispatch_error: %s" % (flat_output(stderr) or "no error output"))
+    add_comment(ao, args.issue, "\n".join(result) + "\n")
+
+    if rc == 0:
+        print("dispatched %s to %s (rc=0)" % (args.issue, args.worker))
+        return 0
+    print(
+        "dispatch to %s failed (rc=%d): %s"
+        % (args.worker, rc, flat_output(stderr) or flat_output(stdout) or "no output"),
+        file=sys.stderr,
+    )
+    return 1
+
+
+def reply_role(issue, actor):
+    metadata = metadata_of(issue)
+    coordinator = text(metadata.get("coordinator"))
+    coordinator_actor = text(metadata.get("coordinator_actor"))
+    worker = text(metadata.get("worker"))
+    worker_actor = text(metadata.get("worker_actor"))
+    if actor and actor in (coordinator, coordinator_actor):
+        return "coordinator", metadata
+    if actor and actor in (worker, worker_actor):
+        return "worker", metadata
+    return None, metadata
+
+
+def reply_comment(sender, recipient, message, delivered, delivery_rc, detail):
+    return "\n".join(
+        [
+            "reply_from: %s" % sender,
+            "reply_to: %s" % recipient,
+            "message: %s" % " ".join(text(message).split()),
+            "delivered: %s" % ("yes" if delivered else "no"),
+            "delivery_rc: %s" % ("none" if delivery_rc is None else str(delivery_rc)),
+        ]
+        + ([detail] if detail else [])
+    ) + "\n"
+
+
+def delivery_target(metadata, sender):
+    if sender == "coordinator":
+        recipient = "worker"
+    else:
+        recipient = "coordinator"
+    session = text(metadata.get("%s_session" % recipient))
+    client = text(metadata.get("%s_client" % recipient))
+    signature = text(metadata.get(recipient))
+    if not client and signature:
+        _, client, _ = parse_worker_signature(signature)
+    return recipient, session, client.lower()
+
+
+def command_reply(args):
+    ao = args.ao
+    actor = text(os.environ.get("AGENTOPS_ACTOR"))
+    issue = checked_issue(ao, args.issue, "channel closed (task closed)")
+    sender, metadata = reply_role(issue, actor)
+    if sender is None:
+        print("you are not a participant on this task", file=sys.stderr)
+        return 1
+
+    recipient, _, _ = delivery_target(metadata, sender)
+    if args.session:
+        update_metadata(ao, args.issue, {"%s_session" % sender: args.session})
+        metadata["%s_session" % sender] = args.session
+
+    _, recipient_session, recipient_client = delivery_target(metadata, sender)
+    delivered = False
+    delivery_rc = None
+    detail = ""
+    if recipient_session and recipient_client == "opencode":
+        binary = os.environ.get("AGENTOPS_OPENCODE_BIN", "opencode")
+        timeout = timeout_from_env("AGENTOPS_REPLY_TIMEOUT")
+        rc, stdout, stderr = execute_worker(
+            [binary, "run", "--session", recipient_session, args.message], timeout
+        )
+        delivery_rc = rc
+        delivered = rc == 0
+        if not delivered:
+            detail = "delivery_error: %s" % (
+                flat_output(stderr) or flat_output(stdout) or "no output"
+            )
+    elif recipient_session:
+        detail = "delivery_note: no adapter for client %s" % (recipient_client or "unknown")
+
+    add_comment(
+        ao,
+        args.issue,
+        reply_comment(sender, recipient, args.message, delivered, delivery_rc, detail),
+    )
+    if delivery_rc is not None and not delivered:
+        print("reply recorded, opencode delivery failed (rc=%s)" % delivery_rc, file=sys.stderr)
+        return 1
+    if delivered:
+        print("reply recorded and delivered via opencode")
+    else:
+        print("reply recorded; recipient will poll the task")
+    return 0
+
+
+def build_parser():
+    parser = argparse.ArgumentParser(prog="agentops-workers")
+    subparsers = parser.add_subparsers(dest="command", required=True)
+
+    workers = subparsers.add_parser("workers", help="manage the local worker registry")
+    workers_sub = workers.add_subparsers(dest="workers_command", required=True)
+    workers_list = workers_sub.add_parser("list")
+    workers_list.set_defaults(handler=command_workers)
+    workers_add = workers_sub.add_parser("add")
+    workers_add.add_argument("signature")
+    workers_add.add_argument("--command", required=True)
+    workers_add.add_argument("--model", default="")
+    workers_add.add_argument("--client", default="")
+    workers_add.add_argument("--machine", default="")
+    workers_add.set_defaults(handler=command_workers)
+    workers_disable = workers_sub.add_parser("disable")
+    workers_disable.add_argument("signature")
+    workers_disable.add_argument("--reason", default="")
+    workers_disable.set_defaults(handler=command_workers)
+    workers_enable = workers_sub.add_parser("enable")
+    workers_enable.add_argument("signature")
+    workers_enable.set_defaults(handler=command_workers)
+
+    dispatch = subparsers.add_parser("dispatch", help="dispatch an existing subtask")
+    dispatch.add_argument("issue")
+    dispatch.add_argument("--worker", required=True)
+    dispatch.add_argument("--session", default="")
+    dispatch.add_argument("--coordinator-session", default="")
+    dispatch.add_argument(
+        "--ao",
+        default=os.environ.get("AGENTOPS_AO_BIN", DEFAULT_AO),
+    )
+    dispatch.set_defaults(handler=command_dispatch)
+
+    reply = subparsers.add_parser("reply", help="send a reply through a task channel")
+    reply.add_argument("issue")
+    reply.add_argument("--message", required=True)
+    reply.add_argument("--session", default="")
+    reply.add_argument(
+        "--ao",
+        default=os.environ.get("AGENTOPS_AO_BIN", DEFAULT_AO),
+    )
+    reply.set_defaults(handler=command_reply)
+    return parser
+
+
+def main():
+    parser = build_parser()
+    args = parser.parse_args()
+    try:
+        return args.handler(args)
+    except CommandError as exc:
+        print("%s: %s" % (args.command, exc), file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
