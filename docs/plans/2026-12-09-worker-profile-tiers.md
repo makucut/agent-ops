@@ -67,8 +67,9 @@ Changes:
 - Add `ao workers check [--tier low|high|max] [--json]`.
 - Probe each mapped model with `claude -p hi`, `--model`, `--effort`,
   `--output-format json`, and a bounded turn/timeout.
-- Treat `unrecognized_model`, 429, 405, MCP connection failures, and
-  timeout as failures even when the process exits zero.
+- Treat 429, 405, MCP connection failures, and timeout as failures even when
+  the process exits zero. Treat `unrecognized_model` as a usable warning only
+  when Claude returns a non-empty result; otherwise treat it as a failure.
 - Cache successful probes for ten minutes in local state; use a short
   failure backoff and a minimum interval between probes.
 - Return success when every requested tier has at least one healthy model.

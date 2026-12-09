@@ -276,30 +276,35 @@ def health_entry_is_fresh(entry, now):
 
 def classify_probe(rc, stdout, stderr):
     combined = (text(stdout) + "\n" + text(stderr)).lower()
-    if rc == 124:
-        return "timeout"
-    if "unrecognized_model" in combined or "unrecognized model" in combined:
-        return "unrecognized_model"
     if "429" in combined or "rate limit" in combined or "too many requests" in combined:
         return "rate_limited"
     if "405" in combined or "method not allowed" in combined:
         return "provider_request_failed"
     if "failed to connect" in combined or "invalid_union" in combined:
         return "mcp_unavailable"
+    if rc == 124:
+        return "timeout"
     if rc != 0:
         return "client_error"
     try:
         payload = json.loads(stdout)
     except ValueError:
         payload = None
+    result = ""
+    has_result = False
     if isinstance(payload, dict):
         if payload.get("is_error") is True:
             return "execution_error"
         if text(payload.get("subtype")).lower() == "error":
             return "execution_error"
         result = text(payload.get("result"))
-        if not result and payload.get("type") == "assistant":
-            return "empty_response"
+        has_result = bool(result) or text(payload.get("stop_reason")) == "end_turn"
+    if ("unrecognized_model" in combined or "unrecognized model" in combined) and has_result:
+        return "unrecognized_model_warning"
+    if "unrecognized_model" in combined or "unrecognized model" in combined:
+        return "unrecognized_model"
+    if not has_result:
+        return "empty_response"
     return "ok"
 
 
@@ -342,7 +347,8 @@ def probe_model(tier, model):
         rc, stdout, stderr = execute_worker(command, timeout)
     reason = classify_probe(rc, stdout, stderr)
     return {
-        "ok": reason == "ok",
+        "ok": reason in ("ok", "unrecognized_model_warning"),
+        "recognized": reason != "unrecognized_model_warning",
         "reason": reason,
         "rc": rc,
         "latency_ms": int((time.monotonic() - started) * 1000),
@@ -392,6 +398,7 @@ def check_workers(args, quiet=False):
                 {
                     "model": model,
                     "ok": row.get("ok") is True,
+                    "recognized": row.get("recognized", True) is not False,
                     "reason": text(row.get("reason")),
                     "cached": not args.no_cache
                     and health_entry_is_fresh(row, datetime.now(timezone.utc)),

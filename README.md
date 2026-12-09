@@ -224,7 +224,9 @@ never blocks task closure.
 The local worker config maps `low`, `high`, and `max` to ordered model lists.
 `ao workers check --tier high` sends a minimal `hi` probe to each mapped model,
 caches successful probes for ten minutes, and distinguishes rate limits,
-provider errors, unrecognized models, and timeouts. `--worker` remains a
+provider errors, unrecognized models, and timeouts. An `unrecognized_model`
+warning is usable when Claude still returns a result; it remains visible in
+the check output. `--worker` remains a
 compatibility path for an already registered launcher; profile dispatch is the
 normal coordinator path.
 

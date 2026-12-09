@@ -200,7 +200,8 @@ ao stats
 
 本机 worker 配置把 `low`、`high`、`max` 映射到有序模型列表。
 `ao workers check --tier high` 会给每个映射模型发送最小的 `hi` 探测，成功结果
-缓存 10 分钟，并区分限流、provider 错误、无法识别模型和超时。`--worker`
+缓存 10 分钟，并区分限流、provider 错误、无法识别模型和超时。`unrecognized_model`
+若 Claude 仍返回有效结果，则标记为可用 warning，并在输出中保留诊断。`--worker`
 仍保留为已注册启动器的兼容入口；正常的协调者派发使用 profile。
 
 执行者写完 `handoff result` 后，用这个任务号通知 owner 回报结果。owner 可以

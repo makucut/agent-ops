@@ -97,12 +97,13 @@ class WorkerCheckCases(unittest.TestCase):
         self.assertEqual(forced.returncode, 0, forced.stderr)
         self.assertEqual(len(self.log.read_text(encoding="utf-8").splitlines()), 4)
 
-    def test_unrecognized_model_wins_even_with_zero_exit(self):
+    def test_unrecognized_model_is_a_usable_warning_when_it_replies(self):
         env = self.env.copy()
         env["FAKE_PROBE_MODE"] = "unrecognized"
         result = self.run_check("--tier", "low", "--json", env=env)
-        self.assertEqual(result.returncode, 1)
-        self.assertIn("unrecognized_model", result.stdout)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("unrecognized_model_warning", result.stdout)
+        self.assertIn('"recognized": false', result.stdout)
 
     def test_http_failures_are_classified(self):
         for mode, reason in (("rate", "rate_limited"), ("method", "provider_request_failed")):

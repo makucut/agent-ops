@@ -13,8 +13,10 @@ All notable changes to `@viqun/agent-ops` are documented here.
   `agent-worker`; role-specific skills, plugins, and MCP servers remain
   opt-in.
 - `ao workers check` probes mapped models with a minimal `hi` request, caches
-  successful probes for ten minutes, and classifies model, rate-limit,
-  provider, MCP, and timeout failures.
+  successful probes for ten minutes, and keeps reusable models available when
+  Claude emits an `unrecognized_model` warning but still returns a result.
+  Rate-limit, provider, MCP, timeout, and empty-response failures remain hard
+  failures.
 - `ao dispatch --profile <profile> --tier low|high|max` resolves a healthy
   model locally and records `worker_profile`, `worker_tier`, and
   `worker_model`.
