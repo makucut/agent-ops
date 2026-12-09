@@ -559,6 +559,38 @@ raise SystemExit(int(os.environ.get("FAKE_CLAUDE_EXEC_RC", "0")))
             os.path.realpath(neutral),
         )
 
+    def test_exec_tier_adds_model_and_effort(self):
+        self.refresh()
+        self.write_custom_presets()
+        self.create_custom()
+        tiers = os.path.join(self.temp, "worker-tiers.json")
+        write_json(
+            tiers,
+            {
+                "tiers": {
+                    "low": ["glm-5"],
+                    "high": ["deepseek-v4.1-flash", "glm-5.3-flash"],
+                    "max": ["glm-5.4"],
+                },
+                "workers": {},
+            },
+        )
+        self.env["AGENTOPS_WORKERS_CONFIG"] = tiers
+        process = self.run_cli(
+            "exec",
+            "front-worker",
+            "--tier",
+            "high",
+            "--",
+            "--print",
+            "hello",
+        )
+        self.assertEqual(process.returncode, 0, process.stderr)
+        args = read_json(self.exec_log)["args"]
+        self.assertEqual(args[args.index("--model") + 1], "deepseek-v4.1-flash")
+        self.assertEqual(args[args.index("--effort") + 1], "high")
+        self.assertEqual(args[-2:], ["--print", "hello"])
+
     def test_wrapper_routes_without_actor_or_ssh(self):
         env = self.env.copy()
         env.pop("AGENTOPS_ACTOR", None)

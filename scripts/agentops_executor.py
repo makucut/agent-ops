@@ -13,6 +13,12 @@ import sys
 import tempfile
 from datetime import datetime, timezone
 
+from agentops_worker_tiers import (
+    TierConfigError,
+    load_tiers,
+    tier_models,
+)
+
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(SCRIPT_DIR)
 DEFAULT_HOME = os.path.expanduser("~/.local/share/agent-ops/executor")
@@ -959,6 +965,23 @@ def exec_command(profile, manifest):
     return command, config_dir, workspace
 
 
+def tier_launch_args(tier, model=""):
+    tier = text(tier).lower()
+    if not tier:
+        return []
+    try:
+        tiers = load_tiers()
+        models = tier_models(tiers, tier)
+    except TierConfigError as exc:
+        raise ExecutorError(str(exc)) from exc
+    selected = text(model) or models[0]
+    if selected not in models:
+        raise ExecutorError(
+            "model %s is not configured for tier %s" % (selected, tier)
+        )
+    return ["--model", selected, "--effort", tier]
+
+
 def launch_environment(manifest):
     env = os.environ.copy()
     env.update(auth_environment(manifest))
@@ -976,6 +999,7 @@ def command_exec(args):
         )
 
     command, config_dir, workspace = exec_command(profile, manifest)
+    command.extend(tier_launch_args(args.tier, args.model))
     workspace = configured_workdir(workspace)
     if args.target_dir:
         target = os.path.abspath(os.path.expanduser(args.target_dir))
@@ -1028,6 +1052,8 @@ def build_parser():
     execute = commands.add_parser("exec", help="launch Claude with a profile")
     execute.add_argument("name")
     execute.add_argument("--target-dir", help="add an explicit target directory")
+    execute.add_argument("--tier", choices=("low", "high", "max"), default="")
+    execute.add_argument("--model", default="")
     execute.add_argument("claude_args", nargs=argparse.REMAINDER)
     return parser
 
@@ -1046,6 +1072,8 @@ def parse_cli_args(parser, argv):
         name=argv[1],
         target_dir=None,
         session=None,
+        tier="",
+        model="",
         claude_args=[],
     )
     index = 2
@@ -1072,6 +1100,26 @@ def parse_cli_args(parser, argv):
             continue
         if value.startswith("--session="):
             args.session = value.split("=", 1)[1]
+            index += 1
+            continue
+        if value == "--tier":
+            if index + 1 >= len(argv):
+                raise ExecutorError("--tier requires a value")
+            args.tier = argv[index + 1]
+            index += 2
+            continue
+        if value.startswith("--tier="):
+            args.tier = value.split("=", 1)[1]
+            index += 1
+            continue
+        if value == "--model":
+            if index + 1 >= len(argv):
+                raise ExecutorError("--model requires a value")
+            args.model = argv[index + 1]
+            index += 2
+            continue
+        if value.startswith("--model="):
+            args.model = value.split("=", 1)[1]
             index += 1
             continue
         args.claude_args = list(argv[index:])

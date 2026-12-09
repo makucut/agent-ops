@@ -648,7 +648,7 @@ def dispatch_task_kind(issue):
     raise CommandError("task kind cannot be auto dispatched: %s" % (kind or "unknown"))
 
 
-def worker_command(argv, session, message, tier="", profile=""):
+def worker_command(argv, session, message, tier="", profile="", model=""):
     parts = shlex.split(argv)
     if not parts:
         raise CommandError("worker command is empty")
@@ -658,6 +658,8 @@ def worker_command(argv, session, message, tier="", profile=""):
             parts = replaced
         elif "--tier" not in parts:
             parts.extend(["--tier", tier])
+    if model and "--model" not in parts:
+        parts.extend(["--model", model])
     if session:
         parts.extend(["--session", session])
     parts.append(message)
@@ -1057,6 +1059,7 @@ def command_dispatch(args):
         message,
         tier=tier,
         profile=profile,
+        model=selected_model,
     )
     if args.run_async:
         start_worker_async(command_args)

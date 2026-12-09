@@ -145,6 +145,7 @@ class WorkerDispatchCases(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         worker_args = self.worker_log.read_text(encoding="utf-8").strip()
         self.assertIn("--tier high", worker_args)
+        self.assertIn("--model deepseek-v4.1-flash", worker_args)
         self.assertIn("Task ID: ao-x", worker_args)
         updates = self.log.read_text(encoding="utf-8")
         self.assertIn("worker_profile=frontend-test", updates)
