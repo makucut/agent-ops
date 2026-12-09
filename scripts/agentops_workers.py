@@ -659,7 +659,26 @@ def delivery_target(metadata, sender):
     signature = text(metadata.get(recipient))
     if not client and signature:
         _, client, _ = parse_worker_signature(signature)
-    return recipient, session, client.lower()
+    machine = text(metadata.get("%s_machine" % recipient))
+    return recipient, session, client.lower(), machine
+
+
+def reply_command(client, session, issue_id):
+    """Build the nonblocking wake-up command for a known local client."""
+    client = client.lower()
+    if client == "opencode":
+        binary = os.environ.get("AGENTOPS_OPENCODE_BIN", "opencode")
+        return [binary, "run", "--session", session, issue_id]
+    if client == "codex":
+        binary = os.environ.get("AGENTOPS_CODEX_BIN", "codex")
+        return [binary, "queue", "--thread", session, "--message", issue_id, "--resume"]
+    if client in ("claude", "claude-code"):
+        binary = os.environ.get("AGENTOPS_CLAUDE_BIN", "claude")
+        return [binary, "--resume", session, "-p", issue_id, "--background"]
+    if client in ("agy", "antigravity", "antigravity-cli"):
+        binary = os.environ.get("AGENTOPS_AGY_BIN", "agy")
+        return [binary, "--conversation", session, "--print", issue_id]
+    return None
 
 
 def command_reply(args):
@@ -671,40 +690,46 @@ def command_reply(args):
         print("you are not a participant on this task", file=sys.stderr)
         return 1
 
-    recipient, _, _ = delivery_target(metadata, sender)
+    recipient, _, _, _ = delivery_target(metadata, sender)
     if args.session:
         update_metadata(ao, args.issue, {"%s_session" % sender: args.session})
         metadata["%s_session" % sender] = args.session
 
-    _, recipient_session, recipient_client = delivery_target(metadata, sender)
+    _, recipient_session, recipient_client, _recipient_machine = delivery_target(
+        metadata, sender
+    )
     delivered = False
     delivery_rc = None
     detail = ""
-    if recipient_session and recipient_client == "opencode":
-        binary = os.environ.get("AGENTOPS_OPENCODE_BIN", "opencode")
-        timeout = timeout_from_env("AGENTOPS_REPLY_TIMEOUT")
-        rc, stdout, stderr = execute_worker(
-            [binary, "run", "--session", recipient_session, args.message], timeout
-        )
-        delivery_rc = rc
-        delivered = rc == 0
-        if not delivered:
-            detail = "delivery_error: %s" % (
-                flat_output(stderr) or flat_output(stdout) or "no output"
+    if not recipient_session:
+        detail = "delivery_note: no %s_session route" % recipient
+    else:
+        command_args = reply_command(recipient_client, recipient_session, args.issue)
+        if not command_args:
+            detail = "delivery_note: no adapter for client %s" % (
+                recipient_client or "unknown"
             )
-    elif recipient_session:
-        detail = "delivery_note: no adapter for client %s" % (recipient_client or "unknown")
-
+        else:
+            timeout = timeout_from_env("AGENTOPS_REPLY_TIMEOUT")
+            rc, stdout, stderr = execute_worker(command_args, timeout)
+            delivery_rc = rc
+            delivered = rc == 0
+            detail = "delivery_adapter: %s" % (recipient_client or "unknown")
+            if not delivered:
+                detail = "delivery_error: %s; %s" % (
+                    detail,
+                    flat_output(stderr) or flat_output(stdout) or "no output",
+                )
     add_comment(
         ao,
         args.issue,
         reply_comment(sender, recipient, args.message, delivered, delivery_rc, detail),
     )
     if delivery_rc is not None and not delivered:
-        print("reply recorded, opencode delivery failed (rc=%s)" % delivery_rc, file=sys.stderr)
+        print("reply recorded, %s delivery failed (rc=%s)" % (recipient_client or "unknown", delivery_rc), file=sys.stderr)
         return 1
     if delivered:
-        print("reply recorded and delivered via opencode")
+        print("reply recorded and delivered via %s" % (recipient_client or "unknown"))
     else:
         print("reply recorded; recipient will poll the task")
     return 0

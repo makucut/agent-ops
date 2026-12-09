@@ -129,6 +129,13 @@ echo opencode-ack
 MOCK_OPENCODE_EOF
 chmod +x "$BIN/mock-opencode"
 
+cat >"$BIN/mock-codex" <<'MOCK_CODEX_EOF'
+#!/bin/sh
+printf '%s\n' "$*" >>"$CODEX_LOG"
+echo codex-ack
+MOCK_CODEX_EOF
+chmod +x "$BIN/mock-codex"
+
 cat >"$BIN/ssh" <<'MOCK_SSH_EOF'
 #!/bin/sh
 exit "${AGENTOPS_TEST_SSH_RC:-0}"
@@ -141,6 +148,7 @@ BD_LOG="$TMP/bd.log"
 COMMENTS="$TMP/comments.txt"
 WORKER_LOG="$TMP/worker.log"
 OPENCODE_LOG="$TMP/opencode.log"
+CODEX_LOG="$TMP/codex.log"
 WORKERS_HOME="$TMP/worker-home"
 WORKERS_CONFIG="$WORKERS_HOME/.config/agent-ops/agentops-workers.json"
 SETUP_CONF="$WORKERS_HOME/.config/agent-ops/agentops.conf"
@@ -152,6 +160,7 @@ reset_fixtures() { # status assignee metadata-json
   : >"$COMMENTS"
   : >"$WORKER_LOG"
   : >"$OPENCODE_LOG"
+  : >"$CODEX_LOG"
   : >"$WORKERS_CONFIG"
   "$REAL_PYTHON" - "$STATE" "$1" "$2" "$3" <<'STATE_PY_EOF'
 import json
@@ -193,12 +202,14 @@ auth_env() {
     AGENTOPS_PYTHON_BIN="$BIN/python" \
     AGENTOPS_WORKERS_CONFIG="$WORKERS_CONFIG" \
     AGENTOPS_OPENCODE_BIN="$BIN/mock-opencode" \
+    AGENTOPS_CODEX_BIN="$BIN/mock-codex" \
     AGENTOPS_SESSION="${AGENTOPS_SESSION:-}" \
     FAKE_BD_LOG="$BD_LOG" \
     FAKE_COMMENTS="$COMMENTS" \
     FAKE_STATE="$STATE" \
     WORKER_LOG="$WORKER_LOG" \
     OPENCODE_LOG="$OPENCODE_LOG" \
+    CODEX_LOG="$CODEX_LOG" \
     PATH="$BIN:/usr/bin:/bin:/usr/sbin:/sbin" \
     "$@"
 }
@@ -418,7 +429,7 @@ RC=$(run_rc auth_env AGENTOPS_ACTOR=worker-actor \
   "$AUTH_WRAPPER" reply ao-x --message ack)
 expect_rc 0 "$RC" "participant reply succeeds"
 contains "$OPENCODE_LOG" "reply is delivered to the coordinator session" \
-  "run --session coord-session ack"
+  "run --session coord-session ao-x"
 contains "$COMMENTS" "reply audit records sender and recipient" \
   "reply_from: worker"
 contains "$COMMENTS" "reply audit records the message" "message: ack"
@@ -441,7 +452,27 @@ expect_rc 0 "$RC" "explicit coordinator route wins over assignee fallback"
 contains "$COMMENTS" "coordinator priority keeps sender coordinator" \
   "reply_from: coordinator"
 contains "$OPENCODE_LOG" "coordinator priority targets the worker session" \
-  "run --session worker-session coordinator priority"
+  "run --session worker-session ao-x"
+
+reset_fixtures open "coord-actor" \
+  '{"kind":"subtask","coordinator":"coord/deepseek-flash@test.local","coordinator_actor":"coord-actor","coordinator_session":"coord-session","coordinator_client":"codex","worker":"worker/deepseek-flash@test.local","worker_actor":"worker-actor","worker_session":"worker-thread","worker_client":"codex"}'
+RC=$(run_rc auth_env AGENTOPS_ACTOR=coord-actor \
+  "$AUTH_WRAPPER" reply ao-x --message "codex wake-up")
+expect_rc 0 "$RC" "codex reply is queued"
+contains "$CODEX_LOG" "codex reply queues the task ID and resumes" \
+  "queue --thread worker-thread --message ao-x --resume"
+contains "$COMMENTS" "codex reply records the adapter" \
+  "delivery_adapter: codex"
+contains "$COMMENTS" "codex reply is marked delivered" "delivered: yes"
+
+reset_fixtures open "coord-actor" \
+  '{"kind":"subtask","coordinator":"coord/deepseek-flash@test.local","coordinator_actor":"coord-actor","coordinator_session":"coord-session","coordinator_client":"codex","worker":"worker/deepseek-flash@test.local","worker_actor":"worker-actor","worker_client":"codex"}'
+RC=$(run_rc auth_env AGENTOPS_ACTOR=coord-actor \
+  "$AUTH_WRAPPER" reply ao-x --message "missing route")
+expect_rc 0 "$RC" "missing reply route remains pollable"
+contains "$COMMENTS" "missing reply route is actionable" \
+  "delivery_note: no worker_session route"
+contains "$COMMENTS" "missing reply route is not marked delivered" "delivered: no"
 
 reset_fixtures closed "worker-actor" \
   '{"worker":"worker/deepseek-flash@test.local","worker_actor":"worker-actor"}'
