@@ -18,6 +18,7 @@ bash scripts/tests/handoff_cases.sh
 python3 scripts/tests/handoff_check_cases.py
 python3 scripts/tests/inherit_cases.py
 python3 scripts/tests/notify_cases.py
+python3 scripts/tests/message_cases.py
 python3 scripts/tests/project_cases.py
 python3 scripts/tests/route_vault_cases.py
 bash scripts/tests/tasks_view_cases.sh

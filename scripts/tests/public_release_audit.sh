@@ -24,7 +24,8 @@ for required in README.md README.zh-CN.md ROADMAP.md INSTALL.md LICENSE CONTRIBU
   skills/agent-worker/SKILL.md AGENTS.md SOUL.md config/agentops.conf.example \
   config/agentops-routes.json.example config/agentops-workers.json.example \
   deploy/install.sh scripts/agentops_bd.sh scripts/agentops_executor.py \
-  scripts/agentops_inherit.py scripts/agentops_notify.py \
+  scripts/agentops_inherit.py scripts/agentops_message.py \
+  scripts/agentops_notify.py \
   scripts/agentops_project.py scripts/agentops_route_vault.py \
   scripts/agentops_show.py \
   scripts/agentops_worker_tiers.py scripts/agentops_workers.py \
@@ -40,6 +41,7 @@ for executable in deploy/install.sh deploy/reminders/build_app.sh \
   scripts/agentops_bd.sh scripts/agentops_heartbeat.sh \
   scripts/bd_maintenance.sh scripts/bd_sync.sh scripts/close_verified.py \
   scripts/close_verified.sh scripts/agentops_inherit.py \
+  scripts/agentops_message.py \
   scripts/handoff_check.py scripts/handoff_close.py \
   scripts/tasks_view.py scripts/tests/run_all.sh \
   scripts/tests/public_release_audit.sh; do

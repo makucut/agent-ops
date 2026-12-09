@@ -94,6 +94,9 @@ Usage:
   agentops_bd.sh executor exec <name> [--target-dir <path>] [--] [claude args...]
   agentops_bd.sh notify <issue-id> --to coordinator|worker|reviewer
   agentops_bd.sh project register|current|list|inherit [...]
+  agentops_bd.sh message <project> --text <text> [--dry-run] [--json]
+  agentops_bd.sh message show <message-id> [--json]
+  agentops_bd.sh message reply <message-id> --text <text> [--dry-run] [--json]
   agentops_bd.sh wait-human <issue-id> --gate <name>
   agentops_bd.sh decide <issue-id> --decision approve|reject|pause [--scope <name>]
   agentops_bd.sh stats
@@ -180,6 +183,11 @@ case "$1" in
     project)
         case "${2:-}" in
             current|list|-h|--help|help) needs_actor=false ;;
+        esac
+        ;;
+    message)
+        case "${2:-}" in
+            show|-h|--help|help) needs_actor=false ;;
         esac
         ;;
 esac
@@ -285,6 +293,11 @@ if [ "$role" = authority ] || [ "$role" = worker ]; then
         project)
             shift
             exec "$python_cmd" "$repo_root/scripts/agentops_project.py" "$@"
+            ;;
+        message)
+            shift
+            exec "$python_cmd" "$repo_root/scripts/agentops_message.py" \
+                --ao "$script_path" "$@"
             ;;
         route|register-coordinator|dispatch|private|migrate-routes)
             command=$1
@@ -608,6 +621,9 @@ if [ "$needs_actor" = true ]; then
 fi
 case "$1" in
     project)
+        remote="$remote AO_PROJECT_CWD=$(quote_arg "$PWD")"
+        ;;
+    message)
         remote="$remote AO_PROJECT_CWD=$(quote_arg "$PWD")"
         ;;
     claim)

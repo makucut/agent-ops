@@ -49,6 +49,8 @@ cp "$WRAPPER" "$AUTH/scripts/agentops_bd.sh"
 cp "$WRAPPER" "$CLIENT/scripts/agentops_bd.sh"
 cp "$ROOT/scripts/agentops_notify.py" "$AUTH/scripts/agentops_notify.py"
 cp "$ROOT/scripts/agentops_notify.py" "$CLIENT/scripts/agentops_notify.py"
+cp "$ROOT/scripts/agentops_message.py" "$AUTH/scripts/agentops_message.py"
+cp "$ROOT/scripts/agentops_message.py" "$CLIENT/scripts/agentops_message.py"
 cp "$ROOT/scripts/agentops_inherit.py" "$AUTH/scripts/agentops_inherit.py"
 cp "$ROOT/scripts/agentops_project.py" "$AUTH/scripts/agentops_project.py"
 cp "$ROOT/scripts/agentops_project.py" "$CLIENT/scripts/agentops_project.py"
@@ -252,10 +254,11 @@ if grep -q 'board' "$TMP/output" &&
    grep -q 'register-coordinator <main-id>' "$TMP/output" &&
    grep -q 'dispatch <issue-id>' "$TMP/output" &&
    grep -q 'project register|current|list|inherit' "$TMP/output" &&
+   grep -q 'message <project>' "$TMP/output" &&
    grep -q 'handoff-inherit <main-id>' "$TMP/output" &&
    grep -q 'release <issue-id> --reason' "$TMP/output" &&
    grep -q 'heartbeat-safe' "$TMP/output"; then
-  ok "help lists board, claim, private, dispatch, release and heartbeat-safe"
+  ok "help lists board, claim, dispatch, project, message, release and heartbeat-safe"
 else
   fail "help is missing a new command"
 fi
@@ -366,6 +369,26 @@ if [ ! -s "$BD_LOG" ]; then
   ok "actor-free project register fails before bd"
 else
   fail "actor-free project register touched bd"
+fi
+
+reset_authority
+RC=$(run_rc auth_env -u AGENTOPS_ACTOR "$AUTH_WRAPPER" \
+  message show pm_missing --json)
+expect_rc 1 "$RC" "authority message show works without actor"
+if grep -q 'project message not found' "$TMP/output"; then
+  ok "authority message show reaches the message store without actor"
+else
+  fail "authority message show was blocked before the message store"
+fi
+
+reset_authority
+RC=$(run_rc auth_env -u AGENTOPS_ACTOR "$AUTH_WRAPPER" \
+  message target --text hello)
+expect_rc 2 "$RC" "message send requires actor"
+if [ ! -s "$BD_LOG" ]; then
+  ok "actor-free message send fails before bd"
+else
+  fail "actor-free message send touched bd"
 fi
 
 reset_authority
@@ -537,6 +560,44 @@ if grep -Fq "'project'" "$SSH_ARGS" &&
   ok "client project current routes cwd without actor"
 else
   fail "client project current routing is incorrect"
+fi
+
+rm -f "$SSH_ARGS"
+RC=$(run_rc client_env -u AGENTOPS_ACTOR "$CLIENT_WRAPPER" \
+  message show pm_missing --json)
+expect_rc 0 "$RC" "client message show routes without actor"
+if grep -Fq "'message'" "$SSH_ARGS" &&
+   grep -Fq "'show'" "$SSH_ARGS" &&
+   grep -Fq "AO_PROJECT_CWD='$PWD'" "$SSH_ARGS" &&
+   ! grep -Fq "AGENTOPS_ACTOR=" "$SSH_ARGS"; then
+  ok "client message show routes cwd without actor"
+else
+  fail "client message show routing is incorrect"
+fi
+
+rm -f "$SSH_ARGS"
+RC=$(run_rc client_env \
+  AGENTOPS_ACTOR=route-actor \
+  "$CLIENT_WRAPPER" message target --text hello)
+expect_rc 0 "$RC" "client message send routes with actor"
+if grep -Fq "AGENTOPS_ACTOR='route-actor'" "$SSH_ARGS" &&
+   grep -Fq "'message'" "$SSH_ARGS" &&
+   grep -Fq "'target'" "$SSH_ARGS" &&
+   grep -Fq "'--text'" "$SSH_ARGS" &&
+   grep -Fq "AO_PROJECT_CWD='$PWD'" "$SSH_ARGS"; then
+  ok "client message send forwards actor, target and cwd"
+else
+  fail "client message send routing is incomplete"
+fi
+
+rm -f "$SSH_ARGS"
+RC=$(run_rc client_env -u AGENTOPS_ACTOR "$CLIENT_WRAPPER" \
+  message target --text hello)
+expect_rc 2 "$RC" "client message send requires actor"
+if [ ! -e "$SSH_ARGS" ]; then
+  ok "actor-free client message send does not open SSH"
+else
+  fail "actor-free client message send opened SSH"
 fi
 
 rm -f "$SSH_ARGS"
