@@ -1,19 +1,26 @@
 {
+  "version": 2,
+  "tiers": {
+    "low": [
+      "glm-5"
+    ],
+    "high": [
+      "deepseek-v4.1-flash",
+      "glm-5.3-flash",
+      "deepseek-flash"
+    ],
+    "max": [
+      "glm-5.4",
+      "deepseek-v4-pro"
+    ]
+  },
   "workers": {
-    "example/deepseek-flash@example.local": {
-      "command": "opencode run --model example/deepseek-flash",
-      "model": "example/deepseek-flash",
-      "client": "opencode",
+    "frontend-test/claude@example.local": {
+      "command": "ao executor exec frontend-test --target-dir /path/to/project",
+      "model": "frontend-test",
+      "client": "claude",
       "machine": "example.local",
-      "enabled": true,
-      "disabled_reason": null,
-      "disabled_at": null
-    },
-    "example/glm-flash@example.local": {
-      "command": "opencode run --model example/glm-flash",
-      "model": "example/glm-flash",
-      "client": "opencode",
-      "machine": "example.local",
+      "profile": "frontend-test",
       "enabled": true,
       "disabled_reason": null,
       "disabled_at": null
