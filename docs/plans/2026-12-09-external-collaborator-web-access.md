@@ -11,41 +11,57 @@ context, follow recent activity, and share stable links. The task ID remains the
 canonical identifier behind each URL, while human collaboration uses names,
 cards, filters, and clickable links.
 
-The browser workspace serves people. The JSON API serves agents. They share one
-gateway, one forwarded LAN port, the same project visibility, and the same
-underlying task records. An external agent receives a base URL and one scoped
-Bearer token, then discovers projects and work, reads tasks, and posts comments
-without using the Web UI, a browser session, or a task ID supplied by a human.
+The authority runs two separate listeners. Port 8787 is a GET-only, read-only
+Web surface for explicitly published data. Port 8788 is the
+authenticated writable surface. Human sessions and agent Bearer tokens use port
+8788. An external agent receives a base URL and one scoped token, then discovers
+projects and work, reads tasks, and posts comments without using the Web UI, a
+browser session, or a task ID supplied by a human.
 
 ## Recommended Direction
 
-Add a small web gateway that runs on the authority host. The gateway exposes a
-project workspace and a versioned typed HTTP API, then calls an internal Agent
-Ops service layer. Both interfaces use the same collaborator identity, project
-memberships, visibility rules, and mutation permissions.
+Add a web gateway that runs on the authority host with two independently bound
+applications. The read-only application cannot import or call mutation code.
+The writable application requires a human session or agent Bearer token and can
+use the typed comment service. Both applications share read models, project
+memberships, and visibility rules.
 
 The chosen deployment shape is:
 
 ```text
 External browser or agent
         |
-existing LAN port-forwarding layer
+public fixed IP
         |
-authority LAN address or loopback
+forwarder owns the public ports
         |
-<authority-address>:8787 ao web serve
+        +-- TCP 80  -> authority:8787 read-only
+        |
+        +-- TCP 443 -> authority:8788 authenticated write
         |
 Agent Ops authorization and visibility filters
         |
 existing ao service layer and beads authority
 ```
 
-No public ingress is required. If the existing forwarder runs on a different
-machine, `ao web serve` binds `127.0.0.1:8787` and the forwarder reaches that
-loopback port. If the forwarder listens on the authority host itself, the
-service may bind an explicit authority LAN address such as
-`<authority-lan-ip>:8787`. Binding all interfaces is an explicit operator
-choice.
+The application never binds directly to the public fixed IP. The forwarder is
+the only public edge. A single external TCP port cannot forward directly to two
+different internal ports. The services can share one public fixed IP only when
+the forwarder exposes separate external ports.
+
+Recommended route map on the public edge:
+
+| Public endpoint | Authority target | Capability |
+| --- | --- | --- |
+| `http://<fixed-ip>/` | `8787` | public read-only HTML |
+| `https://<host>/collab/*` | `8788` | authenticated human writes |
+| `https://<host>/api/v1/*` | `8788` | authenticated agent reads and comments |
+
+The external write routes cannot remain on plain HTTP port 80. Port 80 may serve
+the public read-only surface and redirect `/collab` and `/api` to HTTPS on port
+443 when both paths use one domain. If only one public TCP port is available,
+the public writable surface must be blocked. If no domain or trusted certificate
+is available, the writable surface must stay on an encrypted private network.
 
 Do not expose the beads database, Dolt port, SSH, or an arbitrary command
 endpoint to collaborators.
@@ -84,7 +100,8 @@ state, and a new failure boundary. It is outside this plan.
 
 - No browser shell, terminal, file browser, or arbitrary `ao` command runner.
 - No direct database connection for collaborators.
-- No public anonymous mutation access.
+- No direct public application listener.
+- No anonymous mutation access.
 - No enterprise RBAC, organization hierarchy, or approval workflow.
 - No external closure of human main tasks.
 - No external coordinator inheritance, dispatch, route-vault access, project
@@ -160,31 +177,41 @@ The task page has a copy-link action. A notification or API response can include
 the task title, stable LAN or forwarder URL, and API URL. The canonical task ID
 remains in the URL and API record.
 
-## LAN Binding and Transport
+## Authority Listener and Public Transport
 
-| Bind mode | Use when | Default |
-| --- | --- | --- |
-| `127.0.0.1:8787` | the existing forwarder runs on another process or host | yes |
-| `<authority-lan-ip>:8787` | the existing forwarding layer needs an explicit LAN listener | supported |
-| `0.0.0.0:8787` | operator intentionally accepts every local interface | explicit flag only |
+| Listener | Default bind | Allowed methods | Authentication |
+| --- | --- | --- | --- |
+| read-only | `127.0.0.1:8787` | `GET`, `HEAD` | none, published data only |
+| writable | `127.0.0.1:8788` | authenticated `GET`, `HEAD`, `POST` | human session or agent Bearer token |
 
-The application cannot determine whether the existing forwarding layer provides
-TLS. If traffic reaches the gateway as plain HTTP on a shared LAN, the
-documentation must state that another LAN peer may observe Bearer tokens and
-session cookies. Prefer having the existing forwarder terminate HTTPS. A local
-`--allow-http-lan` flag can support the accepted topology, but it must print a
-clear transport warning and never enable anonymous access.
+The forwarder reaches both loopback ports when it runs on the authority or
+through a private network path. Explicit LAN binds are supported for deployments
+where the forwarder needs them. `0.0.0.0` remains an explicit operator choice.
+
+Transport rules:
+
+- Public read-only HTTP on port 80 is allowed only over explicitly published,
+  non-sensitive data.
+- Public write requests require HTTPS on port 443 with a matching hostname and
+  trusted certificate.
+- The forwarder redirects public HTTP write paths to HTTPS.
+- If trusted HTTPS is unavailable, port 8788 remains private and external
+  collaborators use an encrypted network path such as a VPN.
+- The writable listener rejects startup when a public base URL uses plain HTTP
+  and no trusted private transport is configured.
 
 ## Identity Model
 
-People authenticate to the HTML interface through a one-time invite link that
-creates a signed session cookie. The invite has an expiry, project scope, role,
-and single-use state. An optional `trusted_proxy_identity` mode may consume an
-authenticated identity header, but only from a configured forwarder address.
+The read-only listener accepts no collaborator credentials and exposes only
+published fields. People authenticate to the writable `/collab` interface
+through a one-time invite link that creates a signed session cookie. The invite
+has an expiry, project scope, role, and single-use state. An optional
+`trusted_proxy_identity` mode may consume an authenticated identity header, but
+only from a configured forwarder address.
 
-Agents authenticate to `/api/v1` with a Bearer token and never need a browser
-cookie. Human sessions and agent tokens both map to the same collaborator
-record.
+Agents authenticate to port 8788 `/api/v1` with a Bearer token and never need a
+browser cookie. Human sessions and agent tokens both map to the same
+collaborator record.
 
 Local collaborator records live in the authority route vault or another
 existing `0600` authority state file. Raw external API tokens are shown once,
@@ -243,31 +270,40 @@ Comment visibility:
   secrets, and internal audit comments are never serialized directly to the
   browser.
 
-## One Forwarded Port with Separate Human and Agent Surfaces
+## Two Authority Listeners Behind One Public Edge
 
-The same forwarded LAN port and application process serve both clients:
+The authority hosts two distinct applications:
 
-| Client | Routes | Authentication | Response |
+| Authority listener | Public purpose | Authentication | Response |
 | --- | --- | --- | --- |
-| people | `/`, `/p/...`, `/me` | invite and signed session | HTML |
-| agents | `/api/v1/...` | scoped Bearer token | JSON only |
+| `8787` | read-only project browser | none, published data only | HTML only |
+| `8788` | collaboration UI and agent API | invite session or Bearer token | HTML and JSON by route |
 
-Path routing prevents an agent request from receiving HTML or a Web login
-redirect. Human comments use cookie/CSRF protection. Agent comments use a
-Bearer token, idempotency key, and the same project and task authorization.
+The public forwarder maps one fixed-IP port to these two backends by path:
 
-Initial browser routes:
+| Public path | Authority listener | Capability |
+| --- | --- | --- |
+| port `80`, `/` and `/p/...` | `8787` | public read-only workspace |
+| port `443`, `/collab/...` | `8788` | authenticated human comments |
+| port `443`, `/api/v1/...` | `8788` | authenticated agent reads and comments |
+
+The read-only application exposes only GET and HEAD behavior. A POST to any
+`8787` route returns `405` and cannot reach mutation code. The writable
+application handles authenticated reads and comments.
+
+Initial public browser routes:
 
 ```text
-/                                  project picker and “My work”
-/p/<project>                       visible project workspace
-/p/<project>/search                title, comment, status, and owner search
-/p/<project>/tasks/<task-id>       stable task page
-/p/<project>/proposals             external proposal inbox
-/me                                memberships and token status
+/                                  public project picker
+/p/<project>                       public project workspace
+/p/<project>/search                public title and status search
+/p/<project>/tasks/<task-id>       public stable task page
+/collab/me                         authenticated collaborator home
+/collab/p/<project>                authenticated “My work”
+/collab/p/<project>/proposals      authenticated proposal inbox
 ```
 
-Initial versioned JSON API:
+Initial authenticated JSON API on port 8788:
 
 ```text
 GET  /api/v1/health
@@ -328,8 +364,11 @@ An illustrative task response:
 Proposed `ao` surface for setup and revocation:
 
 ```sh
-ao web serve --listen 127.0.0.1:8787
-ao web serve --listen <authority-lan-ip>:8787
+ao web serve \
+  --read-listen 127.0.0.1:8787 \
+  --write-listen 127.0.0.1:8788 \
+  --public-url http://<fixed-ip> \
+  --secure-url https://<hostname>
 ao web invite create --project <project> --role contributor --expires 24h
 ao web collaborator add <identity> --project <project> --role viewer
 ao web collaborator list
@@ -367,6 +406,10 @@ The implementation must include:
 - Explicit LAN binding with a startup warning when the address is not loopback.
 - HTTPS preferred through the existing forwarder, with plain LAN HTTP available
   only through an explicit insecure flag.
+- Distinct read-only and writable ASGI applications with separate route tables.
+- GET and HEAD only on port 8787, with no write-service imports.
+- No public plain-HTTP writable listener.
+- Forwarder route tests for `/`, `/p/*`, `/collab/*`, and `/api/v1/*`.
 - Trusted-proxy assertion validation and no client-controlled identity headers.
 - SameSite cookies, CSRF tokens for browser mutations, and origin checks.
 - Content Security Policy, output escaping, and no inline untrusted HTML.
@@ -436,21 +479,23 @@ python3 scripts/tests/route_vault_cases.py
 Expected: unauth requests fail, raw tokens never persist or appear in output,
 and revoked users lose access without restarting.
 
-### Task 3. Implement the read-only Web UI and API
+### Task 3. Implement the public read-only Web application
 
 Files:
 
+- `scripts/agentops_web_read.py`
 - `scripts/agentops_web_server.py`
 - `scripts/tests/web_http_cases.py`
 - `scripts/tests/public_release_audit.sh`
 
 Work:
 
-- Serve project picker, “My work”, search, activity, and stable task pages.
-- Implement the read-only `/api/v1` endpoints, pagination, cursors, links,
-  ETags, OpenAPI output, and health response.
+- Serve the public project picker, project workspace, search, activity, and
+  stable task pages on port 8787.
+- Expose GET and HEAD only and keep mutation modules out of this application.
 - Add HTML escaping, CSP, request limits, and generic hidden-resource errors.
-- Keep external mutations disabled.
+- Wire the read listener and write listener startup through
+  `agentops_web_server.py`.
 
 Verification:
 
@@ -458,21 +503,27 @@ Verification:
 python3 scripts/tests/web_http_cases.py
 ```
 
-Expected: an invited viewer can find work by title and click a task without
-typing an ID. A read-only agent token can discover the same work and follow the
-same task links. Cross-project requests return no hidden data.
+Expected: a public visitor can find published work by title and click a task
+without typing an ID. Cross-project requests return no hidden data. Every POST
+to port 8787 fails before mutation code.
 
 ### Task 4. Add external comments
 
 Files:
 
 - `scripts/agentops_web.py`
+- `scripts/agentops_web_write.py`
 - `scripts/agentops_web_server.py`
 - `scripts/tests/web_write_cases.py`
+- `scripts/tests/web_api_cases.py`
 
 Work:
 
-- Add external comments through both the Web UI and `/api/v1`.
+- Add authenticated `/collab` reads and comments through the writable Web
+  application.
+- Add authenticated `/api/v1` project discovery, work search, task reads, and
+  pagination with one `read,comment` Bearer token.
+- Add `POST /api/v1/.../comments`.
 - Keep the initial agent token limited to read and comment.
 - Record actor, request, and visibility audit fields.
 - Implement the corresponding `/api/v1` mutations with idempotency keys.
@@ -561,8 +612,12 @@ Files:
 
 Work:
 
-- Add authority-only service templates for loopback and explicit LAN binding.
-- Add integration notes for the existing LAN forwarding layer.
+- Add authority-only service templates for the 8787 read listener and 8788
+  write listener.
+- Add forwarder examples for public port 80 to read port 8787 and public port
+  443 to write port 8788.
+- Add an HTTP-to-HTTPS redirect for public write routes.
+- Add loopback and explicit LAN binding examples.
 - Add service templates, health checks, log rotation, and kill switch.
 - Verify secrets and generated config stay outside Git.
 
@@ -573,7 +628,8 @@ bash scripts/tests/web_deploy_cases.sh
 ```
 
 Expected: deployment runs on the authority only, fails closed without identity
-and visibility configuration, and passes a smoke test from another LAN client.
+and visibility configuration, rejects public plain-HTTP writes, and passes a
+smoke test from another network client.
 
 ### Task 8. Documentation and staged release
 
@@ -616,8 +672,13 @@ promise anonymous or unrestricted access.
   a browser cookie, or a task ID from a human.
 - The `/api/v1` surface returns JSON errors instead of redirecting to the HTML
   login page.
-- A second LAN machine reaches both HTML and API through the forwarded port.
-- The service is not reachable through a public address.
+- Port 8787 serves GET and HEAD only. Every write method returns `405`.
+- Port 8788 rejects missing or invalid sessions and tokens before mutation code.
+- External `fixed-ip:80` routes `/` and `/p/*` to port 8787.
+- Public `/collab/*` and `/api/v1/*` use HTTPS on port 443, or remain
+  unreachable when trusted HTTPS is not configured.
+- The authority ports are not directly reachable through the public fixed IP.
+- An external client reaches the intended paths through the public forwarder.
 - A task can be found by title, status, label, owner, and recent activity.
 - Every task page has a stable shareable URL using the configured LAN or
   forwarder scheme.
@@ -645,18 +706,16 @@ promise anonymous or unrestricted access.
 
 ## Rollout
 
-1. Run the gateway on loopback on the authority and reach it through the
-   existing LAN forwarder.
-2. Enable web access for one project with viewer-only access.
-3. Issue a read-only token internally and verify the agent bootstrap through
-   “My work”, search, stable links, and OpenAPI.
-4. Invite one external developer and verify human task discovery by title and
-   links.
-5. Add `comment` to the agent token scope and verify API comments through the
-   normal task audit.
-6. Enable delegated claim and result actions through both surfaces.
-7. Issue a work-scoped token only after the browser workflow and read API are
-   stable.
+1. Run both listeners on authority loopback.
+2. Publish only the port 8787 read-only routes through public port 80.
+3. Verify public task discovery and verify every write method is unavailable on
+   the read-only path.
+4. Add the HTTPS port 443 route to the 8788 writable application.
+5. Verify HTTP write paths redirect or fail closed.
+6. Issue one `read,comment` token and verify API discovery, reads, and comments.
+7. Invite one human collaborator and verify `/collab` task discovery and
+   comments.
+8. Add delegated claim and result actions through the writable surface.
 
 Each stage has an independent feature flag and rollback.
 
@@ -664,7 +723,9 @@ Each stage has an independent feature flag and rollback.
 
 - Set project `web_access` to `disabled`.
 - Revoke collaborator sessions and agent tokens.
-- Stop the web service or disable the LAN forwarding rule.
+- Disable the public write route first.
+- Stop the writable listener.
+- Disable the public read route and read listener when needed.
 - Keep task comments and metadata in beads for audit.
 - Revert the web service commit to remove the endpoint.
 
@@ -683,16 +744,21 @@ No rollback operation deletes or rewrites task history.
 
 ## Required Human Decisions
 
-1. Choose the authority LAN bind address and port expected by the existing
-   forwarder.
-2. Confirm whether the existing forwarding layer terminates TLS.
-3. Choose the first project and first collaborator.
-4. Approve viewer-only as the first release. Recommended default is yes.
+1. Confirm that the forwarder can expose public read port 80 and public write
+   port 443. A single public TCP port cannot map safely to both 8787 and 8788.
+2. Choose the internal authority bind addresses for listeners 8787 and 8788.
+3. Choose the HTTPS hostname and certificate for the writable paths, or confirm
+   that port 8788 stays on an encrypted private network.
+4. Choose the first project and first collaborator.
 5. Choose whether hidden tasks require explicit `external_visible: true` for
    every task. Recommended default is yes.
 
 The first external agent token includes `read` and `comment` in one credential.
 This is a recorded product decision from 2026-12-09.
+
+The public port 8787 read-only surface is anonymous but can expose only
+explicitly published data. This is the requested read-only Web behavior. Port
+8788 always requires authentication.
 
 Implementation starts only after these choices are recorded as a new execution
 subtask.
