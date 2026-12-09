@@ -3,6 +3,18 @@
 Skill versions align with the `@viqun/agent-ops` CLI package release that last
 changed this skill.
 
+## 0.2.0 - 2026-12-09
+
+### Changed
+
+- Session routes are authority-vault references; agents never exchange raw
+  session IDs.
+- Notifications are single-pending per direction and use signed envelopes.
+- Human gates use `ao wait-human` and `ao decide`, not `reply`.
+- Pending replies carry a notification ID; ACK-only replies keep the pending
+  state.
+- Closing a task revokes routes and ends the channel.
+
 ## 0.1.5 - 2026-12-09
 
 ### Added

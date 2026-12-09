@@ -5,7 +5,7 @@ description: >
   Use for project-scoped planning, task creation, dispatch comments, worker
   follow-up, review, and closure.
 metadata:
-  version: "0.1.5"
+  version: "0.2.0"
 ---
 
 # Agent Dispatch
@@ -85,8 +85,8 @@ Role mapping on a human-owned task:
    route metadata.
 3. Send only the task ID to the human. The human passes it to the executor.
 4. Let the executor claim the task. Do not require the coordinator to claim it.
-   For direct wake-up, the executor supplies a resumable session ID or exact
-   session name; an audit actor label is not a Codex/OpenCode session route.
+   Claim with `--session` only to let the authority vault store its opaque
+   route; never request or publish the raw session.
 5. Read each worker reply, then send the human a short briefing.
 6. Continue with `reply` for another round, or write `handoff end` when the
    conversation is finished. Closure remains the owner or human decision.
@@ -98,7 +98,12 @@ conversation; `ao handoff-close` is a separate closure decision.
 
 `reply` records board evidence first. If the target route and local adapter
 exist, it sends the task ID as a wake-up; if routing is missing or unsupported,
-the audit records that and the recipient polls the task.
+the audit records that and the recipient polls the task. A pending notification
+accepts only one reply, and a duplicate notify is suppressed until that reply.
+
+Use `ao wait-human` for a human gate. While it is active, do not notify or reply.
+The human records a decision with `ao decide`; agents must not imitate that
+command. Closing with `ao handoff-close` revokes the routes and ends the channel.
 
 Both sides should include a short human briefing in each significant update:
 
@@ -196,8 +201,8 @@ writes the dispatch comment, and sends the task ID directly to the subagent
 through the platform's built-in agent system. `ao dispatch` is for external
 CLI workers only.
 
-`ao reply` works for both channels when the recipient has a known session ID
-stored in task metadata.
+`ao reply` works for both channels when the recipient has an authority route.
+Raw session IDs are never part of the public task metadata.
 
 IMPORTANT: Subagents do NOT go through `ao dispatch`. If you are dispatching
 to a subagent, create the task, write the dispatch comment, and use

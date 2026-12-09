@@ -2,6 +2,53 @@
 
 All notable changes to `@viqun/agent-ops` are documented here.
 
+## 0.2.0 - 2026-12-09
+
+### Changed
+
+- Agent-to-agent routes now live in an authority-only vault. Issue metadata and
+  ordinary `ao show`/`ao list` output expose only opaque route IDs and
+  fingerprints; raw session IDs are redacted.
+- `ao notify` emits an authority-generated notification envelope with a
+  notification ID, sender/recipient roles, `human-decision: false`, and an HMAC
+  signature.
+- Each task direction allows one pending notification. Duplicate notification
+  requests are idempotent, return `duplicate_suppressed`, and do not call the
+  adapter again.
+- `ao reply` can target a pending notification with `--to-notification` and
+  records `reply_to_notification_id`; a substantive reply clears the pending
+  state. ACK-only replies keep it pending.
+- `ao wait-human` opens a human gate; agent notify/reply are blocked until a
+  human records `ao decide approve|reject|pause`.
+- `ao handoff-close` revokes authority routes and closes the notification
+  channel.
+- `ao show`/`ao list` command output is sanitized before display. The legacy
+  `ao migrate-routes` command moves old raw sessions into the vault.
+
+### Upgrade and verification
+
+1. Start from the published 0.2.0 package:
+
+   ```sh
+   npx --yes @viqun/agent-ops@0.2.0 --help
+   ```
+
+2. Update the installed skills:
+
+   ```sh
+   npx skills update agent-ops agent-dispatch agent-worker -g -y
+   ```
+
+3. On the authority checkout, migrate legacy route fields before testing:
+
+   ```sh
+   ao migrate-routes <task-id>
+   ao --readonly show <task-id> --json
+   ```
+
+4. Verify that ordinary output contains route IDs, not raw `coordinator_session`
+   or `worker_session` fields.
+
 ## 0.1.5 - 2026-12-09
 
 ### Added
