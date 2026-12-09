@@ -1,0 +1,139 @@
+# Agent Ops Roadmap
+
+## Current Release
+
+The 0.3.0 release focuses on the task channel and isolated Claude workers:
+
+- authority-vault routes and task-only `notify` / `reply`;
+- human gates and pending-notification locks;
+- Claude profiles with a required `agent-ops` + `agent-worker` base;
+- local `low`, `high`, and `max` model-tier maps;
+- `ao workers check` with a ten-minute success cache;
+- gateway/CC Switch auth bridging from the main Claude settings to each
+  isolated executor process.
+
+## Accepted Next Direction: Project Coordinator Channels
+
+This is a roadmap item for the next phase. It is intentionally not part of the
+0.3.0 implementation.
+
+### Human Main Task
+
+A human main task is the authority anchor for a human-owned outcome:
+
+- `metadata.owner` is `human`;
+- one coordinator acts on the human's behalf;
+- the coordinator owns first-level subtasks and reports conclusions;
+- the main task can be inherited by a new coordinator session;
+- the main task is not a worker, an agent-owned private record, or an
+  authorization from another project's coordinator.
+
+For project channels, Agent Ops will use one human main task as the project
+anchor. The anchor will carry the project ID, project root, coordinator route,
+and activity metadata. This lets the existing coordinator inheritance flow
+update the project coordinator route without introducing a second route system.
+
+### Accepted Decisions
+
+1. A project will be registered against an existing human `main` task.
+2. A project pair will have one bidirectional message lock.
+3. A project is active when its latest **task creation** is within seven days.
+   Messages do not refresh activity.
+
+### Project Discovery
+
+The next CLI surface will include:
+
+```sh
+ao project register <project> --root <path> --main <main-id>
+ao project current
+ao project list [--active]
+ao project inherit <project> --session <new-session>
+```
+
+`ao project current` resolves the project from the current directory. Project
+anchors record a canonical root so nested or similarly named checkouts do not
+become ambiguous.
+
+Projects are `active`, `inactive`, or `retired`:
+
+- registration starts an active project;
+- a project with no new task for seven days becomes inactive;
+- a new task reactivates a non-retired project;
+- explicit retirement takes precedence over task activity;
+- inactive or retired projects cannot receive project messages.
+
+### Handshake Messages
+
+Project messages are for introductions and inquiries only:
+
+```sh
+ao message makucut-ui --text "..."
+ao message show <message-id>
+ao message reply <message-id> --text "..."
+```
+
+Every envelope must identify:
+
+```text
+from-project
+to-project
+sender-role: coordinator
+recipient-role: coordinator
+human-decision: false
+authority: none
+requires-human-approval: true
+```
+
+A coordinator must not treat another project coordinator's message as human
+authorization. Any actual cross-project work must still be approved and
+recorded through the task flow.
+
+### One-Hour Pair Lock
+
+The first pending message creates a lock for the unordered project pair:
+
+- a second message in either direction returns `channel_locked`;
+- no adapter call is made while the lock is active;
+- a reply clears the lock;
+- the lock expires automatically after one hour;
+- an expired lock permits a new message;
+- message activity does not reset the seven-day task activity clock.
+
+### Handoff and Work
+
+After the handshake, both coordinators continue through:
+
+```text
+ao create
+ao dispatch
+ao comment
+ao reply
+```
+
+The project message transcript is handshake evidence, not a task result,
+approval, or closure record.
+
+## Delivery Phases
+
+### Phase 0: Project Registry
+
+Add project registration, root discovery, project listing, active/inactive
+state, and inheritance of the project anchor route. No messaging.
+
+### Phase 1: Project Messages
+
+Add signed project-message envelopes, one-hour pair locks, reply handling, and
+explicit `human-decision: false` / `authority: none` semantics.
+
+### Phase 2: Activity and Lifecycle
+
+Connect new task creation to project activity, implement the seven-day inactive
+rule, add explicit retirement, and document migration of existing tasks.
+
+## Non-Goals
+
+- No native Codex subagent registration in the external worker catalog.
+- No cross-project change without the recipient's human/owner authorization.
+- No project message content interpreted as a task result or closure decision.
+- No automatic model selection outside the local tier map.

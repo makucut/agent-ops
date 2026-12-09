@@ -75,6 +75,9 @@ npx skills update
 发布说明和人类验收步骤见 [`CHANGELOG.md`](CHANGELOG.md)。只有 clean NPX 调用、
 已安装 Skills 更新和该版本专属检查都通过后，一次 CLI 发布才算完成。
 
+已接受的项目协调者消息方向记录在
+[`ROADMAP.md`](ROADMAP.md)，不属于 0.3.0 实现范围。
+
 ## 日常使用
 
 ```sh

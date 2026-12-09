@@ -86,6 +86,9 @@ Release notes and human acceptance checks live in
 NPX invocation, an installed-skills update, and the version-specific checks in
 the changelog pass.
 
+The accepted project-coordinator messaging direction is recorded in
+[`ROADMAP.md`](ROADMAP.md). It is not part of the 0.3.0 implementation.
+
 ## Daily use
 
 ```sh
