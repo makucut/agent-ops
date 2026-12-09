@@ -11,11 +11,17 @@ context, follow recent activity, and share stable links. The task ID remains the
 canonical identifier behind each URL, while human collaboration uses names,
 cards, filters, and clickable links.
 
+The browser workspace and JSON API are co-equal clients. External agents should
+bootstrap from the base URL and a scoped token, discover projects and assigned
+work, follow stable links, and request the next permitted action without a human
+first collecting or translating task IDs.
+
 ## Recommended Direction
 
 Add a small authority-local web gateway in front of the existing authority. The
-gateway exposes a project workspace and a typed HTTP API, then calls an
-internal Agent Ops service layer.
+gateway exposes a project workspace and a versioned typed HTTP API, then calls
+an internal Agent Ops service layer. Both interfaces use the same collaborator
+identity, project memberships, visibility rules, and mutation permissions.
 
 Use this first deployment shape when Cloudflare is available:
 
@@ -54,6 +60,8 @@ endpoint to collaborators.
 6. External actions use the existing task, comment, result, and closure flow.
 7. Web access is disabled by default and can be revoked without changing task
    history.
+8. The JSON API is a first-class collaboration surface for external agents,
+   with the same data boundaries as the browser workspace.
 
 ## Non-Goals
 
@@ -81,6 +89,17 @@ install or validate the optional web dependencies only when the operator
 enables web access.
 
 ## Primary User Journeys
+
+### Agent bootstrap
+
+An external agent receives a base URL and scoped token through the approved
+invitation process. Its first request reads its identity, memberships, active
+tokens, and links to the project and “My work” endpoints.
+
+The agent can call “My work” and search without knowing a task ID. Responses
+include a canonical ID, title, status, stable Web URL, API URL, ETag, and the
+allowed next actions. Mutations use an idempotency key and conditional update
+when required.
 
 ### First visit
 
@@ -116,10 +135,11 @@ An external worker opens “My work”, selects an external-claimable subtask, a
 records a claim or result through the web gateway. The coordinator reviews and
 closes. The collaborator cannot close a human main task.
 
-### Share work with another person
+### Share work with another person or agent
 
-The task page has a copy-link action. A notification can include the task title
-and HTTPS URL. The canonical task ID remains in the URL and API record.
+The task page has a copy-link action. A notification or API response can include
+the task title, stable HTTPS URL, and API URL. The canonical task ID remains in
+the URL and API record.
 
 ## Network Options
 
@@ -142,6 +162,10 @@ when the request arrives from a configured loopback or proxy address.
 Local collaborator records live in the authority route vault or another
 existing `0600` authority state file. Raw external API tokens are shown once,
 stored only as hashes, and recorded with creation and revocation timestamps.
+
+Agent tokens include collaborator ID, project scope, role, optional expiry, and
+revocation state. Token values never appear in task data, logs, URLs, or API
+responses after creation.
 
 Minimum roles:
 
@@ -188,7 +212,7 @@ Comment visibility:
   secrets, and internal audit comments are never serialized directly to the
   browser.
 
-## Web Surface
+## Human Web and Agent API Surfaces
 
 Initial browser routes:
 
@@ -201,23 +225,60 @@ Initial browser routes:
 /me                                memberships and token status
 ```
 
-Initial JSON API:
+Initial versioned JSON API:
 
 ```text
-GET  /api/health
-GET  /api/me
-GET  /api/projects
-GET  /api/projects/<project>/work
-GET  /api/projects/<project>/tasks/<task-id>
-POST /api/projects/<project>/proposals
-POST /api/projects/<project>/tasks/<task-id>/comments
-POST /api/projects/<project>/tasks/<task-id>/claim
-POST /api/projects/<project>/tasks/<task-id>/result
+GET  /api/v1/health
+GET  /api/v1/me
+GET  /api/v1/projects
+GET  /api/v1/projects/<project>/work?view=assigned
+GET  /api/v1/projects/<project>/work?q=<search>
+GET  /api/v1/projects/<project>/activity?since=<cursor>
+GET  /api/v1/projects/<project>/tasks/<task-id>
+POST /api/v1/projects/<project>/proposals
+POST /api/v1/projects/<project>/tasks/<task-id>/comments
+POST /api/v1/projects/<project>/tasks/<task-id>/claim
+POST /api/v1/projects/<project>/tasks/<task-id>/result
 ```
 
 The API accepts typed JSON fields and fixed operations. It never accepts a
 command string, file path, route ID, shell argument, or arbitrary `ao`
 subcommand.
+
+The API contract includes:
+
+- Explicit page-size limits and cursor pagination.
+- `updated_since` or activity cursors for efficient polling.
+- Stable JSON error codes and no hidden-resource existence leaks.
+- `ETag` and `If-Match` for mutations that depend on current task state.
+- `Idempotency-Key` for comments, proposals, claims, and results.
+- An OpenAPI schema available only to authenticated collaborators.
+- Stable `links.web` and `links.self` fields on every task representation.
+- Machine-readable `actions` limited to operations allowed by the token role.
+
+An illustrative task response:
+
+```json
+{
+  "task": {
+    "id": "ao-example",
+    "title": "Confirm the shared API contract",
+    "status": "open",
+    "etag": "\"revision-42\"",
+    "links": {
+      "web": "https://ops.example.com/p/makucut/tasks/ao-example",
+      "self": "https://ops.example.com/api/v1/projects/makucut/tasks/ao-example"
+    }
+  },
+  "actions": [
+    {
+      "name": "comment",
+      "method": "POST",
+      "href": "/api/v1/projects/makucut/tasks/ao-example/comments"
+    }
+  ]
+}
+```
 
 ## Administrator Commands
 
@@ -228,7 +289,8 @@ ao web serve --listen 127.0.0.1:8787
 ao web collaborator add <identity> --project <project> --role viewer
 ao web collaborator list
 ao web collaborator revoke <identity>
-ao web token create --collaborator <identity> --role worker
+ao web token create --collaborator <identity> --role viewer --scope read
+ao web token create --collaborator <identity> --role worker --scope work
 ao web token revoke <token-id>
 ao web status
 ```
@@ -312,6 +374,7 @@ Work:
 - Require explicit invitation and support immediate revocation.
 - Verify trusted proxy identity headers only from configured addresses.
 - Add loopback-only development authentication.
+- Define read, comment, propose, claim, and result token scopes.
 
 Verification:
 
@@ -323,7 +386,7 @@ python3 scripts/tests/route_vault_cases.py
 Expected: unauth requests fail, raw tokens never persist or appear in output,
 and revoked users lose access without restarting.
 
-### Task 3. Implement the read-only web gateway
+### Task 3. Implement the read-only Web UI and API
 
 Files:
 
@@ -334,7 +397,8 @@ Files:
 Work:
 
 - Serve project picker, “My work”, search, activity, and stable task pages.
-- Implement read-only JSON endpoints and health output.
+- Implement the read-only `/api/v1` endpoints, pagination, cursors, links,
+  ETags, OpenAPI output, and health response.
 - Add HTML escaping, CSP, request limits, and generic hidden-resource errors.
 - Keep external mutations disabled.
 
@@ -345,7 +409,8 @@ python3 scripts/tests/web_http_cases.py
 ```
 
 Expected: an invited viewer can find work by title and click a task without
-typing an ID. Cross-project requests return no hidden data.
+typing an ID. A read-only agent token can discover the same work and follow the
+same task links. Cross-project requests return no hidden data.
 
 ### Task 4. Add comments and proposals
 
@@ -360,7 +425,9 @@ Work:
 - Add external comments and project proposals.
 - Record actor, request, and visibility audit fields.
 - Expose pending proposals to coordinators through `ao`.
-- Enforce CSRF, rate limits, body limits, and role checks.
+- Implement the corresponding `/api/v1` mutations with idempotency keys.
+- Enforce CSRF for cookies, bearer-token scopes, rate limits, body limits, and
+  role checks.
 
 Verification:
 
@@ -384,6 +451,7 @@ Work:
 - Allow workers to claim only first-level subtasks explicitly marked external
   and assigned to them.
 - Accept structured `handoff result` evidence.
+- Expose claim and result actions through both the Web UI and `/api/v1`.
 - Reject claim of human main, closed, blocked, internal, or cross-project work.
 - Leave closure to the coordinator or human.
 
@@ -396,7 +464,7 @@ python3 scripts/tests/web_work_cases.py
 Expected: an external worker can complete an approved subtask without gaining
 coordinator or closure authority.
 
-### Task 6. Add external agent access
+### Task 6. Complete the authenticated agent API
 
 Files:
 
@@ -407,10 +475,13 @@ Files:
 
 Work:
 
-- Add scoped bearer tokens for collaborator agents.
-- Return stable task URLs and machine-readable board data.
-- Document a minimal HTTP workflow for agents.
-- Rate-limit and revoke tokens independently.
+- Add mutation-capable scoped bearer tokens after the read-only API is stable.
+- Finish conditional writes, idempotency replay, cursor activity, and stable
+  machine-readable errors.
+- Return stable task URLs, links, ETags, and allowed actions.
+- Document a minimal bootstrap, discovery, comment, claim, and result workflow
+  for agents.
+- Rate-limit and revoke read and work tokens independently.
 
 Verification:
 
@@ -420,6 +491,13 @@ python3 scripts/tests/web_agent_cases.py
 
 Expected: an external agent can discover its work and submit evidence without
 SSH or access to another project.
+
+### API ergonomics check
+
+Before implementation closes the API phase, run one external-style agent
+fixture that receives only the base URL, project slug, and a read-only token.
+It must discover “My work”, find a task by title, follow the stable link, and
+identify the permitted next action without receiving a task ID from a human.
 
 ### Task 7. Deployment and operations
 
@@ -482,8 +560,10 @@ promise anonymous or unrestricted access.
 ## Acceptance Tests
 
 - An invited collaborator reaches “My work” in three interactions after login.
+- An agent given only a base URL, project slug, and token reaches “My work”.
 - A task can be found by title, status, label, owner, and recent activity.
 - Every task page has a stable shareable HTTPS URL.
+- Every API task includes stable Web and API links plus allowed next actions.
 - Notification and comment links open the intended task and comment.
 - Collaborators never need to type a bare task ID.
 - Hidden projects, tasks, internal comments, metadata, and route fields do not
@@ -496,15 +576,24 @@ promise anonymous or unrestricted access.
 - Revocation takes effect on the next request.
 - Rate limits and request size limits fail closed.
 - Claim races resolve through one authoritative winner.
+- Pagination cursors are stable and activity polling does not duplicate writes.
+- Idempotent retries cannot create duplicate comments, proposals, claims, or
+  results.
+- Conditional writes reject stale task revisions with a stable error code.
+- OpenAPI, Web UI, and API tests agree on visibility and role capabilities.
 - The authority remains usable through `ao` when the web service is stopped.
 
 ## Rollout
 
 1. Enable web access for one project with viewer-only access.
-2. Invite one external developer and verify task discovery by title and links.
-3. Enable external comments and proposals for the same project.
-4. Enable delegated work for one coordinator-created subtask.
-5. Add external agent tokens after the browser workflow is stable.
+2. Issue a read-only token and verify the agent bootstrap through “My work”,
+   search, stable links, and OpenAPI.
+3. Invite one external developer and verify human task discovery by title and
+   links.
+4. Enable external comments and proposals through the Web UI and API.
+5. Enable delegated claim and result actions through both surfaces.
+6. Issue a work-scoped token only after the browser workflow and read API are
+   stable.
 
 Each stage has an independent feature flag and rollback.
 
@@ -534,8 +623,8 @@ No rollback operation deletes or rewrites task history.
 1. Choose the first public edge. Recommended is Cloudflare Tunnel plus Access.
 2. Choose the first project and first collaborator.
 3. Approve viewer-only as the first release. Recommended default is yes.
-4. Decide whether external agent API tokens are in the first follow-up or a
-   later release. Recommended default is after the browser workflow works.
+4. Approve a read-only API token alongside the first viewer release.
+   Mutation-capable work tokens remain in the later delegated-work phase.
 5. Choose whether hidden tasks require explicit `external_visible: true` for
    every task. Recommended default is yes.
 
