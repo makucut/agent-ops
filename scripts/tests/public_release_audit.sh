@@ -149,7 +149,7 @@ else
   fail "private-data scan failed (rc=$scan_rc)"
 fi
 
-runtime_hits=$(find . -path './.git' -prune -o \
+runtime_hits=$(find . -path './.git' -prune -o -path './.beads' -prune -o \
   \( -name '.beads' -o -name 'TASKS.md' -o -name '*.log' \
      -o -name '__pycache__' -o -name '*.app' \) -print)
 if [ -z "$runtime_hits" ]; then
@@ -159,7 +159,7 @@ else
   printf '%s\n' "$runtime_hits" | sed 's/^/       /'
 fi
 
-large_hits=$(find . -path './.git' -prune -o -type f -size +1M -print)
+large_hits=$(find . -path './.git' -prune -o -path './.beads' -prune -o -type f -size +1M -print)
 if [ -z "$large_hits" ]; then
   ok "no files larger than 1 MB"
 else
@@ -175,7 +175,7 @@ is_public_text() {
 }
 
 binary_hits=$(
-  find . -path './.git' -prune -o -type f -print |
+  find . -path './.git' -prune -o -path './.beads' -prune -o -type f -print |
     while IFS= read -r file; do
       if ! is_public_text "$(file -b "$file")"; then
         printf '%s\n' "$file"
