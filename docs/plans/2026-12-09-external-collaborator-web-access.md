@@ -2,7 +2,7 @@
 
 ## Goal
 
-Give invited external developers a secure browser and API path into selected
+Give invited LAN collaborators a secure browser and API path into selected
 Agent Ops projects without SSH and without requiring them to remember task IDs.
 
 The core product problem is task discoverability. External developers should
@@ -12,42 +12,58 @@ canonical identifier behind each URL, while human collaboration uses names,
 cards, filters, and clickable links.
 
 The browser workspace serves people. The JSON API serves agents. They share one
-gateway, one public port, the same project visibility, and the same underlying
-task records. An external agent receives a base URL and one scoped Bearer token,
-then discovers projects and work, reads tasks, and posts comments without using
-the Web UI, a browser session, or a task ID supplied by a human.
+gateway, one forwarded LAN port, the same project visibility, and the same
+underlying task records. An external agent receives a base URL and one scoped
+Bearer token, then discovers projects and work, reads tasks, and posts comments
+without using the Web UI, a browser session, or a task ID supplied by a human.
 
 ## Recommended Direction
 
-Add a small authority-local web gateway in front of the existing authority. The
-gateway exposes a project workspace and a versioned typed HTTP API, then calls
-an internal Agent Ops service layer. Both interfaces use the same collaborator
-identity, project memberships, visibility rules, and mutation permissions.
+Add a small web gateway that runs on the authority host. The gateway exposes a
+project workspace and a versioned typed HTTP API, then calls an internal Agent
+Ops service layer. Both interfaces use the same collaborator identity, project
+memberships, visibility rules, and mutation permissions.
 
-Use this first deployment shape when Cloudflare is available:
+The chosen deployment shape is:
 
 ```text
 External browser or agent
         |
-      HTTPS
+existing LAN port-forwarding layer
         |
-Cloudflare Access performs identity and optional 2FA
+authority LAN address or loopback
         |
-Cloudflare Tunnel reaches the authority without an inbound public port
-        |
-127.0.0.1:8787 ao web serve
+<authority-address>:8787 ao web serve
         |
 Agent Ops authorization and visibility filters
         |
 existing ao service layer and beads authority
 ```
 
-If the deployment requires a directly opened port, expose HTTPS through Caddy
-or another reviewed reverse proxy on port 443. Keep `ao web serve` bound to
-loopback unless the operator explicitly opts into a trusted-lab configuration.
+No public ingress is required. If the existing forwarder runs on a different
+machine, `ao web serve` binds `127.0.0.1:8787` and the forwarder reaches that
+loopback port. If the forwarder listens on the authority host itself, the
+service may bind an explicit authority LAN address such as
+`<authority-lan-ip>:8787`. Binding all interfaces is an explicit operator
+choice.
 
 Do not expose the beads database, Dolt port, SSH, or an arbitrary command
 endpoint to collaborators.
+
+### Why the Gateway Runs on the Authority
+
+The authority is the only correct runtime location:
+
+- The authoritative beads database and maintenance jobs live there.
+- The authority route vault owns collaborator sessions and hashed agent tokens.
+- Project registration, project-message state, and task mutations are already
+  authority-local.
+- Web reads and writes avoid a second network hop back through the client SSH
+  wrapper.
+- One service and one writer preserve the existing single-authority model.
+
+A client-hosted gateway would need remote task access, duplicated permission
+state, and a new failure boundary. It is outside this plan.
 
 ## Product Principles
 
@@ -83,7 +99,8 @@ endpoint to collaborators.
 - Existing `ao` validation and task-mutation helpers where reuse is safe.
 - `pytest`-style HTTP tests or the repository’s standard-library test harness
   with FastAPI’s in-process test client.
-- Caddy or Cloudflare for TLS termination and trusted identity assertions.
+- The existing LAN forwarding layer for reachability and optional TLS
+  termination.
 
 The CLI package stays usable without the web extra. `deploy/install.sh` should
 install or validate the optional web dependencies only when the operator
@@ -140,30 +157,34 @@ closes. The collaborator cannot close a human main task.
 ### Share work with another person or agent
 
 The task page has a copy-link action. A notification or API response can include
-the task title, stable HTTPS URL, and API URL. The canonical task ID remains in
-the URL and API record.
+the task title, stable LAN or forwarder URL, and API URL. The canonical task ID
+remains in the URL and API record.
 
-## Network Options
+## LAN Binding and Transport
 
-| Option | Security | Operational cost | Recommendation |
-| --- | --- | --- | --- |
-| Cloudflare Tunnel plus Access | Strong identity boundary, no inbound app port, central revocation | Requires a domain and Cloudflare configuration | Recommended |
-| Caddy or NGINX on 443 with OIDC | Direct port with TLS and identity proxy | Requires certificate, identity-provider, and proxy operations | Alternative |
-| VPN or Tailscale plus localhost web | Small internet attack surface | External collaborator needs network setup | Good for a small trusted group |
-| Direct unauthenticated HTTP port | Unsafe for task data | Low | Reject |
+| Bind mode | Use when | Default |
+| --- | --- | --- |
+| `127.0.0.1:8787` | the existing forwarder runs on another process or host | yes |
+| `<authority-lan-ip>:8787` | the existing forwarding layer needs an explicit LAN listener | supported |
+| `0.0.0.0:8787` | operator intentionally accepts every local interface | explicit flag only |
 
-The application should support any trusted HTTPS proxy. Deployment templates
-and documentation should ship for the recommended path first.
+The application cannot determine whether the existing forwarding layer provides
+TLS. If traffic reaches the gateway as plain HTTP on a shared LAN, the
+documentation must state that another LAN peer may observe Bearer tokens and
+session cookies. Prefer having the existing forwarder terminate HTTPS. A local
+`--allow-http-lan` flag can support the accepted topology, but it must print a
+clear transport warning and never enable anonymous access.
 
 ## Identity Model
 
-External identity comes from a trusted edge proxy, for example an authenticated
-email or subject from Cloudflare Access. The gateway trusts that header only
-when the request arrives from a configured loopback or proxy address.
+People authenticate to the HTML interface through a one-time invite link that
+creates a signed session cookie. The invite has an expiry, project scope, role,
+and single-use state. An optional `trusted_proxy_identity` mode may consume an
+authenticated identity header, but only from a configured forwarder address.
 
-People authenticate to the HTML interface through the trusted identity proxy.
 Agents authenticate to `/api/v1` with a Bearer token and never need a browser
-cookie.
+cookie. Human sessions and agent tokens both map to the same collaborator
+record.
 
 Local collaborator records live in the authority route vault or another
 existing `0600` authority state file. Raw external API tokens are shown once,
@@ -222,13 +243,13 @@ Comment visibility:
   secrets, and internal audit comments are never serialized directly to the
   browser.
 
-## One Port with Separate Human and Agent Surfaces
+## One Forwarded Port with Separate Human and Agent Surfaces
 
-The same public ingress and application process serve both clients:
+The same forwarded LAN port and application process serve both clients:
 
 | Client | Routes | Authentication | Response |
 | --- | --- | --- | --- |
-| people | `/`, `/p/...`, `/me` | trusted identity proxy and session | HTML |
+| people | `/`, `/p/...`, `/me` | invite and signed session | HTML |
 | agents | `/api/v1/...` | scoped Bearer token | JSON only |
 
 Path routing prevents an agent request from receiving HTML or a Web login
@@ -308,6 +329,8 @@ Proposed `ao` surface for setup and revocation:
 
 ```sh
 ao web serve --listen 127.0.0.1:8787
+ao web serve --listen <authority-lan-ip>:8787
+ao web invite create --project <project> --role contributor --expires 24h
 ao web collaborator add <identity> --project <project> --role viewer
 ao web collaborator list
 ao web collaborator revoke <identity>
@@ -340,7 +363,10 @@ No second board database is introduced.
 
 The implementation must include:
 
-- HTTPS at the edge and loopback-only application binding by default.
+- Existing forwarder reachability with loopback binding by default.
+- Explicit LAN binding with a startup warning when the address is not loopback.
+- HTTPS preferred through the existing forwarder, with plain LAN HTTP available
+  only through an explicit insecure flag.
 - Trusted-proxy assertion validation and no client-controlled identity headers.
 - SameSite cookies, CSRF tokens for browser mutations, and origin checks.
 - Content Security Policy, output escaping, and no inline untrusted HTML.
@@ -535,8 +561,8 @@ Files:
 
 Work:
 
-- Add the recommended tunnel and identity-proxy template.
-- Add the direct HTTPS reverse-proxy alternative.
+- Add authority-only service templates for loopback and explicit LAN binding.
+- Add integration notes for the existing LAN forwarding layer.
 - Add service templates, health checks, log rotation, and kill switch.
 - Verify secrets and generated config stay outside Git.
 
@@ -546,8 +572,8 @@ Verification:
 bash scripts/tests/web_deploy_cases.sh
 ```
 
-Expected: deployment fails closed without TLS, identity, and visibility
-configuration.
+Expected: deployment runs on the authority only, fails closed without identity
+and visibility configuration, and passes a smoke test from another LAN client.
 
 ### Task 8. Documentation and staged release
 
@@ -578,7 +604,7 @@ bash scripts/tests/install_layout_cases.sh
 bash scripts/tests/run_all.sh
 ```
 
-Expected: public documentation matches the shipped capability and does not
+Expected: external documentation matches the shipped capability and does not
 promise anonymous or unrestricted access.
 
 ## Acceptance Tests
@@ -590,8 +616,11 @@ promise anonymous or unrestricted access.
   a browser cookie, or a task ID from a human.
 - The `/api/v1` surface returns JSON errors instead of redirecting to the HTML
   login page.
+- A second LAN machine reaches both HTML and API through the forwarded port.
+- The service is not reachable through a public address.
 - A task can be found by title, status, label, owner, and recent activity.
-- Every task page has a stable shareable HTTPS URL.
+- Every task page has a stable shareable URL using the configured LAN or
+  forwarder scheme.
 - Every API task includes stable Web and API links plus allowed next actions.
 - Notification and comment links open the intended task and comment.
 - Collaborators never need to type a bare task ID.
@@ -604,6 +633,8 @@ promise anonymous or unrestricted access.
   main tasks.
 - Revocation takes effect on the next request.
 - Rate limits and request size limits fail closed.
+- Cookies use `Secure` when the forwarder provides HTTPS and the startup warning
+  remains visible for explicit plain-LAN HTTP.
 - Claim races resolve through one authoritative winner.
 - Pagination cursors are stable and activity polling does not duplicate writes.
 - Idempotent retries cannot create duplicate comments, proposals, claims, or
@@ -614,15 +645,17 @@ promise anonymous or unrestricted access.
 
 ## Rollout
 
-1. Enable web access for one project with viewer-only access.
-2. Issue a read-only token internally and verify the agent bootstrap through
+1. Run the gateway on loopback on the authority and reach it through the
+   existing LAN forwarder.
+2. Enable web access for one project with viewer-only access.
+3. Issue a read-only token internally and verify the agent bootstrap through
    “My work”, search, stable links, and OpenAPI.
-3. Invite one external developer and verify human task discovery by title and
+4. Invite one external developer and verify human task discovery by title and
    links.
-4. Add `comment` to the agent token scope and verify API comments through the
+5. Add `comment` to the agent token scope and verify API comments through the
    normal task audit.
-5. Enable delegated claim and result actions through both surfaces.
-6. Issue a work-scoped token only after the browser workflow and read API are
+6. Enable delegated claim and result actions through both surfaces.
+7. Issue a work-scoped token only after the browser workflow and read API are
    stable.
 
 Each stage has an independent feature flag and rollback.
@@ -631,7 +664,7 @@ Each stage has an independent feature flag and rollback.
 
 - Set project `web_access` to `disabled`.
 - Revoke collaborator sessions and agent tokens.
-- Stop the web service or detach the public proxy.
+- Stop the web service or disable the LAN forwarding rule.
 - Keep task comments and metadata in beads for audit.
 - Revert the web service commit to remove the endpoint.
 
@@ -650,13 +683,15 @@ No rollback operation deletes or rewrites task history.
 
 ## Required Human Decisions
 
-1. Choose the first public edge. Recommended is Cloudflare Tunnel plus Access.
-2. Choose the first project and first collaborator.
-3. Approve viewer-only as the first release. Recommended default is yes.
-4. Choose whether hidden tasks require explicit `external_visible: true` for
+1. Choose the authority LAN bind address and port expected by the existing
+   forwarder.
+2. Confirm whether the existing forwarding layer terminates TLS.
+3. Choose the first project and first collaborator.
+4. Approve viewer-only as the first release. Recommended default is yes.
+5. Choose whether hidden tasks require explicit `external_visible: true` for
    every task. Recommended default is yes.
 
-The first public agent token includes `read` and `comment` in one credential.
+The first external agent token includes `read` and `comment` in one credential.
 This is a recorded product decision from 2026-12-09.
 
 Implementation starts only after these choices are recorded as a new execution
