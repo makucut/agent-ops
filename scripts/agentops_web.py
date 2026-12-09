@@ -176,7 +176,10 @@ def project_tasks(issues, project):
         metadata = metadata_of(issue)
         if text(metadata.get("project")) != project["project"]:
             continue
-        if not bool_value(metadata.get("external_visible")):
+        if issue_kind(issue) == "private":
+            continue
+        visibility = metadata.get("external_visible")
+        if visibility not in (None, "") and not bool_value(visibility):
             continue
         tasks.append(issue)
     tasks.sort(
@@ -192,7 +195,8 @@ def project_tasks(issues, project):
 
 def task_claimable(project, issue, access_id=""):
     metadata = metadata_of(issue)
-    if not bool_value(metadata.get("external_claimable")):
+    claimability = metadata.get("external_claimable")
+    if claimability not in (None, "") and not bool_value(claimability):
         return False
     if issue_kind(issue) != "subtask":
         return False

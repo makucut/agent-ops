@@ -56,7 +56,6 @@ def issue_data():
                 "external_visible": True,
                 "external_title": "Shared API contract",
                 "external_summary": "Confirm the public request shape.",
-                "external_claimable": True,
             },
         },
         {

@@ -43,11 +43,12 @@ subtask ID. Coordinator inheritance is main-only and leaves worker routes
 unchanged. There is no subtask-level inheritance. Replace execution through
 release or a new first-level subtask.
 
-External web access is optional and never changes task ownership. Publish one
-explicit first-level subtask per external participant with
-`external_visible`, `external_claimable`, and a curated `external_summary`.
-External access may claim that subtask and comment, but cannot claim the human
-main, inherit, dispatch, submit a result, or close work.
+External web access is optional and never changes task ownership. In a published
+project, non-private tasks are visible by default. Private records stay hidden,
+and `external_visible: false` opts a task out. Eligible first-level subtasks
+are claimable by default; `external_claimable: false` opts out. External access
+may claim those subtasks and comment, but cannot claim the human main, inherit,
+dispatch, submit a result, or close work.
 
 ## Coordinator handoff
 

@@ -105,6 +105,33 @@ class WebReadCases(unittest.TestCase):
                         },
                     },
                     {
+                        "id": "ao-main.4",
+                        "title": "Default-visible task",
+                        "parent": "ao-main",
+                        "status": "open",
+                        "updated_at": "2026-12-10T02:00:00Z",
+                        "metadata": {
+                            "kind": "subtask",
+                            "parent": "ao-main",
+                            "project": "demo",
+                            "external_summary": "Visible without an explicit flag.",
+                        },
+                    },
+                    {
+                        "id": "ao-private",
+                        "title": "Private task",
+                        "parent": "ao-main",
+                        "status": "open",
+                        "updated_at": "2026-12-10T03:00:00Z",
+                        "metadata": {
+                            "kind": "private",
+                            "parent": "ao-main",
+                            "project": "demo",
+                            "external_visible": True,
+                            "external_summary": "Private work must stay hidden.",
+                        },
+                    },
+                    {
                         "id": "ao-other",
                         "title": "Other project",
                         "status": "open",
@@ -150,7 +177,12 @@ class WebReadCases(unittest.TestCase):
         self.assertEqual([row["project"] for row in projects], ["demo", "other"])
         demo = agentops_web.find_project(projects, "demo")
         tasks = agentops_web.project_tasks(issues, demo)
-        self.assertEqual([row["id"] for row in tasks], ["ao-main.1"])
+        self.assertEqual(
+            {row["id"] for row in tasks},
+            {"ao-main", "ao-main.1", "ao-main.4"},
+        )
+        self.assertNotIn("ao-main.2", {row["id"] for row in tasks})
+        self.assertNotIn("ao-private", {row["id"] for row in tasks})
 
     def test_public_task_excludes_internal_fields_and_comments(self):
         self.write_data()
@@ -186,6 +218,15 @@ class WebReadCases(unittest.TestCase):
             row["links"]["self"],
             "https://api.example/api/v1/projects/demo/tasks/ao-main.1",
         )
+        default_claim = dict(issue)
+        default_claim["metadata"] = {
+            "kind": "subtask",
+            "parent": "ao-main",
+            "project": "demo",
+        }
+        self.assertTrue(agentops_web.task_claimable(demo, default_claim))
+        default_claim["metadata"]["external_claimable"] = False
+        self.assertFalse(agentops_web.task_claimable(demo, default_claim))
 
     def test_filter_and_pagination(self):
         rows = [

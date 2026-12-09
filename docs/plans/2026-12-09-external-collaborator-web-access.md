@@ -144,8 +144,12 @@ Port 8788 does not serve HTML and does not redirect to a login page.
 
 ## Visibility Model
 
-Visibility fails closed. Existing projects and tasks remain hidden until
-explicitly published.
+Project visibility fails closed. Existing projects remain hidden until their
+human main anchor sets `web_access: readonly`.
+
+Within a published project, every non-private task is visible by default.
+Set `external_visible: false` to hide a specific task. Private records are
+always hidden, even if they explicitly request visibility.
 
 Project anchor metadata:
 
@@ -158,7 +162,8 @@ web_title: optional public title
 Task metadata:
 
 ```text
-external_visible: true
+external_visible: false     optional opt-out; absent means visible
+external_claimable: false   optional opt-out; absent means claimable
 external_title: optional public title
 external_summary: curated description safe for collaborators
 ```
@@ -430,7 +435,7 @@ Server rules:
 - Authenticate the work password first.
 - Require the requested project in the work-password registration.
 - Require the task to be `external_visible: true`.
-- Require task metadata `external_claimable: true`.
+- Treat an absent `external_claimable` as true and reject only an explicit false.
 - Require a first-level `subtask` whose parent is a human main.
 - Reject human main, private, internal, closed, and blocked tasks.
 - Reject a live claim by another actor.
@@ -533,7 +538,8 @@ python3 scripts/tests/web_read_cases.py
 python3 scripts/tests/project_cases.py
 ```
 
-Expected: only explicitly published projects and tasks appear.
+Expected: only explicitly published projects appear, with non-private tasks
+visible by default and private or explicitly hidden records excluded.
 
 ### Task 2. Add work-password lifecycle and authentication
 
@@ -746,6 +752,8 @@ write UI.
 - A query-string work password is rejected.
 - A registered work password can list projects and read visible tasks.
 - A registered work password can claim an eligible external subtask.
+- A non-private first-level subtask without `external_claimable` is claimable.
+- `external_claimable: false` keeps an otherwise eligible task unclaimable.
 - A registered work password can create one external comment.
 - A registered work password cannot close, inherit, dispatch, register projects,
   or submit a result.
@@ -791,6 +799,9 @@ write UI.
 - A task discovered by API has the same ID and Web URL.
 - An external agent can discover, claim, and comment without a task ID from a
   human.
+- A non-private task without `external_visible` appears in a published project.
+- A private task never appears, including when it explicitly sets
+  `external_visible: true`.
 - A task comment submitted through 8788 is visible on 8787 only when marked
   external.
 - A failure on one listener leaves the other listener's method boundary intact.
