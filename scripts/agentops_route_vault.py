@@ -6,6 +6,8 @@ ID and a short fingerprint, so normal task reads cannot recover a session.
 """
 
 import argparse
+import contextlib
+import fcntl
 import hashlib
 import hmac
 import json
@@ -13,10 +15,30 @@ import os
 import secrets
 import sys
 import tempfile
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 
 DEFAULT_VAULT = os.path.expanduser("~/.local/state/agent-ops/route-vault.json")
+PROJECT_MESSAGE_LOCK_SECONDS = 3600
+PROJECT_MESSAGE_SIGNED_FIELDS = (
+    "message_id",
+    "thread_id",
+    "message_type",
+    "parent_id",
+    "from_project",
+    "to_project",
+    "from_main",
+    "to_main",
+    "sender",
+    "recipient",
+    "sender_role",
+    "recipient_role",
+    "human_decision",
+    "authority",
+    "requires_human_approval",
+    "sent_at",
+    "text",
+)
 
 
 class VaultError(Exception):
@@ -44,7 +66,12 @@ def vault_path():
 def load():
     path = vault_path()
     if not os.path.isfile(path) or os.path.getsize(path) == 0:
-        return {"version": 1, "routes": {}}
+        return {
+            "version": 1,
+            "routes": {},
+            "project_messages": {},
+            "project_pair_locks": {},
+        }
     try:
         with open(path, encoding="utf-8") as handle:
             value = json.load(handle)
@@ -52,6 +79,13 @@ def load():
         raise VaultError("cannot read route vault %s: %s" % (path, exc)) from exc
     if not isinstance(value, dict) or not isinstance(value.get("routes"), dict):
         raise VaultError("route vault must contain a routes object")
+    value.setdefault("version", 1)
+    value.setdefault("project_messages", {})
+    value.setdefault("project_pair_locks", {})
+    if not isinstance(value["project_messages"], dict):
+        raise VaultError("route vault project_messages must be an object")
+    if not isinstance(value["project_pair_locks"], dict):
+        raise VaultError("route vault project_pair_locks must be an object")
     return value
 
 
@@ -83,6 +117,34 @@ def write(value):
         raise VaultError("cannot write route vault %s: %s" % (path, exc)) from exc
 
 
+@contextlib.contextmanager
+def state_lock():
+    """Serialize read-modify-write operations on the authority state file."""
+    path = vault_path()
+    directory = os.path.dirname(path) or "."
+    os.makedirs(directory, mode=0o700, exist_ok=True)
+    lock_path = path + ".lock"
+    descriptor = os.open(lock_path, os.O_CREAT | os.O_RDWR, 0o600)
+    try:
+        with os.fdopen(descriptor, "a+", encoding="utf-8") as handle:
+            fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+            try:
+                yield
+            finally:
+                fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+    except OSError as exc:
+        raise VaultError("cannot lock route vault %s: %s" % (path, exc)) from exc
+
+
+def mutate_state(mutator):
+    """Apply one callback while holding the authority state file lock."""
+    with state_lock():
+        data = load()
+        result = mutator(data)
+        write(data)
+        return result
+
+
 def fingerprint(route_id):
     value = text(route_id)
     if not value:
@@ -108,41 +170,41 @@ def store(task, role, client, session, machine, actor=""):
     if not text(machine):
         raise VaultError("store requires a machine")
 
-    data = load()
-    routes = data["routes"]
-    for existing_id, existing in routes.items():
-        if not isinstance(existing, dict):
-            continue
-        if (
-            text(existing.get("task")) == task
-            and text(existing.get("role")) == role
-            and not text(existing.get("revoked_at"))
-            and text(existing.get("session")) == session
-        ):
-            existing["client"] = text(client)
-            existing["machine"] = text(machine)
-            existing["updated_at"] = now_utc()
-            if actor:
-                existing["updated_by"] = text(actor)
-            write(data)
-            return existing_id
+    def update(data):
+        routes = data["routes"]
+        for existing_id, existing in routes.items():
+            if not isinstance(existing, dict):
+                continue
+            if (
+                text(existing.get("task")) == task
+                and text(existing.get("role")) == role
+                and not text(existing.get("revoked_at"))
+                and text(existing.get("session")) == session
+            ):
+                existing["client"] = text(client)
+                existing["machine"] = text(machine)
+                existing["updated_at"] = now_utc()
+                if actor:
+                    existing["updated_by"] = text(actor)
+                return existing_id
 
-    new_id = route_id(task, role)
-    routes[new_id] = {
-        "route_id": new_id,
-        "task": task,
-        "role": role,
-        "client": text(client),
-        "session": session,
-        "machine": text(machine),
-        "created_at": now_utc(),
-        "created_by": text(actor),
-        "updated_at": now_utc(),
-        "revoked_at": None,
-        "revoked_by": None,
-    }
-    write(data)
-    return new_id
+        new_id = route_id(task, role)
+        routes[new_id] = {
+            "route_id": new_id,
+            "task": task,
+            "role": role,
+            "client": text(client),
+            "session": session,
+            "machine": text(machine),
+            "created_at": now_utc(),
+            "created_by": text(actor),
+            "updated_at": now_utc(),
+            "revoked_at": None,
+            "revoked_by": None,
+        }
+        return new_id
+
+    return mutate_state(update)
 
 
 def get(route_id_value):
@@ -174,18 +236,19 @@ def find(task, role):
 
 def revoke_task(task, actor=""):
     task = text(task)
-    data = load()
-    changed = False
-    for row in data["routes"].values():
-        if not isinstance(row, dict) or text(row.get("task")) != task:
-            continue
-        if not text(row.get("revoked_at")):
-            row["revoked_at"] = now_utc()
-            row["revoked_by"] = text(actor)
-            changed = True
-    if changed:
-        write(data)
-    return changed
+
+    def update(data):
+        changed = False
+        for row in data["routes"].values():
+            if not isinstance(row, dict) or text(row.get("task")) != task:
+                continue
+            if not text(row.get("revoked_at")):
+                row["revoked_at"] = now_utc()
+                row["revoked_by"] = text(actor)
+                changed = True
+        return changed
+
+    return mutate_state(update)
 
 
 def notification_key():
@@ -210,6 +273,252 @@ def sign_notification(task, notification_id, sender, recipient, sent_at):
         [text(task), text(notification_id), text(sender), text(recipient), text(sent_at)]
     ).encode("utf-8")
     return hmac.new(notification_key(), message, hashlib.sha256).hexdigest()
+
+
+def project_message_key():
+    configured = text(os.environ.get("AGENTOPS_PROJECT_MESSAGE_KEY"))
+    if configured:
+        return configured.encode("utf-8")
+    path = vault_path() + ".project-message.key"
+    if os.path.isfile(path):
+        with open(path, "rb") as handle:
+            return handle.read()
+    with state_lock():
+        if os.path.isfile(path):
+            with open(path, "rb") as handle:
+                return handle.read()
+        key = secrets.token_bytes(32)
+        directory = os.path.dirname(path) or "."
+        os.makedirs(directory, mode=0o700, exist_ok=True)
+        descriptor = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+        with os.fdopen(descriptor, "wb") as handle:
+            handle.write(key)
+            handle.flush()
+            os.fsync(handle.fileno())
+        return key
+
+
+def project_message_payload(record):
+    if not isinstance(record, dict):
+        raise VaultError("project message must be an object")
+    return {key: record.get(key) for key in PROJECT_MESSAGE_SIGNED_FIELDS}
+
+
+def sign_project_message(record):
+    encoded = json.dumps(
+        project_message_payload(record),
+        ensure_ascii=True,
+        sort_keys=True,
+        separators=(",", ":"),
+    ).encode("utf-8")
+    return hmac.new(
+        project_message_key(),
+        b"project-message-v1\n" + encoded,
+        hashlib.sha256,
+    ).hexdigest()
+
+
+def verify_project_message(record, signature=""):
+    expected = sign_project_message(record)
+    supplied = text(signature or record.get("signature_v1"))
+    return bool(supplied) and hmac.compare_digest(expected, supplied)
+
+
+def validate_project_message(record):
+    if not verify_project_message(record):
+        raise VaultError("project message signature is invalid")
+    if record.get("human_decision") is not False:
+        raise VaultError("project message must set human_decision=false")
+    if text(record.get("authority")) != "none":
+        raise VaultError("project message must set authority=none")
+    if record.get("requires_human_approval") is not True:
+        raise VaultError(
+            "project message must set requires_human_approval=true"
+        )
+    if text(record.get("sender_role")) != "coordinator":
+        raise VaultError("project message sender_role must be coordinator")
+    if text(record.get("recipient_role")) != "coordinator":
+        raise VaultError("project message recipient_role must be coordinator")
+    return record
+
+
+def pair_key(first, second):
+    projects = sorted([text(first), text(second)])
+    if not projects[0] or not projects[1] or projects[0] == projects[1]:
+        raise VaultError("pair key requires two different projects")
+    return "::".join(projects)
+
+
+def parse_time(value):
+    raw = text(value)
+    if not raw:
+        raise VaultError("timestamp is required")
+    try:
+        return datetime.fromisoformat(raw.replace("Z", "+00:00"))
+    except ValueError as exc:
+        raise VaultError("invalid timestamp: %s" % raw) from exc
+
+
+def add_seconds(value, seconds):
+    return parse_time(value) + timedelta(seconds=seconds)
+
+
+def lock_active(lock, at=None):
+    if not isinstance(lock, dict):
+        return False
+    expires_at = text(lock.get("expires_at"))
+    if not expires_at:
+        return False
+    reference = parse_time(at or now_utc()).timestamp()
+    return parse_time(expires_at).timestamp() > reference
+
+
+def prune_expired_locks(data, at=None):
+    locks = data["project_pair_locks"]
+    expired = [
+        key
+        for key, lock in locks.items()
+        if not lock_active(lock, at=at)
+    ]
+    for key in expired:
+        locks.pop(key, None)
+
+
+def store_project_message(record):
+    validate_project_message(record)
+    message_id = text(record.get("message_id"))
+    first = text(record.get("from_project"))
+    second = text(record.get("to_project"))
+    sent_at = text(record.get("sent_at"))
+    key = pair_key(first, second)
+
+    def update(data):
+        prune_expired_locks(data)
+        existing_lock = data["project_pair_locks"].get(key)
+        if lock_active(existing_lock):
+            raise VaultError(
+                "channel_locked: %s and %s have message %s pending until %s"
+                % (
+                    first,
+                    second,
+                    text(existing_lock.get("message_id")),
+                    text(existing_lock.get("expires_at")),
+                )
+            )
+        messages = data["project_messages"]
+        if message_id in messages:
+            raise VaultError("project message already exists: %s" % message_id)
+        messages[message_id] = dict(record)
+        data["project_pair_locks"][key] = {
+            "pair": key,
+            "message_id": message_id,
+            "from_project": first,
+            "to_project": second,
+            "created_at": sent_at,
+            "expires_at": add_seconds(
+                sent_at,
+                PROJECT_MESSAGE_LOCK_SECONDS,
+            )
+            .astimezone(timezone.utc)
+            .replace(microsecond=0)
+            .isoformat()
+            .replace("+00:00", "Z"),
+        }
+        return dict(messages[message_id])
+
+    return mutate_state(update)
+
+
+def get_project_message(message_id):
+    message_id = text(message_id)
+    if not message_id:
+        return None
+    record = load()["project_messages"].get(message_id)
+    if not isinstance(record, dict):
+        return None
+    try:
+        validate_project_message(record)
+    except VaultError as exc:
+        raise VaultError("%s: %s" % (message_id, exc)) from exc
+    return dict(record)
+
+
+def project_lock(first, second, at=None):
+    key = pair_key(first, second)
+    lock = load()["project_pair_locks"].get(key)
+    return dict(lock) if lock_active(lock, at=at) else None
+
+
+def reply_project_message(record):
+    validate_project_message(record)
+    parent_id = text(record.get("parent_id"))
+    reply_id = text(record.get("message_id"))
+
+    def update(data):
+        messages = data["project_messages"]
+        parent = messages.get(parent_id)
+        if not isinstance(parent, dict):
+            raise VaultError("project message not found: %s" % parent_id)
+        try:
+            validate_project_message(parent)
+        except VaultError as exc:
+            raise VaultError("%s: %s" % (parent_id, exc)) from exc
+        if text(parent.get("message_type")) != "message":
+            raise VaultError("only a top-level project message can be replied to")
+        if text(parent.get("status")) == "replied" or text(parent.get("reply_id")):
+            raise VaultError("project message already has a reply: %s" % parent_id)
+        if (
+            text(record.get("from_project")) != text(parent.get("to_project"))
+            or text(record.get("to_project")) != text(parent.get("from_project"))
+        ):
+            raise VaultError("reply projects must reverse the original message")
+        if reply_id in messages:
+            raise VaultError("project message already exists: %s" % reply_id)
+
+        parent["status"] = "replied"
+        parent["reply_id"] = reply_id
+        messages[reply_id] = dict(record)
+        key = pair_key(parent.get("from_project"), parent.get("to_project"))
+        lock = data["project_pair_locks"].get(key)
+        cleared = False
+        if isinstance(lock, dict) and text(lock.get("message_id")) == parent_id:
+            data["project_pair_locks"].pop(key, None)
+            cleared = True
+        return dict(messages[reply_id]), cleared
+
+    return mutate_state(update)
+
+
+def update_project_message(message_id, values, clear_lock=False):
+    message_id = text(message_id)
+    allowed = {
+        "status",
+        "delivery_state",
+        "delivery_reason",
+        "delivery_rc",
+        "delivery_transport",
+        "delivery_detail",
+    }
+    unexpected = sorted(set(values) - allowed)
+    if unexpected:
+        raise VaultError(
+            "unsupported project message fields: %s" % ", ".join(unexpected)
+        )
+
+    def update(data):
+        messages = data["project_messages"]
+        record = messages.get(message_id)
+        if not isinstance(record, dict):
+            raise VaultError("project message not found: %s" % message_id)
+        record.update(values)
+        if clear_lock:
+            key = pair_key(record.get("from_project"), record.get("to_project"))
+            lock = data["project_pair_locks"].get(key)
+            if isinstance(lock, dict) and text(lock.get("message_id")) == message_id:
+                data["project_pair_locks"].pop(key, None)
+        return dict(record)
+
+    return mutate_state(update)
 
 
 def public_row(row):
