@@ -8,7 +8,15 @@ import shlex
 import subprocess
 import sys
 import tempfile
+import time
 from datetime import datetime, timezone
+
+from agentops_worker_tiers import (
+    TIERS,
+    TierConfigError,
+    load_tiers,
+    tier_models,
+)
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(SCRIPT_DIR)
@@ -20,6 +28,13 @@ DEFAULT_XDG_WORKERS_CONFIG = os.path.expanduser(
 DEFAULT_XDG_CONFIG = os.path.expanduser("~/.config/agent-ops/agentops.conf")
 DEFAULT_TIMEOUT = 120.0
 DEFAULT_DISPATCH_TIMEOUT = 300.0
+DEFAULT_HEALTH_PATH = os.path.expanduser(
+    "~/.local/state/agent-ops/worker-health.json"
+)
+DEFAULT_CHECK_TIMEOUT = 60.0
+DEFAULT_CHECK_TTL = 600.0
+DEFAULT_FAILURE_TTL = 60.0
+DEFAULT_CHECK_INTERVAL = 2.0
 
 
 class CommandError(Exception):
@@ -163,27 +178,251 @@ def worker_row(signature, command, model, client, machine):
         "model": text(model),
         "client": text(client),
         "machine": text(machine),
+        "profile": "",
         "enabled": True,
         "disabled_reason": None,
         "disabled_at": None,
     }
 
 
+def health_path():
+    return os.path.abspath(
+        os.path.expanduser(
+            os.environ.get("AGENTOPS_WORKER_HEALTH") or DEFAULT_HEALTH_PATH
+        )
+    )
+
+
+def read_health():
+    path = health_path()
+    if not os.path.isfile(path) or os.path.getsize(path) == 0:
+        return {"version": 1, "entries": {}}
+    try:
+        with open(path, encoding="utf-8") as handle:
+            value = json.load(handle)
+    except (OSError, ValueError) as exc:
+        raise CommandError("cannot read worker health %s: %s" % (path, exc)) from exc
+    if not isinstance(value, dict) or not isinstance(value.get("entries"), dict):
+        raise CommandError("worker health must contain an entries object")
+    return value
+
+
+def write_health(value):
+    path = health_path()
+    directory = os.path.dirname(path) or "."
+    os.makedirs(directory, mode=0o700, exist_ok=True)
+    temporary = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            dir=directory,
+            prefix=".worker-health.",
+            delete=False,
+        ) as handle:
+            temporary = handle.name
+            json.dump(value, handle, ensure_ascii=False, indent=2)
+            handle.write("\n")
+            handle.flush()
+            os.chmod(temporary, 0o600)
+        os.replace(temporary, path)
+    except OSError as exc:
+        if temporary:
+            try:
+                os.unlink(temporary)
+            except OSError:
+                pass
+        raise CommandError("cannot write worker health %s: %s" % (path, exc)) from exc
+
+
+def seconds_from_env(name, default):
+    raw = text(os.environ.get(name))
+    if not raw:
+        return default
+    try:
+        value = float(raw)
+    except ValueError as exc:
+        raise CommandError("%s must be a number" % name) from exc
+    if value < 0:
+        raise CommandError("%s must not be negative" % name)
+    return value
+
+
+def parse_time(value):
+    raw = text(value)
+    if not raw:
+        return None
+    try:
+        return datetime.fromisoformat(raw.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+
+
+def health_entry_is_fresh(entry, now):
+    checked = parse_time(entry.get("checked_at"))
+    if checked is None:
+        return False
+    if checked.tzinfo is None:
+        checked = checked.replace(tzinfo=timezone.utc)
+    age = (now - checked.astimezone(timezone.utc)).total_seconds()
+    ttl = DEFAULT_CHECK_TTL if entry.get("ok") is True else DEFAULT_FAILURE_TTL
+    return 0 <= age < ttl
+
+
+def classify_probe(rc, stdout, stderr):
+    combined = (text(stdout) + "\n" + text(stderr)).lower()
+    if rc == 124:
+        return "timeout"
+    if "unrecognized_model" in combined or "unrecognized model" in combined:
+        return "unrecognized_model"
+    if "429" in combined or "rate limit" in combined or "too many requests" in combined:
+        return "rate_limited"
+    if "405" in combined or "method not allowed" in combined:
+        return "provider_request_failed"
+    if "failed to connect" in combined or "invalid_union" in combined:
+        return "mcp_unavailable"
+    if rc != 0:
+        return "client_error"
+    try:
+        payload = json.loads(stdout)
+    except ValueError:
+        payload = None
+    if isinstance(payload, dict):
+        if payload.get("is_error") is True:
+            return "execution_error"
+        if text(payload.get("subtype")).lower() == "error":
+            return "execution_error"
+        result = text(payload.get("result"))
+        if not result and payload.get("type") == "assistant":
+            return "empty_response"
+    return "ok"
+
+
+def claude_command_parts():
+    raw = text(os.environ.get("AGENTOPS_CLAUDE_BIN")) or "claude"
+    try:
+        parts = shlex.split(raw)
+    except ValueError as exc:
+        raise CommandError("AGENTOPS_CLAUDE_BIN is invalid: %s" % exc) from exc
+    if not parts:
+        raise CommandError("AGENTOPS_CLAUDE_BIN must not be empty")
+    return parts
+
+
+def probe_model(tier, model):
+    started = time.monotonic()
+    command = claude_command_parts() + [
+        "-p",
+        "hi",
+        "--model",
+        model,
+        "--effort",
+        tier,
+        "--output-format",
+        "json",
+        "--no-session-persistence",
+    ]
+    timeout = seconds_from_env("AGENTOPS_WORKER_CHECK_TIMEOUT", DEFAULT_CHECK_TIMEOUT)
+    rc, stdout, stderr = execute_worker(command, timeout)
+    reason = classify_probe(rc, stdout, stderr)
+    return {
+        "ok": reason == "ok",
+        "reason": reason,
+        "rc": rc,
+        "latency_ms": int((time.monotonic() - started) * 1000),
+        "checked_at": now_utc(),
+        "output": flat_output(stdout, 500),
+        "error": flat_output(stderr, 500),
+    }
+
+
+def check_workers(args):
+    try:
+        tiers = load_tiers()
+    except TierConfigError as exc:
+        raise CommandError(str(exc)) from exc
+    requested = [text(args.tier).lower()] if text(args.tier) else list(TIERS)
+    if any(tier not in TIERS for tier in requested):
+        raise CommandError("tier must be one of: %s" % ", ".join(TIERS))
+    health = read_health()
+    entries = health.setdefault("entries", {})
+    interval = seconds_from_env("AGENTOPS_WORKER_CHECK_INTERVAL", DEFAULT_CHECK_INTERVAL)
+    probes = 0
+    for tier in requested:
+        try:
+            models = tier_models(tiers, tier)
+        except TierConfigError as exc:
+            raise CommandError(str(exc)) from exc
+        for model in models:
+            key = "%s/%s" % (tier, model)
+            cached = entries.get(key)
+            if not args.no_cache and isinstance(cached, dict) and health_entry_is_fresh(
+                cached, datetime.now(timezone.utc)
+            ):
+                continue
+            if probes and interval:
+                time.sleep(interval)
+            probes += 1
+            entries[key] = probe_model(tier, model)
+    write_health(health)
+
+    result = {"ok": True, "tiers": {}, "health": str(health_path())}
+    for tier in requested:
+        rows = []
+        for model in tier_models(tiers, tier):
+            key = "%s/%s" % (tier, model)
+            row = entries[key]
+            rows.append(
+                {
+                    "model": model,
+                    "ok": row.get("ok") is True,
+                    "reason": text(row.get("reason")),
+                    "cached": not args.no_cache
+                    and health_entry_is_fresh(row, datetime.now(timezone.utc)),
+                    "checked_at": text(row.get("checked_at")),
+                    "latency_ms": row.get("latency_ms", 0),
+                }
+            )
+        tier_ok = any(row["ok"] for row in rows)
+        result["ok"] = result["ok"] and tier_ok
+        result["tiers"][tier] = {"ok": tier_ok, "models": rows}
+
+    if args.json:
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+    else:
+        for tier in requested:
+            print("%s:" % tier)
+            for row in result["tiers"][tier]["models"]:
+                marker = "✓" if row["ok"] else "✗"
+                suffix = " cached" if row["cached"] else ""
+                print(
+                    "  %s %s  %s%s"
+                    % (marker, row["model"], row["reason"], suffix)
+                )
+        print("workers check: %s" % ("ok" if result["ok"] else "failed"))
+    return 0 if result["ok"] else 1
+
+
 def command_workers(args):
     registry = load_registry()
     workers = registry["workers"]
+
+    if args.workers_command == "check":
+        return check_workers(args)
 
     if args.workers_command == "list":
         if not workers:
             print("no workers configured")
             return 0
         for signature, row in workers.items():
+            profile = text(row.get("profile"))
+            profile_suffix = "  profile=%s" % profile if profile else ""
             if row.get("enabled") is True:
-                print("✓ %s" % signature)
+                print("✓ %s%s" % (signature, profile_suffix))
                 continue
             reason = text(row.get("disabled_reason"))
             suffix = "  (disabled: %s)" % reason if reason else "  (disabled)"
-            print("✗ %s%s" % (signature, suffix))
+            print("✗ %s%s%s" % (signature, profile_suffix, suffix))
         return 0
 
     if args.workers_command == "add":
@@ -197,6 +436,7 @@ def command_workers(args):
             args.client or client,
             args.machine or machine,
         )
+        workers[args.signature]["profile"] = text(args.profile)
         write_registry(registry)
         print("✓ added %s" % args.signature)
         return 0
@@ -605,8 +845,25 @@ def command_config(args):
                 signature, command, model, client, machine
             )
 
+    existing_tiers = None
+    if os.path.isfile(workers_path):
+        try:
+            with open(workers_path, encoding="utf-8") as handle:
+                existing = json.load(handle)
+            if isinstance(existing, dict) and isinstance(existing.get("tiers"), dict):
+                existing_tiers = existing["tiers"]
+        except (OSError, ValueError):
+            existing_tiers = None
+
     write_setup_config(conf_path, role, ssh_host, remote_repo)
-    write_registry({"workers": workers}, workers_path)
+    registry_data = {"workers": workers}
+    if existing_tiers is not None:
+        registry_data = {
+            "version": 2,
+            "tiers": existing_tiers,
+            "workers": workers,
+        }
+    write_registry(registry_data, workers_path)
     print("✓ Written %s" % conf_path)
     print("✓ Written %s" % workers_path)
 
@@ -974,7 +1231,13 @@ def build_parser():
     workers_add.add_argument("--model", default="")
     workers_add.add_argument("--client", default="")
     workers_add.add_argument("--machine", default="")
+    workers_add.add_argument("--profile", default="")
     workers_add.set_defaults(handler=command_workers)
+    workers_check = workers_sub.add_parser("check", help="probe configured Claude models")
+    workers_check.add_argument("--tier", choices=TIERS, default="")
+    workers_check.add_argument("--json", action="store_true")
+    workers_check.add_argument("--no-cache", action="store_true")
+    workers_check.set_defaults(handler=command_workers)
     workers_disable = workers_sub.add_parser("disable")
     workers_disable.add_argument("signature")
     workers_disable.add_argument("--reason", default="")
