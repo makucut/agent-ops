@@ -100,7 +100,7 @@ Usage:
   agentops_bd.sh web access register --name <name> --project <project> [...]
   agentops_bd.sh web access list [--json]
   agentops_bd.sh web access revoke [--reason <text>] [--stdin]
-  agentops_bd.sh web serve|connect|board|claim|comment [...]
+  agentops_bd.sh web serve|connect|status|board|claim|comment [...]
   agentops_bd.sh wait-human <issue-id> --gate <name>
   agentops_bd.sh decide <issue-id> --decision approve|reject|pause [--scope <name>]
   agentops_bd.sh stats
@@ -197,10 +197,10 @@ case "$1" in
     web)
         case "${2:-}:${3:-}" in
             access:list|access:-h|access:--help|access:help) needs_actor=false ;;
-            serve:*|connect:*|board:*|claim:*|comment:*|open:*|status:*|*) ;;
+            serve:*|connect:*|status:*|board:*|claim:*|comment:*|*) ;;
         esac
         case "${2:-}" in
-            serve|connect|board|claim|comment|open|status) needs_actor=false ;;
+            serve|connect|status|board|claim|comment) needs_actor=false ;;
         esac
         ;;
 esac
@@ -259,6 +259,15 @@ read_web_password() {
     fi
     printf '%s' "$web_password"
 }
+
+if [ "$1" = web ]; then
+    case "${2:-}" in
+        connect|status|board|claim|comment)
+            shift
+            exec "$python_cmd" "$repo_root/scripts/agentops_web_client.py" "$@"
+            ;;
+    esac
+fi
 
 dispatch_has_parent() {
     for arg do
@@ -351,6 +360,10 @@ if [ "$role" = authority ] || [ "$role" = worker ]; then
                 access)
                     shift
                     exec "$python_cmd" "$repo_root/scripts/agentops_web_access.py" "$@"
+                    ;;
+                serve)
+                    shift
+                    exec "$python_cmd" "$repo_root/scripts/agentops_web_server.py" "$@"
                     ;;
                 *)
                     echo "Agent Ops web: unsupported authority command: ${1:-}" >&2

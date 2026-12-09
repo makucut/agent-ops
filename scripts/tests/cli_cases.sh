@@ -56,6 +56,12 @@ cp "$ROOT/scripts/agentops_project.py" "$AUTH/scripts/agentops_project.py"
 cp "$ROOT/scripts/agentops_project.py" "$CLIENT/scripts/agentops_project.py"
 cp "$ROOT/scripts/agentops_route_vault.py" "$AUTH/scripts/agentops_route_vault.py"
 cp "$ROOT/scripts/agentops_route_vault.py" "$CLIENT/scripts/agentops_route_vault.py"
+cp "$ROOT/scripts/agentops_web.py" "$AUTH/scripts/agentops_web.py"
+cp "$ROOT/scripts/agentops_web.py" "$CLIENT/scripts/agentops_web.py"
+cp "$ROOT/scripts/agentops_web_access.py" "$AUTH/scripts/agentops_web_access.py"
+cp "$ROOT/scripts/agentops_web_access.py" "$CLIENT/scripts/agentops_web_access.py"
+cp "$ROOT/scripts/agentops_web_client.py" "$AUTH/scripts/agentops_web_client.py"
+cp "$ROOT/scripts/agentops_web_client.py" "$CLIENT/scripts/agentops_web_client.py"
 cp "$ROOT/scripts/agentops_show.py" "$AUTH/scripts/agentops_show.py"
 cp "$ROOT/scripts/agentops_show.py" "$CLIENT/scripts/agentops_show.py"
 
@@ -255,6 +261,8 @@ if grep -q 'board' "$TMP/output" &&
    grep -q 'dispatch <issue-id>' "$TMP/output" &&
    grep -q 'project register|current|list|inherit' "$TMP/output" &&
    grep -q 'message <project>' "$TMP/output" &&
+   grep -q 'web access register' "$TMP/output" &&
+   grep -q 'web serve|connect|status|board|claim|comment' "$TMP/output" &&
    grep -q 'handoff-inherit <main-id>' "$TMP/output" &&
    grep -q 'release <issue-id> --reason' "$TMP/output" &&
    grep -q 'heartbeat-safe' "$TMP/output"; then
@@ -658,6 +666,27 @@ if grep -Fq "AGENTOPS_ACTOR='route-actor'" "$SSH_ARGS" &&
   ok "client release forwards command and reason"
 else
   fail "client release routing is incomplete"
+fi
+
+rm -f "$SSH_ARGS"
+RC=$(run_rc client_env -u AGENTOPS_ACTOR "$CLIENT_WRAPPER" web status --json)
+expect_rc 2 "$RC" "local web status does not require actor"
+if [ ! -e "$SSH_ARGS" ] && grep -q 'no local access profile' "$TMP/output"; then
+  ok "local web command stays on the client"
+else
+  fail "local web command did not stay on the client"
+fi
+
+rm -f "$SSH_ARGS"
+RC=$(run_rc client_env -u AGENTOPS_ACTOR "$CLIENT_WRAPPER" \
+  web serve --read-listen 127.0.0.1:8787 --write-listen 127.0.0.1:8788)
+expect_rc 0 "$RC" "client web serve routes to authority"
+if grep -Fq "'web'" "$SSH_ARGS" &&
+   grep -Fq "'serve'" "$SSH_ARGS" &&
+   ! grep -Fq "AGENTOPS_ACTOR=" "$SSH_ARGS"; then
+  ok "client web serve routes without actor"
+else
+  fail "client web serve routing is incorrect"
 fi
 
 rm -f "$SSH_ARGS"
