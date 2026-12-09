@@ -1,16 +1,20 @@
-# External Collaborator Read-only Web and Agent API
+# External Collaborator Work Password Access
 
 ## Goal
 
-Let external collaborators understand selected Agent Ops work without SSH and
-let their agents read those tasks and add comments through an authenticated
-JSON API.
+Let external collaborators use one owner-issued work permission password to
+understand selected Agent Ops work without SSH. Their agents can read those
+tasks, claim eligible external subtasks, and add comments through an
+authenticated JSON API.
 
 The human-facing surface is a read-only Web board. The agent-facing surface is a
-JSON API protected by a Bearer API key. Both run on the authority host.
+JSON API protected by a Bearer work password. Both run on the authority host.
 
 The external mapping server, public addresses, DNS, TLS termination, and
 port-forwarding rules are outside this repository's implementation scope.
+The test server is also a separate deployment target. When its gateway accepts
+the same work password, `ao web connect` provides the collaborator-side profile
+for the published task board and API.
 
 ## Final Boundary
 
@@ -19,12 +23,13 @@ The authority exposes two listeners:
 | Port | Surface | Authentication | Methods | Response |
 | --- | --- | --- | --- | --- |
 | `8787` | read-only Web | none | `GET`, `HEAD` | HTML only |
-| `8788` | agent API | Bearer API key | authenticated `GET`, `HEAD`, `POST` | JSON only |
+| `8788` | agent API | Bearer work password | authenticated `GET`, `HEAD`, `POST` | JSON only |
 
 Port 8787 never exposes mutation routes. Port 8788 never exposes a login page,
 browser session, cookie flow, HTML page, or human comment UI.
 
-Every registered external agent API key has three project-scoped capabilities:
+Every registered work password grants three permissions within its registered
+projects:
 
 ```text
 read
@@ -32,7 +37,7 @@ claim
 comment
 ```
 
-The API key can discover visible projects and tasks, read task details and
+The work password can discover visible projects and tasks, read task details and
 external comments, claim eligible external subtasks, and post a new external
 comment.
 
@@ -42,7 +47,7 @@ The authority is the only correct runtime location:
 
 - The authoritative beads database and maintenance state live there.
 - Project registration and project-message state are authority-local.
-- The route vault and API-key digest state are authority-local.
+- The route vault and work-password digest state are authority-local.
 - Task mutations already use the authority's serialized update path.
 - The Web and API services can call the authority service layer without a
   second SSH hop or copied task database.
@@ -67,7 +72,7 @@ External agent
 authority:8788
 JSON API app
     |
-    +---- Bearer API key
+    +---- Bearer work password
           |
           +---- project membership
           +---- read/claim/comment capabilities
@@ -124,10 +129,10 @@ close tasks.
 
 ### External agent
 
-The external agent uses port 8788 with a Bearer API key. The agent can:
+The external agent uses port 8788 with a Bearer work password. The agent can:
 
 - Bootstrap from `/api/v1/me`.
-- List projects allowed by the API key.
+- List projects allowed by the work password.
 - Query My Work, recent activity, and title search.
 - Discover task IDs from API results while a human never supplies them.
 - Read the same published fields as the Web UI.
@@ -193,25 +198,46 @@ handoff evidence
 Comments created through the API are marked external. Existing `ao` comments
 remain internal unless a future human command explicitly publishes one.
 
-## Registered API Key Model
+## Registered Work Password Model
 
-The authority does not generate API keys. The user supplies an existing key
-through `ao web key register`, and the authority registers its digest.
+The owner creates a work permission password outside Agent Ops and sends it to
+the collaborator through the owner's chosen channel. The authority never
+generates or displays that password.
 
-Stored key record:
+The owner registers the supplied password on the authority:
+
+```sh
+ao web access register \
+  --name partner-agent-1 \
+  --project makucut \
+  --expires 30d
+```
+
+The command prompts for the work password with terminal echo disabled.
+Automation can provide stdin instead:
+
+```sh
+printf '%s' "$WORK_ACCESS_PASSWORD" | ao web access register \
+  --name partner-agent-1 \
+  --project makucut \
+  --expires 30d \
+  --stdin
+```
+
+Stored access record:
 
 ```text
-key_id
-key_name
+access_id
+access_name
 project list
 created_at
 expires_at
 last_used_at
 revoked_at
-hmac-sha256 key digest
+hmac-sha256 password digest
 ```
 
-Every registered key has the same initial project-scoped capabilities:
+Every registered work password has the same permissions:
 
 ```text
 read
@@ -221,84 +247,86 @@ comment
 
 Rules:
 
-- No minimum or maximum key-length check is enforced.
-- An empty key is rejected because it cannot form a usable Bearer credential.
-- The value is treated as an opaque exact-match secret.
+- No password-length rule is enforced.
+- An empty password is rejected.
+- The password is treated as an opaque exact-match Bearer credential.
 - The authority stores only an HMAC-SHA256 digest.
-- The key is accepted only through `Authorization: Bearer ...`.
-- Query-string keys are rejected.
+- The password is accepted only through `Authorization: Bearer ...`.
+- Query-string passwords are rejected.
 - Revocation takes effect on the next request.
 - Project membership is checked before route handling.
 - A browser cookie is not accepted on port 8788.
-- No API-key value appears in logs, comments, OpenAPI examples, or errors.
-- A duplicate active digest is rejected so one key value cannot resolve to two
+- No password appears in logs, comments, OpenAPI examples, or errors.
+- A duplicate active digest is rejected so one password cannot resolve to two
   simultaneous registrations.
 
-### Key registration command
-
-Interactive registration on the authority:
-
-```sh
-ao web key register \
-  --name partner-agent-1 \
-  --project makucut \
-  --expires 30d
-```
-
-The command prompts for the API key with terminal echo disabled. Automation can
-provide stdin instead:
-
-```sh
-printf '%s' "$EXTERNAL_AGENT_KEY" | ao web key register \
-  --name partner-agent-1 \
-  --project makucut \
-  --expires 30d \
-  --stdin
-```
-
-Supported options:
+Supported registration options:
 
 | Option | Required | Behavior |
 | --- | --- | --- |
-| `--name` | yes | human-readable key name |
+| `--name` | yes | human-readable access name |
 | `--project` | yes, repeatable | one or more allowed project IDs |
 | `--expires` | no | optional duration or ISO-8601 expiry |
-| `--stdin` | no | read the key from stdin instead of the hidden prompt |
+| `--stdin` | no | read the password from stdin instead of the hidden prompt |
 | `--json` | no | machine-readable metadata output |
 
 Registration output contains metadata only:
 
 ```text
-key-id: wk_01...
+access-id: wa_01...
 name: partner-agent-1
 projects: makucut
 capabilities: read,claim,comment
 expires-at: 2027-01-09T00:00:00Z
 ```
 
-The supplied key is not echoed by the authority and cannot be retrieved later.
-
 Lifecycle commands:
 
 ```sh
-ao web key list
-ao web key list --json
-ao web key revoke wk_01...
-ao web key revoke wk_01... --reason "lost credential"
+ao web access list
+ao web access list --json
+ao web access revoke wa_01...
+ao web access revoke wa_01... --reason "work completed"
 ```
+
+Revocation uses the access ID returned by registration, so the owner does not
+need to resend the work password. `ao web access list` shows the active access
+IDs and their project and expiry metadata.
 
 The registration operation requires:
 
 - An authority role.
 - A valid `AGENTOPS_ACTOR`.
 - An existing project ID.
-- A non-empty supplied key.
+- A non-empty supplied work password.
 - An optional expiry in the future.
 - A writable authority route vault.
 
-No key-length rule is enforced. The authority requires a non-empty value that
-can be transported as an HTTP Bearer credential, then authenticates only when
-the exact supplied-key digest matches an active registration.
+No password-length rule is enforced. The password must be transportable as an
+HTTP Bearer value. Authentication succeeds only when the exact supplied
+password digest matches an active registration.
+
+### Collaborator connection command
+
+The collaborator receives the base URL and work password, then runs one command:
+
+```sh
+ao web connect <base-url> --name partner-agent-1
+```
+
+The command:
+
+- Prompts for the work password with echo disabled.
+- Sends `Authorization: Bearer <work-password>` to port 8788 `/api/v1/me`.
+- Stops without writing local state when authentication fails.
+- Writes a private local access profile with mode `0600`.
+- Stores the forwarded API base URL, access name, project list, and work
+  password.
+- Prints the accessible projects and a short task-board summary.
+- Never opens or passes credentials to the port 8787 HTML application.
+
+After the one-command connection, normal web commands such as
+`ao web board`, `ao web claim`, and `ao web comment` use the private profile.
 
 ## Port 8787 Read-only Web
 
@@ -350,7 +378,7 @@ The API provides:
 - `If-Match` on state-sensitive future writes.
 - `Idempotency-Key` on comment creation.
 - Stable `links.web` and `links.self` fields.
-- Machine-readable `actions` permitted by the API key and task state.
+- Machine-readable `actions` permitted by the work password and task state.
 - Authenticated OpenAPI output.
 
 Illustrative task response:
@@ -386,20 +414,20 @@ Illustrative task response:
 
 Server rules:
 
-- Authenticate the API key first.
-- Require the requested project in the key registration.
+- Authenticate the work password first.
+- Require the requested project in the work-password registration.
 - Require the task to be `external_visible: true`.
 - Require task metadata `external_claimable: true`.
 - Require a first-level `subtask` whose parent is a human main.
 - Reject human main, private, internal, closed, and blocked tasks.
 - Reject a live claim by another actor.
 - Use the authority's guarded update path for one atomic winner.
-- Treat a repeated claim by the same key ID as idempotent.
-- Set actor to `web-key:<key-id>`.
+- Treat a repeated claim by the same access ID as idempotent.
+- Set actor to `web-access:<access-id>`.
 - Set the visible worker signature to
-  `external-api/<key-name>@<authority-display-name>`.
+  `external-access/<access-name>@<authority-display-name>`.
 - Set the normal task assignee and work-start metadata.
-- Do not create or expose a session route for the API key.
+- Do not create or expose a session route for the work password.
 - Return the updated task URL without exposing route or session state.
 
 The claim action changes assignment and work state. It does not grant closure,
@@ -417,13 +445,13 @@ Request body:
 
 Server rules:
 
-- Authenticate the API key first.
+- Authenticate the work password first.
 - Require project and task visibility.
 - Require the `comment` capability.
 - Reject blank or oversized text.
 - Require an idempotency key.
 - Write one normal authority audit comment.
-- Mark actor as `web-key:<key-id>`.
+- Mark actor as `web-access:<access-id>`.
 - Mark comment visibility as external.
 - Return the created comment and a stable task link.
 - Never create a task, result, verdict, or closure record.
@@ -445,7 +473,7 @@ validates:
 - Both bind addresses parse correctly.
 - The ports differ.
 - Read and write applications load separately.
-- API-key storage is readable.
+- Work-password storage is readable.
 - At least one project is configured.
 - The route vault is writable by the authority user.
 
@@ -459,7 +487,8 @@ External port mapping is intentionally absent from this command.
 - Stopping 8787 leaves 8788 available.
 - Unknown projects and tasks return the same response whether hidden or absent.
 - API errors never contain task titles from another project.
-- Read-only Web pages never include API keys, bearer headers, or auth links.
+- Read-only Web pages never include work passwords, bearer headers, or auth
+  links.
 - API responses never include HTML.
 
 ## Implementation Tasks
@@ -488,40 +517,41 @@ python3 scripts/tests/project_cases.py
 
 Expected: only explicitly published projects and tasks appear.
 
-### Task 2. Add API-key lifecycle and authentication
+### Task 2. Add work-password lifecycle and authentication
 
 Files:
 
 - `scripts/agentops_web_auth.py`
-- `scripts/agentops_web_keys.py`
+- `scripts/agentops_web_access.py`
 - `scripts/agentops_route_vault.py`
 - `scripts/tests/web_auth_cases.py`
-- `scripts/tests/web_key_cases.py`
+- `scripts/tests/web_access_cases.py`
 - `scripts/tests/route_vault_cases.py`
 
 Work:
 
-- Store key IDs, names, project lists, key digests, expiry, and revocation.
+- Store access IDs, names, project lists, password digests, expiry, and
+  revocation.
 - Implement Bearer parsing and constant-time digest checks.
-- Do not enforce a key-length rule.
+- Do not enforce a password-length rule.
 - Grant every active registration the fixed `read,claim,comment` capabilities
   inside its configured projects.
 - Reject cookies and query-string credentials.
-- Add `ao web key register`, `list`, and `revoke`.
-- Read the supplied key from a hidden prompt or stdin.
-- Never echo or persist the plaintext key.
+- Add `ao web access register`, `list`, and `revoke`.
+- Read the supplied password from a hidden prompt or stdin.
+- Never echo or persist the plaintext password.
 
 Verification:
 
 ```sh
 python3 scripts/tests/web_auth_cases.py
-python3 scripts/tests/web_key_cases.py
+python3 scripts/tests/web_access_cases.py
 python3 scripts/tests/route_vault_cases.py
 ```
 
-Expected: a supplied key of any non-empty Bearer-compatible length registers,
-the plaintext value is never echoed, invalid keys fail before routing, and
-revocation is immediate.
+Expected: a supplied password of any non-empty Bearer-compatible length
+registers, the plaintext value is never echoed, invalid passwords fail before
+routing, and revocation is immediate.
 
 ### Task 3. Implement port 8787
 
@@ -561,7 +591,8 @@ Files:
 
 Work:
 
-- Implement API-key-authenticated project discovery, My Work, search, activity,
+- Implement work-password-authenticated project discovery, My Work, search,
+  activity,
   task read, and pagination.
 - Implement atomic claim of external-visible, external-claimable first-level
   subtasks.
@@ -578,24 +609,28 @@ python3 scripts/tests/web_claim_cases.py
 python3 scripts/tests/web_comment_cases.py
 ```
 
-Expected: one API key can discover, read, claim, and comment without a task ID,
-login, cookie, or browser.
+Expected: one work password can discover, read, claim, and comment without a
+task ID, login, cookie, or browser.
 
 ### Task 5. Integrate the two-listener supervisor
 
 Files:
 
 - `scripts/agentops_web_server.py`
+- `scripts/agentops_web_client.py`
 - `scripts/agentops_bd.sh`
 - `scripts/tests/web_server_cases.py`
+- `scripts/tests/web_client_cases.py`
 - `scripts/tests/cli_cases.sh`
 
 Work:
 
 - Add `ao web serve`.
-- Route `ao web key register`, `list`, and `revoke` to the authority.
+- Route `ao web access register`, `list`, and `revoke` to the authority.
 - Start separate read and write applications.
 - Support independent readiness and shutdown.
+- Add `ao web connect` with hidden password input and local `0600` profile.
+- Add `ao web board`, `ao web claim`, and `ao web comment` profile consumers.
 - Reject equal ports and invalid binds.
 - Ensure read-only routes cannot resolve on the write app or the reverse.
 
@@ -603,10 +638,12 @@ Verification:
 
 ```sh
 python3 scripts/tests/web_server_cases.py
+python3 scripts/tests/web_client_cases.py
 bash scripts/tests/cli_cases.sh
 ```
 
-Expected: both listeners run together and retain distinct method tables.
+Expected: both listeners retain distinct method tables, and one `ao web
+connect` command authenticates and exposes the collaborator task board.
 
 ### Task 6. Add service deployment
 
@@ -622,7 +659,7 @@ Files:
 Work:
 
 - Add authority-only foreground and service templates.
-- Document the two listener addresses and API-key administration.
+- Document the two listener addresses and work-password administration.
 - Document that external mapping and transport termination are deployment
   responsibilities.
 - Provide health checks and a kill switch.
@@ -651,7 +688,8 @@ Files:
 Work:
 
 - Document port 8787 as human read-only HTML.
-- Document port 8788 as Bearer API-key JSON API with read, claim, and comment.
+- Document port 8788 as Bearer work-password JSON API with read, claim, and
+  comment.
 - State that humans do not log in or comment through the Web UI.
 - State that external port mapping, DNS, and TLS are outside project scope.
 - Keep task IDs as backend URLs and discovery results, never a human workflow
@@ -677,20 +715,20 @@ write UI.
 - POST, PUT, PATCH, and DELETE return `405`.
 - Hidden projects and tasks return generic `404`.
 - Internal fields and comments never appear.
-- No response contains an API key or Bearer challenge.
+- No response contains a work password or Bearer challenge.
 - Human UI contains no comment form or write control.
 
 ### Port 8788
 
-- Missing API key returns JSON `401`.
-- Invalid, expired, or revoked API key returns JSON `401`.
+- Missing work password returns JSON `401`.
+- Invalid, expired, or revoked work password returns JSON `401`.
 - A cookie-only request returns JSON `401`.
-- A query-string API key is rejected.
-- A registered key can list projects and read visible tasks.
-- A registered key can claim an eligible external subtask.
-- A registered key can create one external comment.
-- A registered key cannot close, inherit, dispatch, register projects, or submit
-  a result.
+- A query-string work password is rejected.
+- A registered work password can list projects and read visible tasks.
+- A registered work password can claim an eligible external subtask.
+- A registered work password can create one external comment.
+- A registered work password cannot close, inherit, dispatch, register projects,
+  or submit a result.
 - Duplicate `Idempotency-Key` returns the original result.
 - Hidden task access returns the same generic error as a missing task.
 - Claiming a human main, internal, blocked, closed, or already claimed task
@@ -699,21 +737,28 @@ write UI.
 - Every response is JSON.
 - OpenAPI requires authentication.
 
-### API-key command
+### Work-password commands
 
-- `ao web key register` succeeds only on or through the authority.
-- The command requires `--name`, `--project`, and a supplied key from hidden
-  input or stdin.
+- `ao web access register` succeeds only on or through the authority.
+- The command requires `--name`, `--project`, and a supplied password from
+  hidden input or stdin.
 - A repeatable `--project` binds more than one allowed project.
-- Every registered key receives fixed `read,claim,comment` capabilities.
-- A short, long, prefixed, or unprefixed non-empty key is accepted without a
-  key-length rule.
-- The supplied key is never echoed in output or saved in plaintext.
-- The saved authority state contains only the key ID and digest.
-- Registering the same active key digest twice is rejected.
-- `ao web key list` never prints a secret.
-- `ao web key revoke` invalidates the key on the next API request.
-- A blank key, past expiry, or unknown project fails closed.
+- Every registered password receives fixed `read,claim,comment` capabilities.
+- A short, long, prefixed, or unprefixed non-empty password is accepted without
+  a password-length rule.
+- The supplied password is never echoed in output or saved in authority
+  plaintext.
+- The saved authority state contains only the access ID and digest.
+- Registering the same active password digest twice is rejected.
+- `ao web access list` never prints a password.
+- `ao web access revoke` invalidates the password on the next API request.
+- A blank password, past expiry, or unknown project fails closed.
+- `ao web connect <base-url> --name ...` prompts for the password.
+- A failed connect writes no local access profile.
+- A successful connect writes one mode-`0600` local profile and prints the task
+  board summary.
+- Subsequent `ao web board`, `ao web claim`, and `ao web comment` commands use
+  that profile.
 
 ### Cross-surface
 
@@ -730,15 +775,16 @@ write UI.
 1. Run both listeners on loopback on the authority.
 2. Publish one project and a small set of tasks with `external_visible: true`.
 3. Verify port 8787 through the configured deployment mapping.
-4. Register one supplied API key for the project.
-5. Verify API discovery and task reads with that key.
-6. Verify an eligible external subtask can be claimed by that key.
-7. Verify comment creation and its appearance on the read-only Web page.
+4. Register one owner-issued work password for the project.
+5. Run one `ao web connect` command and verify task-board discovery.
+6. Verify API reads, eligible external claim, and comment creation with the
+   authenticated password.
+7. Verify the comment appears on the read-only Web task page.
 8. Keep result submission disabled.
 
 ## Rollback
 
-- Revoke external API keys.
+- Revoke external work passwords.
 - Set project `web_access` to `disabled`.
 - Stop the 8788 listener.
 - Stop the 8787 listener.
@@ -753,7 +799,8 @@ No rollback operation deletes or rewrites task history.
 | --- | --- |
 | Read model and HTML app | Add roughly 500 to 900 lines |
 | API, claim, and comment service | Add roughly 600 to 1,000 lines |
-| API-key state and authentication | Add roughly 250 to 500 lines |
+| Work-password state, client profile, and authentication | Add roughly 350 to
+  650 lines |
 | Tests | Add roughly 700 to 1,200 lines |
 | Service and deployment templates | Add roughly 150 to 350 lines |
 | Skills and public docs | Add roughly 150 to 300 lines |
@@ -765,20 +812,22 @@ No rollback operation deletes or rewrites task history.
 2. Port 8787 is anonymous read-only HTML.
 3. Port 8788 is JSON API only.
 4. Port 8788 has no human login, session, cookie, or writable Web UI.
-5. One registered external agent Bearer API key carries `read`, `claim`, and
-   `comment`.
+5. One registered external work password carries `read`, `claim`, and `comment`.
 6. External mapping, DNS, and transport termination are outside this project's
    implementation scope.
 7. Human main closure remains human-owned.
-8. API keys are supplied by the user and registered with `ao web key register`.
-9. The authority does not enforce a key-length rule.
-10. API keys are listed by `ao web key list` and revoked by
-    `ao web key revoke`.
+8. Work passwords are supplied by the owner and registered with
+   `ao web access register`.
+9. The authority does not enforce a password-length rule.
+10. Work passwords are listed with `ao web access list` and revoked with
+    `ao web access revoke`.
+11. A collaborator connects with one `ao web connect` command and a private
+    local profile.
 
 ## Remaining Decisions Before Implementation
 
 1. Choose the first project to publish.
-2. Choose the first API-key name, supplied key source, and optional expiry.
+2. Choose the first access name, supplied password source, and optional expiry.
 3. Choose the authority bind address for each listener. Loopback is the
    recommended default.
 4. Confirm that all published task fields use explicit external summaries and
