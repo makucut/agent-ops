@@ -1,6 +1,6 @@
 {
   "name": "@viqun/agent-ops",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "description": "Agent Ops task coordination CLI",
   "bin": {
     "ao": "bin/ao.js"
