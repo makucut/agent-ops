@@ -22,9 +22,11 @@ fail() {
 for required in README.md README.zh-CN.md INSTALL.md LICENSE CONTRIBUTING.md \
   SECURITY.md skills/agent-ops/SKILL.md skills/agent-dispatch/SKILL.md \
   skills/agent-worker/SKILL.md AGENTS.md SOUL.md config/agentops.conf.example \
-  config/agentops-routes.json.example deploy/install.sh \
-  scripts/agentops_bd.sh scripts/agentops_inherit.py scripts/agentops_notify.py \
+  config/agentops-routes.json.example config/agentops-workers.json.example \
+  deploy/install.sh scripts/agentops_bd.sh scripts/agentops_executor.py \
+  scripts/agentops_inherit.py scripts/agentops_notify.py \
   scripts/agentops_route_vault.py scripts/agentops_show.py \
+  scripts/agentops_worker_tiers.py scripts/agentops_workers.py \
   scripts/tests/run_all.sh .github/workflows/tests.yml; do
   if [ -f "$required" ]; then
     ok "required file: $required"

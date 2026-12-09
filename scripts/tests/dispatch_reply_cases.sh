@@ -55,6 +55,7 @@ contains() { # file label fixed-string
 mkdir -p "$BIN" "$AUTH/scripts" "$AUTH/config" "$AUTH/.beads"
 cp "$WRAPPER" "$AUTH/scripts/agentops_bd.sh"
 cp "$HELPER" "$AUTH/scripts/agentops_workers.py"
+cp "$ROOT/scripts/agentops_worker_tiers.py" "$AUTH/scripts/agentops_worker_tiers.py"
 cp "$ROOT/scripts/agentops_route_vault.py" "$AUTH/scripts/agentops_route_vault.py"
 cp "$ROOT/scripts/agentops_show.py" "$AUTH/scripts/agentops_show.py"
 chmod +x "$AUTH/scripts/agentops_bd.sh" "$AUTH/scripts/agentops_workers.py"
@@ -345,8 +346,10 @@ fi
 echo "== dispatch timeout and async mode =="
 if "$REAL_PYTHON" - "$HELPER" <<'DISPATCH_DEFAULT_PY_EOF'
 import importlib.util
+import os
 import sys
 
+sys.path.insert(0, os.path.dirname(sys.argv[1]))
 spec = importlib.util.spec_from_file_location("agentops_workers", sys.argv[1])
 module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(module)

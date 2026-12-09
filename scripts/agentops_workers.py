@@ -652,18 +652,20 @@ def worker_command(argv, session, message, tier="", profile="", model=""):
     parts = shlex.split(argv)
     if not parts:
         raise CommandError("worker command is empty")
+    marker = parts.index("--") if "--" in parts else len(parts)
+    prefix = parts[:marker]
+    suffix = parts[marker:]
     if tier:
-        replaced = [part.replace("{tier}", tier) for part in parts]
-        if replaced != parts:
-            parts = replaced
-        elif "--tier" not in parts:
-            parts.extend(["--tier", tier])
-    if model and "--model" not in parts:
-        parts.extend(["--model", model])
+        replaced = [part.replace("{tier}", tier) for part in prefix]
+        if replaced != prefix:
+            prefix = replaced
+        elif "--tier" not in prefix:
+            prefix.extend(["--tier", tier])
+    if model and "--model" not in prefix:
+        prefix.extend(["--model", model])
     if session:
-        parts.extend(["--session", session])
-    parts.append(message)
-    return parts
+        prefix.extend(["--session", session])
+    return prefix + suffix + [message]
 
 
 def execute_worker(command_args, timeout):

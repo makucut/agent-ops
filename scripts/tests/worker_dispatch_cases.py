@@ -4,6 +4,7 @@
 import json
 import os
 import pathlib
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -107,7 +108,7 @@ class WorkerDispatchCases(unittest.TestCase):
                     },
                     "workers": {
                         "frontend-test/claude@machine": {
-                            "command": str(self.worker),
+                            "command": "%s -- --print" % self.worker,
                             "model": "frontend-test",
                             "client": "claude",
                             "machine": "machine",
@@ -144,8 +145,13 @@ class WorkerDispatchCases(unittest.TestCase):
         result = self.run_dispatch("--profile", "frontend-test", "--tier", "high")
         self.assertEqual(result.returncode, 0, result.stderr)
         worker_args = self.worker_log.read_text(encoding="utf-8").strip()
+        tokens = shlex.split(worker_args)
         self.assertIn("--tier high", worker_args)
         self.assertIn("--model deepseek-v4.1-flash", worker_args)
+        separator = tokens.index("--")
+        self.assertLess(tokens.index("--tier"), separator)
+        self.assertLess(tokens.index("--model"), separator)
+        self.assertIn("Task ID: ao-x. Read the dispatch comment and execute.", worker_args)
         self.assertIn("Task ID: ao-x", worker_args)
         updates = self.log.read_text(encoding="utf-8")
         self.assertIn("worker_profile=frontend-test", updates)
