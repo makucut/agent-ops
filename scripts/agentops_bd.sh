@@ -93,6 +93,7 @@ Usage:
   agentops_bd.sh executor doctor <name>
   agentops_bd.sh executor exec <name> [--target-dir <path>] [--] [claude args...]
   agentops_bd.sh notify <issue-id> --to coordinator|worker|reviewer
+  agentops_bd.sh project register|current|list|inherit [...]
   agentops_bd.sh wait-human <issue-id> --gate <name>
   agentops_bd.sh decide <issue-id> --decision approve|reject|pause [--scope <name>]
   agentops_bd.sh stats
@@ -176,6 +177,11 @@ esac
 needs_actor=true
 case "$1" in
     --readonly|board|role|stats|workers|config|executor|route-vault) needs_actor=false ;;
+    project)
+        case "${2:-}" in
+            current|list|-h|--help|help) needs_actor=false ;;
+        esac
+        ;;
 esac
 
 actor=${AGENTOPS_ACTOR:-}
@@ -275,6 +281,10 @@ if [ "$role" = authority ] || [ "$role" = worker ]; then
         route-vault)
             shift
             exec "$python_cmd" scripts/agentops_route_vault.py "$@"
+            ;;
+        project)
+            shift
+            exec "$python_cmd" "$repo_root/scripts/agentops_project.py" "$@"
             ;;
         route|register-coordinator|dispatch|private|migrate-routes)
             command=$1
@@ -597,6 +607,9 @@ if [ "$needs_actor" = true ]; then
     remote="$remote AGENTOPS_ACTOR=$(quote_arg "$actor")"
 fi
 case "$1" in
+    project)
+        remote="$remote AO_PROJECT_CWD=$(quote_arg "$PWD")"
+        ;;
     claim)
         if [ -n "${AO_WORKER:-}" ]; then
             remote="$remote AO_WORKER=$(quote_arg "$AO_WORKER")"

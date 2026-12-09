@@ -50,6 +50,8 @@ cp "$WRAPPER" "$CLIENT/scripts/agentops_bd.sh"
 cp "$ROOT/scripts/agentops_notify.py" "$AUTH/scripts/agentops_notify.py"
 cp "$ROOT/scripts/agentops_notify.py" "$CLIENT/scripts/agentops_notify.py"
 cp "$ROOT/scripts/agentops_inherit.py" "$AUTH/scripts/agentops_inherit.py"
+cp "$ROOT/scripts/agentops_project.py" "$AUTH/scripts/agentops_project.py"
+cp "$ROOT/scripts/agentops_project.py" "$CLIENT/scripts/agentops_project.py"
 cp "$ROOT/scripts/agentops_route_vault.py" "$AUTH/scripts/agentops_route_vault.py"
 cp "$ROOT/scripts/agentops_route_vault.py" "$CLIENT/scripts/agentops_route_vault.py"
 cp "$ROOT/scripts/agentops_show.py" "$AUTH/scripts/agentops_show.py"
@@ -83,6 +85,9 @@ case "${1:-}" in
     ;;
   children)
     cat "$FAKE_CHILDREN"
+    ;;
+  list)
+    cat "$FAKE_LIST"
     ;;
   comments)
     cat "${FAKE_COMMENTS:-/dev/null}"
@@ -185,6 +190,7 @@ BD_LOG="$TMP/bd.log"
 BOARD_LOG="$TMP/board.log"
 COMMENT="$TMP/comment.txt"
 STATE="$TMP/state.json"
+LIST="$TMP/projects.json"
 SSH_ARGS="$TMP/ssh-args"
 export REAL_PYTHON
 
@@ -195,6 +201,9 @@ reset_authority() {
   printf '%s\n' \
     '{"id":"ao-cli","status":"in_progress","assignee":"claim-actor","metadata":{}}' \
     >"$STATE"
+  printf '%s\n' \
+    '[{"id":"ao-project","title":"project anchor","status":"open","metadata":{"kind":"main","owner":"human","project":"demo","project_root":"'"$AUTH"'","project_status":"active","coordinator":"gpt-5/codex@server.local","coordinator_actor":"coordinator-actor","coordinator_route_id":"rt_demo"}}]' \
+    >"$LIST"
 }
 
 auth_env() {
@@ -214,6 +223,7 @@ auth_env() {
       FAKE_BOARD_LOG="$BOARD_LOG" \
       FAKE_COMMENT="$COMMENT" \
       FAKE_STATE="$STATE" \
+      FAKE_LIST="$LIST" \
       FAKE_CHILDREN="$TMP/handoff-children.json" \
       "$@"
   else
@@ -227,6 +237,7 @@ auth_env() {
       FAKE_BOARD_LOG="$BOARD_LOG" \
       FAKE_COMMENT="$COMMENT" \
       FAKE_STATE="$STATE" \
+      FAKE_LIST="$LIST" \
       FAKE_CHILDREN="$TMP/handoff-children.json" \
       "$@"
   fi
@@ -240,6 +251,7 @@ if grep -q 'board' "$TMP/output" &&
    grep -q 'private <issue-id> --owner' "$TMP/output" &&
    grep -q 'register-coordinator <main-id>' "$TMP/output" &&
    grep -q 'dispatch <issue-id>' "$TMP/output" &&
+   grep -q 'project register|current|list|inherit' "$TMP/output" &&
    grep -q 'handoff-inherit <main-id>' "$TMP/output" &&
    grep -q 'release <issue-id> --reason' "$TMP/output" &&
    grep -q 'heartbeat-safe' "$TMP/output"; then
@@ -333,6 +345,27 @@ if [ "$(cat "$TMP/output")" = "BOARD OUTPUT" ] &&
   ok "authority board runs tasks_view.py --stdout"
 else
   fail "authority board routing is incorrect"
+fi
+
+reset_authority
+RC=$(run_rc auth_env -u AGENTOPS_ACTOR "$AUTH_WRAPPER" \
+  project list --active --json)
+expect_rc 0 "$RC" "authority project list works without actor"
+if grep -q '"project": "demo"' "$TMP/output" &&
+   grep -q '^actor=none list --all --json --limit 0$' "$BD_LOG"; then
+  ok "authority project list reads the registry without actor"
+else
+  fail "authority project list routing is incorrect"
+fi
+
+reset_authority
+RC=$(run_rc auth_env -u AGENTOPS_ACTOR "$AUTH_WRAPPER" \
+  project register demo --root "$AUTH" --main ao-project)
+expect_rc 2 "$RC" "project register still requires actor"
+if [ ! -s "$BD_LOG" ]; then
+  ok "actor-free project register fails before bd"
+else
+  fail "actor-free project register touched bd"
 fi
 
 reset_authority
@@ -493,6 +526,31 @@ if grep -Fq "'--readonly'" "$SSH_ARGS" &&
   ok "client read-only command routes without actor"
 else
   fail "client read-only routing is incorrect"
+fi
+
+rm -f "$SSH_ARGS"
+RC=$(run_rc client_env -u AGENTOPS_ACTOR "$CLIENT_WRAPPER" project current)
+expect_rc 0 "$RC" "client project current works without actor"
+if grep -Fq "'project'" "$SSH_ARGS" &&
+   grep -Fq "AO_PROJECT_CWD='$PWD'" "$SSH_ARGS" &&
+   ! grep -Fq "AGENTOPS_ACTOR=" "$SSH_ARGS"; then
+  ok "client project current routes cwd without actor"
+else
+  fail "client project current routing is incorrect"
+fi
+
+rm -f "$SSH_ARGS"
+RC=$(run_rc client_env \
+  AGENTOPS_ACTOR=route-actor \
+  "$CLIENT_WRAPPER" project register demo --root . --main ao-project)
+expect_rc 0 "$RC" "client project register routes with actor"
+if grep -Fq "AGENTOPS_ACTOR='route-actor'" "$SSH_ARGS" &&
+   grep -Fq "'project'" "$SSH_ARGS" &&
+   grep -Fq "'register'" "$SSH_ARGS" &&
+   grep -Fq "AO_PROJECT_CWD='$PWD'" "$SSH_ARGS"; then
+  ok "client project register forwards actor and cwd"
+else
+  fail "client project register routing is incomplete"
 fi
 
 printf '%s\n' \
