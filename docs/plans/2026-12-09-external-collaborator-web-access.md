@@ -89,15 +89,15 @@ read-only surface into the writable API.
 
 ## Technical Stack
 
-- Python 3 with pinned FastAPI and Uvicorn dependencies in an optional web
-  extra.
-- Server-rendered Jinja templates and minimal static CSS for port 8787.
-- Typed FastAPI routes and OpenAPI output for port 8788.
+- Python 3 standard-library HTTP servers, template rendering, and JSON handling.
+- Server-rendered HTML and minimal inline CSS for port 8787.
+- Versioned JSON routes and a generated OpenAPI document for port 8788.
 - Existing authority beads data and private route-vault storage.
 - Existing `ao` validation and task-service helpers where reuse is safe.
-- Standard-library test harness or pytest with FastAPI's in-process test client.
+- Standard-library `unittest` and isolated `bd` command fixtures.
 
-The ordinary `ao` CLI remains usable without installing the Web/API extra.
+The ordinary `ao` CLI and the web service do not require additional Python
+packages.
 
 ## Non-Goals
 
@@ -303,7 +303,7 @@ the resulting access metadata.
 
 The registration operation requires:
 
-- An authority role.
+- Authority-side task and access state, reached through the existing `ao` route.
 - A valid `AGENTOPS_ACTOR`.
 - An existing project ID.
 - A non-empty supplied work password.
@@ -313,6 +313,11 @@ The registration operation requires:
 No password-length rule is enforced. The password must be transportable as an
 HTTP Bearer value. Authentication succeeds only when the exact supplied
 password digest matches an active registration.
+
+The command can run from a normal client checkout. The existing `ao` SSH route
+forwards the operation to the authority. Password prompting happens on the
+caller's machine and the value is sent over the established SSH stdin stream,
+so the user does not log in to the authority host.
 
 ### Collaborator connection command
 
