@@ -397,7 +397,7 @@ class WriteApplication:
                 return existing
             process = self.client.run(
                 ["comment", task_id, "--stdin"],
-                input_text=agentops_web.EXTERNAL_COMMENT_PREFIX + comment_text + "\n",
+                input_text=comment_text + "\n",
                 actor=actor,
             )
             if process.returncode != 0:

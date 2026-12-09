@@ -215,15 +215,18 @@ def external_comments(rows):
     for row in rows:
         author = text(row.get("author"))
         body = str(row.get("text") or "")
-        if not author.startswith("web-access:") or not body.startswith(
-            EXTERNAL_COMMENT_PREFIX
-        ):
-            continue
+        if body.startswith(EXTERNAL_COMMENT_PREFIX):
+            body = body[len(EXTERNAL_COMMENT_PREFIX) :]
+        display_author = (
+            "external collaborator"
+            if author.startswith("web-access:")
+            else "project participant"
+        )
         comments.append(
             {
                 "id": text(row.get("id")),
-                "author": "external collaborator",
-                "text": body[len(EXTERNAL_COMMENT_PREFIX) :].rstrip(),
+                "author": display_author,
+                "text": body.rstrip(),
                 "created_at": text(row.get("created_at")),
             }
         )

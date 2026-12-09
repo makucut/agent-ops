@@ -38,8 +38,7 @@ comment
 ```
 
 The work password can discover visible projects and tasks, read task details and
-external comments, claim eligible external subtasks, and post a new external
-comment.
+comments, claim eligible external subtasks, and post a new comment.
 
 ## Why the Service Runs on the Authority
 
@@ -122,7 +121,7 @@ The human collaborator uses port 8787 without login. The human can:
 - Search published tasks by title and status.
 - Open stable task pages.
 - See owner, state, labels, update time, and external summary.
-- See external comments attached to published tasks.
+- See comments attached to published tasks.
 
 The Web UI has no buttons or forms that create, edit, claim, comment on, or
 close tasks.
@@ -196,12 +195,11 @@ route IDs
 raw session IDs
 SSH targets
 executor commands
-internal comments
-handoff evidence
 ```
 
-Comments created through the API are marked external. Existing `ao` comments
-remain internal unless a future human command explicitly publishes one.
+All comments attached to a visible non-private task are public. Authors display
+as generic project participants or external collaborators, so raw actor and
+session identifiers remain hidden.
 
 ## Registered Work Password Model
 
@@ -364,7 +362,7 @@ Behavior:
 - Imports only the read model and HTML rendering modules.
 - Returns only explicit public fields.
 - Returns generic `404` for hidden projects and tasks.
-- Includes external comments but no internal comments.
+- Includes all comments attached to the visible task.
 - Uses escaping and Content Security Policy.
 - Has no login, cookie, comment form, or write action.
 
@@ -434,7 +432,7 @@ Server rules:
 
 - Authenticate the work password first.
 - Require the requested project in the work-password registration.
-- Require the task to be `external_visible: true`.
+- Require the task to be visible under the default or explicit metadata rule.
 - Treat an absent `external_claimable` as true and reject only an explicit false.
 - Require a first-level `subtask` whose parent is a human main.
 - Reject human main, private, internal, closed, and blocked tasks.
@@ -470,7 +468,6 @@ Server rules:
 - Require an idempotency key.
 - Write one normal authority audit comment.
 - Mark actor as `web-access:<access-id>`.
-- Mark comment visibility as external.
 - Return the created comment and a stable task link.
 - Never create a task, result, verdict, or closure record.
 
@@ -528,7 +525,7 @@ Work:
 
 - Add project and task publication fields.
 - Build strict public task representations.
-- Filter internal comments and metadata.
+- Include task comments while keeping raw metadata private.
 - Support title/status search and stable links.
 
 Verification:
@@ -622,7 +619,7 @@ Work:
   task read, and pagination.
 - Implement atomic claim of external-visible, external-claimable first-level
   subtasks.
-- Implement idempotent external comment creation.
+- Implement idempotent comment creation.
 - Expose authenticated OpenAPI.
 - Return JSON for every success and error.
 - Never redirect or return HTML.
@@ -754,7 +751,7 @@ write UI.
 - A registered work password can claim an eligible external subtask.
 - A non-private first-level subtask without `external_claimable` is claimable.
 - `external_claimable: false` keeps an otherwise eligible task unclaimable.
-- A registered work password can create one external comment.
+- A registered work password can create one comment.
 - A registered work password cannot close, inherit, dispatch, register projects,
   or submit a result.
 - Duplicate `Idempotency-Key` returns the original result.
@@ -802,8 +799,7 @@ write UI.
 - A non-private task without `external_visible` appears in a published project.
 - A private task never appears, including when it explicitly sets
   `external_visible: true`.
-- A task comment submitted through 8788 is visible on 8787 only when marked
-  external.
+- A task comment submitted through 8788 is visible on 8787.
 - A failure on one listener leaves the other listener's method boundary intact.
 
 ## Rollout

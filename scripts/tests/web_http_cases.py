@@ -144,8 +144,8 @@ class WebHttpCases(unittest.TestCase):
         text = body.decode()
         self.assertEqual(status, 200)
         self.assertIn("Ready to test.", text)
+        self.assertIn("internal note", text)
         self.assertNotIn("internal body", text)
-        self.assertNotIn("internal note", text)
 
     def test_head_and_hidden_resources(self):
         status, headers, body = self.request("HEAD", "/p/demo/tasks/ao-main.1")

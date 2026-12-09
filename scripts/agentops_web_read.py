@@ -168,7 +168,7 @@ def task_page(project, issue, comments):
         for comment in public["comments"]
     )
     if not comment_html:
-        comment_html = "<p>No external comments.</p>"
+        comment_html = "<p>No comments.</p>"
     return response_html(
         200,
         public["title"],
@@ -176,7 +176,7 @@ def task_page(project, issue, comments):
             '<p><a href="/p/%s">Back to project</a></p>'
             "<h1>%s</h1><p>%s</p>"
             '<p class="meta">%s · %s · updated %s</p><p>%s</p>'
-            "<h2>External comments</h2>%s"
+            "<h2>Comments</h2>%s"
         )
         % (
             escape(project["slug"]),

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""HTTP acceptance tests for external comments."""
+"""HTTP acceptance tests for visible task comments."""
 
 import json
 import unittest
@@ -26,11 +26,7 @@ class WebCommentCases(ApiTestCase):
         )
         comments_before = state_before["comments"]["ao-main.1"]
         self.assertEqual(len(comments_before), 3)
-        self.assertTrue(
-            comments_before[-1]["text"].startswith(
-                "[agent-ops external comment v1]\n"
-            )
-        )
+        self.assertEqual(comments_before[-1]["text"], "Client fixture is ready.\n")
         self.assertTrue(comments_before[-1]["author"].startswith("web-access:"))
 
         status, _, body = self.request(
@@ -52,7 +48,7 @@ class WebCommentCases(ApiTestCase):
         self.assertEqual(status, 200)
         visible = [row["text"] for row in json.loads(body)["task"]["comments"]]
         self.assertIn("Client fixture is ready.", visible)
-        self.assertNotIn("internal note", visible)
+        self.assertIn("internal note", visible)
 
     def test_comment_validation_and_hidden_task(self):
         endpoint = "/api/v1/projects/demo/tasks/ao-main.1/comments"

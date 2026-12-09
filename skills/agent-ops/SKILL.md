@@ -118,8 +118,9 @@ provides an explicit opt-out. Eligible first-level subtasks are also claimable
 by default; `external_claimable: false` opts out. The owner creates the password
 outside Agent Ops. Registration, list, and exact-match revoke may run locally
 and route to the authority. `ao web connect` writes a mode-`0600` profile for
-board, claim, and comment. External access cannot close, release, submit a
-result, inherit, dispatch, or administer projects.
+board, claim, and comment. Comments on visible tasks are public. External access
+cannot close, release, submit a result, inherit, dispatch, or administer
+projects.
 
 ## Executor profiles
 

@@ -55,9 +55,9 @@ class WebApiCases(ApiTestCase):
         self.assertEqual(
             result["task"]["comments"][0]["text"], "Existing external note."
         )
+        self.assertEqual(result["task"]["comments"][1]["text"], "internal note")
         self.assertIn(headers["ETag"], ('"%s"' % headers["ETag"].strip('"')))
         self.assertNotIn("internal detail", text)
-        self.assertNotIn("internal note", text)
         self.assertNotIn("worker_route_id", text)
 
     def test_work_search_assigned_filter_and_pagination(self):

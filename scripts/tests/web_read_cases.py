@@ -204,12 +204,12 @@ class WebReadCases(unittest.TestCase):
         self.assertTrue(row["claimable"])
         self.assertEqual(
             [item["text"] for item in row["comments"]],
-            ["Visible collaborator comment"],
+            ["Visible collaborator comment", "internal comment"],
         )
         self.assertNotIn("raw internal description", serialized)
         self.assertNotIn("coordinator_actor", serialized)
         self.assertNotIn("worker_route_id", serialized)
-        self.assertNotIn("internal comment", serialized)
+        self.assertIn("internal comment", serialized)
         self.assertEqual(
             row["links"]["web"],
             "https://task.example/p/demo/tasks/ao-main.1",
