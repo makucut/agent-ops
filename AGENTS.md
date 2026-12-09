@@ -95,3 +95,14 @@ Keep generated runtime state out of commits.
 
 Never push a local client database or overwrite authority state from a client
 checkout.
+
+## Agent Ops Task Tracking
+
+Use `ao` for all Agent Ops task operations. The complete command and handoff
+protocol lives in the installed `agent-ops` skill. The Beads database is an
+internal implementation detail of Agent Ops. Do not call `bd` directly from an
+agent session or follow upstream Beads command examples for coordination.
+
+Do not create markdown TODO lists as shared project state. Do not expose raw
+session IDs, secrets, credentials, provider keys, handoff codes, or publish
+tokens in task metadata, comments, or logs.

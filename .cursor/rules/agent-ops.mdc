@@ -1,0 +1,10 @@
+---
+alwaysApply: true
+---
+
+# Agent Ops Task Tracking
+
+Use `ao` for task operations. The Beads database is an internal implementation
+detail of Agent Ops; do not call `bd` directly from an agent session.
+
+Read `AGENTS.md` and the installed `agent-ops` skill for the complete workflow.
