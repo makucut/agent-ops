@@ -415,8 +415,23 @@ raise SystemExit(int(os.environ.get("FAKE_CLAUDE_EXEC_RC", "0")))
         self.assertEqual(listed.returncode, 0, listed.stderr)
         self.assertIn("front-debug", listed.stdout)
         self.assertIn("backend-dev", listed.stdout)
+        for preset in (
+            "qa",
+            "frontend-dev",
+            "frontend-test",
+            "design-penpot",
+            "prototype-open-design",
+            "research",
+        ):
+            self.assertIn(preset, listed.stdout)
         with open(self.presets, encoding="utf-8") as handle:
             self.assertIn("ego-browser", handle.read())
+
+    def test_all_curated_profiles_include_worker_contract(self):
+        presets = read_json(os.path.join(ROOT, "config", "executor-presets.json"))
+        for preset_id, preset in presets["presets"].items():
+            self.assertIn("agent-ops", preset["skills"], preset_id)
+            self.assertIn("agent-worker", preset["skills"], preset_id)
 
     def test_executor_preset_is_published_by_npm_package(self):
         package = read_json(os.path.join(ROOT, "package.json"))

@@ -1,12 +1,42 @@
 {
-  "version": 1,
+  "version": 2,
   "presets": {
     "backend-dev": {
-      "description": "Backend implementation and test worker with repository tools only.",
+      "description": "Backend implementation with repository tools and documentation lookup.",
       "auth": {
         "source": "default-settings"
       },
       "skills": [
+        "agent-ops",
+        "agent-worker"
+      ],
+      "plugins": [],
+      "mcp_servers": [
+        "context7"
+      ],
+      "tools": {
+        "allow": [
+          "Read",
+          "Glob",
+          "Grep",
+          "Edit",
+          "Write",
+          "Bash"
+        ],
+        "deny": [
+          "Bash(git push *)",
+          "Bash(sudo *)",
+          "Bash(rm -rf *)"
+        ]
+      }
+    },
+    "qa": {
+      "description": "Test authoring, execution, and verification worker.",
+      "auth": {
+        "source": "default-settings"
+      },
+      "skills": [
+        "agent-ops",
         "agent-worker"
       ],
       "plugins": [],
@@ -27,12 +57,47 @@
         ]
       }
     },
-    "front-debug": {
-      "description": "Frontend debugging worker with the ego-browser skill and local tools.",
+    "frontend-dev": {
+      "description": "Frontend implementation with intentional visual design and code guidance.",
       "auth": {
         "source": "default-settings"
       },
       "skills": [
+        "agent-ops",
+        "agent-worker",
+        "web-design-guidelines",
+        "vercel-composition-patterns"
+      ],
+      "plugins": [
+        "frontend-design@claude-plugins-official"
+      ],
+      "mcp_servers": [
+        "context7"
+      ],
+      "tools": {
+        "allow": [
+          "Read",
+          "Glob",
+          "Grep",
+          "Edit",
+          "Write",
+          "Bash"
+        ],
+        "deny": [
+          "Bash(git push *)",
+          "Bash(sudo *)",
+          "Bash(rm -rf *)"
+        ]
+      }
+    },
+    "frontend-test": {
+      "description": "Frontend browser testing and QA worker using ego-browser only.",
+      "auth": {
+        "source": "default-settings"
+      },
+      "skills": [
+        "agent-ops",
+        "agent-worker",
         "ego-browser"
       ],
       "plugins": [],
@@ -42,8 +107,125 @@
           "Read",
           "Glob",
           "Grep",
+          "Bash"
+        ],
+        "deny": [
+          "Bash(git push *)",
+          "Bash(sudo *)",
+          "Bash(rm -rf *)"
+        ]
+      }
+    },
+    "design-penpot": {
+      "description": "Product and UI design worker using Penpot for prototypes.",
+      "auth": {
+        "source": "default-settings"
+      },
+      "skills": [
+        "agent-ops",
+        "agent-worker",
+        "web-design-guidelines"
+      ],
+      "plugins": [
+        "frontend-design@claude-plugins-official"
+      ],
+      "mcp_servers": [
+        "penpot"
+      ],
+      "tools": {
+        "allow": [
+          "Read",
+          "Glob",
+          "Grep",
+          "Bash"
+        ],
+        "deny": [
+          "Bash(git push *)",
+          "Bash(sudo *)",
+          "Bash(rm -rf *)"
+        ]
+      }
+    },
+    "prototype-open-design": {
+      "description": "Frontend prototyping worker using Open Design and design guidance.",
+      "auth": {
+        "source": "default-settings"
+      },
+      "skills": [
+        "agent-ops",
+        "agent-worker",
+        "web-design-guidelines",
+        "vercel-composition-patterns"
+      ],
+      "plugins": [
+        "frontend-design@claude-plugins-official"
+      ],
+      "mcp_servers": [
+        "open-design",
+        "context7"
+      ],
+      "tools": {
+        "allow": [
+          "Read",
+          "Glob",
+          "Grep",
           "Edit",
           "Write",
+          "Bash"
+        ],
+        "deny": [
+          "Bash(git push *)",
+          "Bash(sudo *)",
+          "Bash(rm -rf *)"
+        ]
+      }
+    },
+    "research": {
+      "description": "Read-only investigator using XAI and web research MCPs.",
+      "auth": {
+        "source": "default-settings"
+      },
+      "skills": [
+        "agent-ops",
+        "agent-worker"
+      ],
+      "plugins": [],
+      "mcp_servers": [
+        "xai-search",
+        "web-search-prime",
+        "web-reader"
+      ],
+      "tools": {
+        "allow": [
+          "Read",
+          "Glob",
+          "Grep",
+          "Bash"
+        ],
+        "deny": [
+          "Bash(git push *)",
+          "Bash(sudo *)",
+          "Bash(rm -rf *)"
+        ]
+      }
+    },
+    "front-debug": {
+      "description": "Compatibility alias for frontend-test.",
+      "auth": {
+        "source": "default-settings"
+      },
+      "skills": [
+        "agent-ops",
+        "agent-worker",
+        "ego-browser"
+      ],
+      "plugins": [],
+      "mcp_servers": [],
+      "tools": {
+        "allow": [
+          "Read",
+          "Glob",
+          "Grep",
           "Bash"
         ],
         "deny": [
