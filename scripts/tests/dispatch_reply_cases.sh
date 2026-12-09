@@ -55,6 +55,8 @@ contains() { # file label fixed-string
 mkdir -p "$BIN" "$AUTH/scripts" "$AUTH/config" "$AUTH/.beads"
 cp "$WRAPPER" "$AUTH/scripts/agentops_bd.sh"
 cp "$HELPER" "$AUTH/scripts/agentops_workers.py"
+cp "$ROOT/scripts/agentops_route_vault.py" "$AUTH/scripts/agentops_route_vault.py"
+cp "$ROOT/scripts/agentops_show.py" "$AUTH/scripts/agentops_show.py"
 chmod +x "$AUTH/scripts/agentops_bd.sh" "$AUTH/scripts/agentops_workers.py"
 
 cat >"$AUTH/config/agentops.conf" <<'EOF'
@@ -186,6 +188,8 @@ noauth_env() {
     AGENTOPS_CONFIG= \
     AGENTOPS_BD_BIN="$BIN/bd" \
     AGENTOPS_PYTHON_BIN="$BIN/python" \
+    AGENTOPS_REDACT_SESSIONS=0 \
+    AGENTOPS_ROUTE_VAULT="$TMP/route-vault.json" \
     AGENTOPS_WORKERS_CONFIG="$WORKERS_CONFIG" \
     FAKE_BD_LOG="$BD_LOG" \
     FAKE_COMMENTS="$COMMENTS" \
@@ -200,6 +204,8 @@ auth_env() {
     AGENTOPS_ACTOR="${AGENTOPS_ACTOR:-coord-actor}" \
     AGENTOPS_BD_BIN="$BIN/bd" \
     AGENTOPS_PYTHON_BIN="$BIN/python" \
+    AGENTOPS_REDACT_SESSIONS=0 \
+    AGENTOPS_ROUTE_VAULT="$TMP/route-vault.json" \
     AGENTOPS_WORKERS_CONFIG="$WORKERS_CONFIG" \
     AGENTOPS_OPENCODE_BIN="$BIN/mock-opencode" \
     AGENTOPS_CODEX_BIN="$BIN/mock-codex" \
@@ -310,11 +316,13 @@ contains "$WORKER_LOG" "worker receives task ID and instruction" \
 contains "$WORKER_LOG" "worker receives the registry session" "--session worker-session"
 contains "$COMMENTS" "dispatch comment records the worker" "worker: test/deepseek-flash@test.local"
 contains "$COMMENTS" "dispatch audit records success" "dispatch_rc: 0"
-if grep -q 'worker_session=worker-session' "$BD_LOG" &&
-   grep -q 'coordinator_session=coord-session' "$BD_LOG"; then
-  ok "dispatch stores worker and coordinator sessions separately"
+if grep -q 'worker_route_id=rt_' "$BD_LOG" &&
+   grep -q 'coordinator_route_id=rt_' "$BD_LOG" &&
+   ! grep -q 'worker_session=worker-session' "$BD_LOG" &&
+   ! grep -q 'coordinator_session=coord-session' "$BD_LOG"; then
+  ok "dispatch stores worker and coordinator routes separately"
 else
-  fail "dispatch session metadata is incomplete"
+  fail "dispatch route metadata is incomplete"
 fi
 
 reset_fixtures open "coord-actor" \

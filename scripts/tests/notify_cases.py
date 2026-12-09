@@ -14,6 +14,7 @@ from unittest import mock
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 NOTIFY = ROOT / "scripts" / "agentops_notify.py"
+sys.path.insert(0, str(ROOT / "scripts"))
 SPEC = importlib.util.spec_from_file_location("agentops_notify", NOTIFY)
 MODULE = importlib.util.module_from_spec(SPEC)
 sys.modules[SPEC.name] = MODULE
@@ -35,6 +36,7 @@ class NotifyCases(unittest.TestCase):
         self.issue_dir.mkdir()
         self.list_file = self.root / "issues.json"
         self.ao_log = self.root / "ao.log"
+        self.comment_file = self.root / "comment.txt"
         self.codex_log = self.root / "codex.log"
         self.ssh_log = self.root / "ssh.log"
         self.ao = self.root / "ao"
@@ -55,6 +57,10 @@ class NotifyCases(unittest.TestCase):
               exit 0
             fi
             if [ "${1:-}" = update ]; then
+              exit 0
+            fi
+            if [ "${1:-}" = comment ]; then
+              cat >"$COMMENT_FILE"
               exit 0
             fi
             exit 98
@@ -87,6 +93,10 @@ class NotifyCases(unittest.TestCase):
                 "title": "route work",
                 "status": "open",
                 "metadata": {
+                    "coordinator": "deepseek-flash/codex@this-machine",
+                    "coordinator_actor": "coordinator-actor",
+                    "coordinator_client": "codex",
+                    "coordinator_machine": "this-machine",
                     "worker": "gpt-5/codex@this-machine",
                     "worker_client": "codex",
                     "worker_machine": "this-machine",
@@ -98,12 +108,15 @@ class NotifyCases(unittest.TestCase):
         self.env.update(
             {
                 "AO_LOG": str(self.ao_log),
+                "COMMENT_FILE": str(self.comment_file),
                 "ISSUE_DIR": str(self.issue_dir),
                 "LIST_FILE": str(self.list_file),
                 "CODEX_LOG": str(self.codex_log),
                 "SSH_LOG": str(self.ssh_log),
                 "PATH": "%s:%s" % (self.bin, self.env.get("PATH", "")),
                 "AGENTOPS_MACHINE": "this-machine",
+                "AGENTOPS_ACTOR": "coordinator-actor",
+                "AGENTOPS_ROUTE_VAULT": str(self.root / "route-vault.json"),
             }
         )
 
@@ -171,6 +184,130 @@ class NotifyCases(unittest.TestCase):
         update = self.ao_log.read_text(encoding="utf-8")
         self.assertIn("notify_attempts=1", update)
         self.assertIn("last_notify_reason=queued", update)
+        self.assertIn("pending_notification_id=nt_", update)
+        self.assertIn("human-decision: false", self.comment_file.read_text(encoding="utf-8"))
+
+    def test_pending_notification_suppresses_duplicate_delivery(self):
+        issue = json.loads(
+            (self.issue_dir / "ao-n1.json").read_text(encoding="utf-8")
+        )
+        issue["metadata"].update(
+            {
+                "pending_notification_id": "nt_existing",
+                "pending_from": "coordinator",
+                "pending_to": "worker",
+                "pending_sent_at": "2026-12-09T00:00:00Z",
+            }
+        )
+        self.write_issue(issue)
+        result = self.run_helper(
+            "notify",
+            "ao-n1",
+            "--to",
+            "worker",
+            "--ao",
+            str(self.ao),
+            "--config",
+            str(self.config),
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("notification suppressed", result.stdout)
+        self.assertFalse(self.codex_log.exists())
+
+    def test_notify_json_does_not_expose_adapter_or_session(self):
+        result = self.run_helper(
+            "notify",
+            "ao-n1",
+            "--to",
+            "worker",
+            "--json",
+            "--ao",
+            str(self.ao),
+            "--config",
+            str(self.config),
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        payload = json.loads(result.stdout)
+        self.assertNotIn("command", payload)
+        self.assertNotIn("session", payload)
+        self.assertNotIn("machine", payload)
+        self.assertNotIn(
+            "019c0000-0000-7000-8000-000000000001", result.stdout
+        )
+
+    def test_waiting_human_blocks_agent_notification(self):
+        issue = json.loads(
+            (self.issue_dir / "ao-n1.json").read_text(encoding="utf-8")
+        )
+        issue["metadata"]["communication_state"] = "waiting_human"
+        self.write_issue(issue)
+        result = self.run_helper(
+            "notify",
+            "ao-n1",
+            "--to",
+            "worker",
+            "--ao",
+            str(self.ao),
+            "--config",
+            str(self.config),
+        )
+        self.assertEqual(result.returncode, MODULE.EXIT_REJECTED)
+        self.assertIn("waiting_human", result.stderr)
+        self.assertFalse(self.codex_log.exists())
+
+    def test_wait_human_requires_coordinator_and_sets_gate(self):
+        result = self.run_helper(
+            "wait-human",
+            "ao-n1",
+            "--gate",
+            "merge",
+            "--ao",
+            str(self.ao),
+            "--config",
+            str(self.config),
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("communication_state=waiting_human", self.ao_log.read_text(encoding="utf-8"))
+        self.assertIn("human_gate=merge", self.ao_log.read_text(encoding="utf-8"))
+
+    def test_human_decision_is_explicit_and_agent_decision_is_rejected(self):
+        env = self.env.copy()
+        env["AGENTOPS_ACTOR"] = "human"
+        approved = self.run_helper(
+            "decide",
+            "ao-n1",
+            "--decision",
+            "approve",
+            "--scope",
+            "merge",
+            "--notes",
+            "human approved",
+            "--ao",
+            str(self.ao),
+            "--config",
+            str(self.config),
+            env=env,
+        )
+        self.assertEqual(approved.returncode, 0, approved.stderr)
+        self.assertIn("human: true", self.comment_file.read_text(encoding="utf-8"))
+        self.assertIn("human_decision=approve", self.ao_log.read_text(encoding="utf-8"))
+
+        self.comment_file.unlink(missing_ok=True)
+        env = self.env.copy()
+        env["AGENTOPS_ACTOR"] = "coordinator-actor"
+        rejected = self.run_helper(
+            "decide",
+            "ao-n1",
+            "--decision",
+            "approve",
+            "--ao",
+            str(self.ao),
+            "--config",
+            str(self.config),
+            env=env,
+        )
+        self.assertEqual(rejected.returncode, 2)
+        self.assertFalse(self.comment_file.exists())
 
     def test_session_failure_is_reported_and_recorded(self):
         env = self.env.copy()
@@ -279,7 +416,8 @@ class NotifyCases(unittest.TestCase):
         self.assertIn("owner=human", log)
         self.assertIn("coordinator=deepseek-flash/codex@this-machine", log)
         self.assertIn("coordinator_actor=coordinator-actor", log)
-        self.assertIn(
+        self.assertIn("coordinator_route_id=rt_", log)
+        self.assertNotIn(
             "coordinator_session=019c0000-0000-7000-8000-000000000002", log
         )
         self.assertIn("coordinator_client=codex", log)
@@ -319,7 +457,8 @@ class NotifyCases(unittest.TestCase):
         self.assertIn("worker=deepseek-flash/codex@this-machine", log)
         self.assertIn("worker_client=codex", log)
         self.assertIn("worker_machine=this-machine", log)
-        self.assertIn(
+        self.assertIn("worker_route_id=rt_", log)
+        self.assertNotIn(
             "worker_session=019c0000-0000-7000-8000-000000000003", log
         )
 
@@ -599,10 +738,10 @@ class NotifyCases(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         log = self.ao_log.read_text(encoding="utf-8")
-        self.assertIn("worker_session=019c0000-0000-7000-8000-000000000001", log)
-        self.assertIn(
-            "coordinator_session=019c0000-0000-7000-8000-000000000002", log
-        )
+        self.assertIn("worker_route_id=rt_", log)
+        self.assertIn("coordinator_route_id=rt_", log)
+        self.assertNotIn("worker_session=019c0000-0000-7000-8000-000000000001", log)
+        self.assertNotIn("coordinator_session=019c0000-0000-7000-8000-000000000002", log)
         self.assertIn("owner=deepseek-flash/codex@this-machine", log)
         self.assertIn("owner_actor=coordinator-actor", log)
         self.assertIn("kind=subtask", log)

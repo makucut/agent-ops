@@ -10,6 +10,8 @@ import subprocess
 import sys
 from datetime import datetime, timezone
 
+import agentops_route_vault as route_vault
+
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(SCRIPT_DIR)
 BD = os.environ.get("AGENTOPS_BD_BIN", "bd")
@@ -140,12 +142,14 @@ def values_differ(metadata, values):
     return False
 
 
-def update_issue(actor, issue_id, values):
+def update_issue(actor, issue_id, values, unset=None):
     if not values:
         return
     args = ["--actor", actor, "update", issue_id]
     for key, value in values.items():
         args.extend(["--set-metadata", "%s=%s" % (key, value)])
+    for key in unset or []:
+        args.extend(["--unset-metadata", key])
     process = run_bd(args)
     if process.returncode != 0:
         raise InheritError(
@@ -217,7 +221,16 @@ def build_plan(args):
     if text(metadata.get("parent")):
         raise InheritError("%s must not have a parent" % main_id)
 
+    existing_route_id = text(metadata.get("coordinator_route_id"))
+    existing_route = None
+    if existing_route_id:
+        try:
+            existing_route = route_vault.get(existing_route_id)
+        except route_vault.VaultError:
+            existing_route = None
     old_session = text(metadata.get("coordinator_session"))
+    if not old_session and existing_route:
+        old_session = text(existing_route.get("session"))
     if not old_session:
         raise InheritError(
             "%s has no coordinator_session; the old coordinator must leave one"
@@ -233,8 +246,18 @@ def build_plan(args):
 
     main_already_inherited = (
         text(metadata.get("coordinator_actor")) == actor
-        and text(metadata.get("coordinator_session")) == new_session
         and text(metadata.get("coordinator")) == new_signature
+        and (
+            (
+                existing_route_id
+                and existing_route
+                and text(existing_route.get("session")) == new_session
+            )
+            or (
+                not existing_route_id
+                and text(metadata.get("coordinator_session")) == new_session
+            )
+        )
     )
     if main_already_inherited:
         from_actor = text(metadata.get("handoff_from_actor")) or old_actor
@@ -245,6 +268,20 @@ def build_plan(args):
     else:
         from_actor = old_actor
         from_fingerprint = old_fingerprint
+
+    if main_already_inherited and existing_route_id:
+        new_route_id = existing_route_id
+    elif args.dry_run:
+        new_route_id = "rt_dry_run"
+    else:
+        new_route_id = route_vault.store(
+            main_id,
+            "coordinator",
+            new_client,
+            new_session,
+            new_machine,
+            actor,
+        )
 
     children = read_children(main_id)
     active = []
@@ -272,7 +309,8 @@ def build_plan(args):
             "owner_actor": actor,
             "coordinator": new_signature,
             "coordinator_actor": actor,
-            "coordinator_session": new_session,
+            "coordinator_route_id": new_route_id,
+            "coordinator_route_fingerprint": route_vault.fingerprint(new_route_id),
             "coordinator_client": new_client,
             "coordinator_machine": new_machine,
         }
@@ -280,6 +318,7 @@ def build_plan(args):
             {
                 "id": child_id,
                 "values": values,
+                "unset": ["coordinator_session"],
                 "changed": values_differ(child_metadata, values),
             }
         )
@@ -287,7 +326,8 @@ def build_plan(args):
     main_values = {
         "coordinator": new_signature,
         "coordinator_actor": actor,
-        "coordinator_session": new_session,
+        "coordinator_route_id": new_route_id,
+        "coordinator_route_fingerprint": route_vault.fingerprint(new_route_id),
         "coordinator_client": new_client,
         "coordinator_machine": new_machine,
         "handoff_at": (
@@ -318,6 +358,8 @@ def build_plan(args):
         "active_children": active,
         "closed_children": closed_ids,
         "main_values": main_values,
+        "main_unset": ["coordinator_session"],
+        "route_id": new_route_id,
         "main_changed": main_changed,
         "comment_needed": comment_needed,
         "changed_ids": changed_ids,
@@ -331,8 +373,12 @@ def verify_target(plan):
     metadata = metadata_of(main)
     if text(metadata.get("coordinator_actor")) != plan["actor"]:
         raise InheritError("verification failed: main coordinator_actor")
-    if fingerprint(metadata.get("coordinator_session")) != new_session_fingerprint:
-        raise InheritError("verification failed: main coordinator_session")
+    if text(metadata.get("coordinator_route_id")) != plan["route_id"]:
+        raise InheritError("verification failed: main coordinator_route_id")
+    if text(metadata.get("coordinator_route_fingerprint")) != route_vault.fingerprint(
+        plan["route_id"]
+    ):
+        raise InheritError("verification failed: main coordinator_route_fingerprint")
     if text(metadata.get("coordinator")) != plan["signature"]:
         raise InheritError("verification failed: main coordinator signature")
 
@@ -346,11 +392,9 @@ def verify_target(plan):
             raise InheritError(
                 "verification failed: child %s coordinator_actor" % expected["id"]
             )
-        if fingerprint(child_metadata.get("coordinator_session")) != (
-            new_session_fingerprint
-        ):
+        if text(child_metadata.get("coordinator_route_id")) != plan["route_id"]:
             raise InheritError(
-                "verification failed: child %s coordinator_session" % expected["id"]
+                "verification failed: child %s coordinator_route_id" % expected["id"]
             )
         if text(child_metadata.get("coordinator")) != plan["signature"]:
             raise InheritError(
@@ -364,6 +408,7 @@ def public_result(plan, dry_run, comment_written):
         "old_actor": plan["old_actor"],
         "new_actor": plan["new_actor"],
         "signature": plan["signature"],
+        "route_id": plan["route_id"],
         "old_session_fingerprint": plan["old_session_fingerprint"],
         "new_session_fingerprint": plan["new_session_fingerprint"],
         "active_subtasks": [item["id"] for item in plan["active_children"]],
@@ -383,9 +428,16 @@ def inherit(args):
 
     for item in plan["active_children"]:
         if item["changed"]:
-            update_issue(plan["actor"], item["id"], item["values"])
+            update_issue(
+                plan["actor"], item["id"], item["values"], item.get("unset")
+            )
     if plan["main_changed"]:
-        update_issue(plan["actor"], plan["task"], plan["main_values"])
+        update_issue(
+            plan["actor"],
+            plan["task"],
+            plan["main_values"],
+            plan.get("main_unset"),
+        )
 
     verify_target(plan)
 

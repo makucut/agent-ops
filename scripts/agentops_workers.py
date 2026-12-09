@@ -237,15 +237,82 @@ def add_comment(ao, issue_id, body):
         )
 
 
-def update_metadata(ao, issue_id, values):
+def update_metadata(ao, issue_id, values, unset=None):
     ao_args = ["update", issue_id]
     for key, value in values.items():
         ao_args.extend(["--set-metadata", "%s=%s" % (key, value)])
+    for key in unset or []:
+        ao_args.extend(["--unset-metadata", key])
     process = run_ao(ao, ao_args)
     if process.returncode != 0:
         raise CommandError(
             (process.stderr or process.stdout or "ao update failed").strip()[:500]
         )
+
+
+def store_route(ao, issue_id, role, client, session, machine):
+    if not session:
+        return ""
+    process = run_ao(
+        ao,
+        [
+            "route-vault",
+            "store",
+            "--task",
+            issue_id,
+            "--role",
+            role,
+            "--client",
+            client,
+            "--session",
+            session,
+            "--machine",
+            machine,
+            "--json",
+        ],
+    )
+    if process.returncode != 0:
+        raise CommandError(
+            (process.stderr or process.stdout or "route-vault store failed").strip()[:500]
+        )
+    try:
+        row = json.loads(process.stdout)
+    except ValueError as exc:
+        raise CommandError("route-vault store returned invalid JSON") from exc
+    route_id_value = text(row.get("route_id")) if isinstance(row, dict) else ""
+    if not route_id_value:
+        raise CommandError("route-vault store returned no route_id")
+    return route_id_value
+
+
+def resolve_route(ao, metadata, role):
+    """Return session route fields without exposing them in CLI output."""
+    route_id_value = text(metadata.get("%s_route_id" % role))
+    if route_id_value:
+        process = run_ao(
+            ao,
+            ["route-vault", "get", "--route-id", route_id_value],
+        )
+        if process.returncode != 0:
+            return "", "", "", route_id_value
+        try:
+            row = json.loads(process.stdout)
+        except ValueError:
+            return "", "", "", route_id_value
+        if not isinstance(row, dict):
+            return "", "", "", route_id_value
+        return (
+            text(row.get("session")),
+            text(row.get("client")),
+            text(row.get("machine")),
+            route_id_value,
+        )
+    return (
+        text(metadata.get("%s_session" % role)),
+        text(metadata.get("%s_client" % role)),
+        text(metadata.get("%s_machine" % role)),
+        "",
+    )
 
 
 def get_worker(registry, signature):
@@ -341,6 +408,13 @@ def flat_output(value, limit=1000):
     value = " ".join(text(value).split())
     if len(value) > limit:
         value = value[:limit] + "..."
+    return value
+
+
+def redact_session(value, session):
+    value = text(value)
+    if session:
+        value = value.replace(text(session), "[redacted]")
     return value
 
 
@@ -569,17 +643,46 @@ def command_dispatch(args):
     coordinator_session = text(
         args.coordinator_session or os.environ.get("AGENTOPS_SESSION")
     )
+    worker_route_id = store_route(
+        ao,
+        args.issue,
+        "worker",
+        client,
+        args.session,
+        machine,
+    )
+    coordinator_client = text(os.environ.get("AGENTOPS_CLIENT")) or "codex"
+    coordinator_machine = text(os.environ.get("AGENTOPS_MACHINE")) or machine
+    coordinator_route_id = store_route(
+        ao,
+        args.issue,
+        "coordinator",
+        coordinator_client,
+        coordinator_session,
+        coordinator_machine,
+    )
     metadata_values = {
         "worker": args.worker,
         "worker_client": client,
         "worker_machine": machine,
         "last_dispatch_at": now_utc(),
     }
+    if worker_route_id:
+        metadata_values["worker_route_id"] = worker_route_id
+        metadata_values["worker_route_fingerprint"] = worker_route_id[:10] + "..."
     if args.session:
-        metadata_values["worker_session"] = args.session
+        metadata_values["worker_route_id"] = worker_route_id
     if coordinator_session:
-        metadata_values["coordinator_session"] = coordinator_session
-    update_metadata(ao, args.issue, metadata_values)
+        metadata_values["coordinator_route_id"] = coordinator_route_id
+        metadata_values["coordinator_route_fingerprint"] = (
+            coordinator_route_id[:10] + "..." if coordinator_route_id else ""
+        )
+    update_metadata(
+        ao,
+        args.issue,
+        metadata_values,
+        unset=["worker_session", "coordinator_session"],
+    )
     add_comment(ao, args.issue, dispatch_comment(args.issue, metadata, args.worker))
 
     message = "Task ID: %s. Read the dispatch comment and execute." % args.issue
@@ -601,13 +704,19 @@ def command_dispatch(args):
     result = [
         "dispatch_from: coordinator",
         "dispatch_to: %s" % args.worker,
-        "dispatch_command: %s" % shlex.join(command_args),
+        "dispatch_adapter: %s" % (command_args[0] if command_args else "unknown"),
         "dispatch_rc: %d" % rc,
     ]
     if status == "ok":
         result.append("dispatch_output: %s" % (flat_output(stdout) or "no output"))
     else:
-        result.append("dispatch_error: %s" % (flat_output(stderr) or "no error output"))
+        result.append(
+            "dispatch_error: %s"
+            % redact_session(
+                flat_output(stderr) or "no error output",
+                args.session,
+            )
+        )
     add_comment(ao, args.issue, "\n".join(result) + "\n")
 
     if rc == 0:
@@ -615,7 +724,14 @@ def command_dispatch(args):
         return 0
     print(
         "dispatch to %s failed (rc=%d): %s"
-        % (args.worker, rc, flat_output(stderr) or flat_output(stdout) or "no output"),
+        % (
+            args.worker,
+            rc,
+            redact_session(
+                flat_output(stderr) or flat_output(stdout) or "no output",
+                args.session,
+            ),
+        ),
         file=sys.stderr,
     )
     return 1
@@ -636,12 +752,22 @@ def reply_role(issue, actor):
     return None, metadata
 
 
-def reply_comment(sender, recipient, message, delivered, delivery_rc, detail):
+def reply_comment(
+    sender,
+    recipient,
+    message,
+    delivered,
+    delivery_rc,
+    detail,
+    notification_id="",
+):
     return "\n".join(
         [
             "reply_from: %s" % sender,
             "reply_to: %s" % recipient,
+            "reply_to_notification_id: %s" % (notification_id or "none"),
             "message: %s" % " ".join(text(message).split()),
+            "human-decision: false",
             "delivered: %s" % ("yes" if delivered else "no"),
             "delivery_rc: %s" % ("none" if delivery_rc is None else str(delivery_rc)),
         ]
@@ -649,18 +775,35 @@ def reply_comment(sender, recipient, message, delivered, delivery_rc, detail):
     ) + "\n"
 
 
-def delivery_target(metadata, sender):
+def pending_notification(metadata):
+    notification_id = text(metadata.get("pending_notification_id"))
+    if not notification_id:
+        return None
+    return {
+        "notification_id": notification_id,
+        "from": text(metadata.get("pending_from")),
+        "to": text(metadata.get("pending_to")),
+        "sent_at": text(metadata.get("pending_sent_at")),
+    }
+
+
+def ack_only(message):
+    normalized = " ".join(text(message).lower().split())
+    return normalized in ("ack", "acknowledged", "received", "ok") or (
+        normalized.startswith(("ack ", "received ")) and len(normalized) < 80
+    )
+
+
+def delivery_target(ao, metadata, sender):
     if sender == "coordinator":
         recipient = "worker"
     else:
         recipient = "coordinator"
-    session = text(metadata.get("%s_session" % recipient))
-    client = text(metadata.get("%s_client" % recipient))
+    session, client, machine, route_id_value = resolve_route(ao, metadata, recipient)
     signature = text(metadata.get(recipient))
     if not client and signature:
         _, client, _ = parse_worker_signature(signature)
-    machine = text(metadata.get("%s_machine" % recipient))
-    return recipient, session, client.lower(), machine
+    return recipient, session, client.lower(), machine, route_id_value
 
 
 def reply_command(client, session, issue_id):
@@ -690,13 +833,68 @@ def command_reply(args):
         print("you are not a participant on this task", file=sys.stderr)
         return 1
 
-    recipient, _, _, _ = delivery_target(metadata, sender)
-    if args.session:
-        update_metadata(ao, args.issue, {"%s_session" % sender: args.session})
-        metadata["%s_session" % sender] = args.session
+    if text(metadata.get("communication_state")).lower() == "waiting_human":
+        print("reply blocked: task is waiting_human", file=sys.stderr)
+        return 1
 
-    _, recipient_session, recipient_client, _recipient_machine = delivery_target(
-        metadata, sender
+    lowered = text(args.message).lower()
+    if "handoff instruction" in lowered and sender != "coordinator":
+        print("reply rejected: only coordinator may write handoff instruction", file=sys.stderr)
+        return 1
+    if any(marker in lowered for marker in ("handoff result", "handoff release")) and sender != "worker":
+        print("reply rejected: only worker may write handoff result or release", file=sys.stderr)
+        return 1
+
+    pending = pending_notification(metadata)
+    reply_to_notification = text(args.to_notification)
+    if pending:
+        if pending["to"] != sender:
+            print(
+                "reply rejected: pending notification is waiting for %s"
+                % pending["to"],
+                file=sys.stderr,
+            )
+            return 1
+        if reply_to_notification and reply_to_notification != pending["notification_id"]:
+            print(
+                "reply rejected: notification id does not match pending %s"
+                % pending["notification_id"],
+                file=sys.stderr,
+            )
+            return 1
+        reply_to_notification = reply_to_notification or pending["notification_id"]
+
+    recipient, _, _, _, _ = delivery_target(ao, metadata, sender)
+    if args.session:
+        sender_client = text(args.client) or text(metadata.get("%s_client" % sender))
+        sender_machine = text(args.machine) or text(metadata.get("%s_machine" % sender))
+        if not sender_client or not sender_machine:
+            print(
+                "reply: --session requires --client and --machine when the route is not registered",
+                file=sys.stderr,
+            )
+            return 1
+        sender_route_id = store_route(
+            ao,
+            args.issue,
+            sender,
+            sender_client,
+            args.session,
+            sender_machine,
+        )
+        update_metadata(
+            ao,
+            args.issue,
+            {
+                "%s_route_id" % sender: sender_route_id,
+                "%s_route_fingerprint" % sender: sender_route_id[:10] + "...",
+            },
+            unset=["%s_session" % sender],
+        )
+        metadata["%s_route_id" % sender] = sender_route_id
+
+    _, recipient_session, recipient_client, _recipient_machine, _recipient_route_id = delivery_target(
+        ao, metadata, sender
     )
     delivered = False
     delivery_rc = None
@@ -718,13 +916,40 @@ def command_reply(args):
             if not delivered:
                 detail = "delivery_error: %s; %s" % (
                     detail,
-                    flat_output(stderr) or flat_output(stdout) or "no output",
+                    redact_session(
+                        flat_output(stderr) or flat_output(stdout) or "no output",
+                        recipient_session,
+                    ),
                 )
     add_comment(
         ao,
         args.issue,
-        reply_comment(sender, recipient, args.message, delivered, delivery_rc, detail),
+        reply_comment(
+            sender,
+            recipient,
+            args.message,
+            delivered,
+            delivery_rc,
+            detail,
+            reply_to_notification,
+        ),
     )
+    if pending and not ack_only(args.message):
+        update_metadata(
+            ao,
+            args.issue,
+            {
+                "notification_state": "reply_received",
+                "last_reply_notification_id": pending["notification_id"],
+                "last_reply_at": now_utc(),
+            },
+            unset=[
+                "pending_notification_id",
+                "pending_from",
+                "pending_to",
+                "pending_sent_at",
+            ],
+        )
     if delivery_rc is not None and not delivered:
         print("reply recorded, %s delivery failed (rc=%s)" % (recipient_client or "unknown", delivery_rc), file=sys.stderr)
         return 1
@@ -799,6 +1024,9 @@ def build_parser():
     reply.add_argument("issue")
     reply.add_argument("--message", required=True)
     reply.add_argument("--session", default="")
+    reply.add_argument("--client", default="")
+    reply.add_argument("--machine", default="")
+    reply.add_argument("--to-notification", default="")
     reply.add_argument(
         "--ao",
         default=os.environ.get("AGENTOPS_AO_BIN", DEFAULT_AO),

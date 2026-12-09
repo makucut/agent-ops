@@ -37,6 +37,7 @@ expect_rc() { # want got label
 
 mkdir -p "$FIXTURE/scripts" "$BIN"
 cp "$ROOT/scripts/handoff_close.py" "$FIXTURE/scripts/handoff_close.py"
+cp "$ROOT/scripts/agentops_route_vault.py" "$FIXTURE/scripts/agentops_route_vault.py"
 
 cat >"$FIXTURE/scripts/handoff_check.py" <<'PY'
 #!/usr/bin/env python3

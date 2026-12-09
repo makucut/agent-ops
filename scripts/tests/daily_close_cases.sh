@@ -31,6 +31,7 @@ fail() {
 mkdir -p "$FIXTURE/scripts" "$BIN" "$DATA"
 cp "$ROOT/scripts/close_verified.py" "$FIXTURE/scripts/close_verified.py"
 cp "$ROOT/scripts/handoff_close.py" "$FIXTURE/scripts/handoff_close.py"
+cp "$ROOT/scripts/agentops_route_vault.py" "$FIXTURE/scripts/agentops_route_vault.py"
 
 cat >"$BIN/bd" <<'SH'
 #!/bin/sh

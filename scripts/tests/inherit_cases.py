@@ -4,6 +4,7 @@
 import copy
 import os
 import sys
+import tempfile
 import unittest
 from argparse import Namespace
 from unittest import mock
@@ -82,12 +83,14 @@ class FakeDatabase:
             raise AssertionError("unexpected comments: %s" % issue_id)
         return copy.deepcopy(self.comments)
 
-    def update_issue(self, actor, issue_id, values):
+    def update_issue(self, actor, issue_id, values, unset=None):
         self.updates.append((actor, issue_id, copy.deepcopy(values)))
         target = self.main if issue_id == "ao-main" else next(
             item for item in self.children if item["id"] == issue_id
         )
         target["metadata"].update(values)
+        for key in unset or []:
+            target["metadata"].pop(key, None)
 
     def add_inherit_comment(self, actor, issue_id, fields):
         self.comment_fields.append((actor, issue_id, copy.deepcopy(fields)))
@@ -100,6 +103,7 @@ class FakeDatabase:
 class InheritCases(unittest.TestCase):
     def setUp(self):
         self.db = FakeDatabase()
+        self.temp = tempfile.TemporaryDirectory()
         self.args = Namespace(
             main="ao-main",
             session="new-session",
@@ -108,12 +112,16 @@ class InheritCases(unittest.TestCase):
             json=False,
         )
 
+    def tearDown(self):
+        self.temp.cleanup()
+
     def run_inherit(self):
         with mock.patch.dict(
             os.environ,
             {
                 "AGENTOPS_ACTOR": "new-actor",
                 "AGENTOPS_NOW": "2026-12-08T12:00:00Z",
+                "AGENTOPS_ROUTE_VAULT": os.path.join(self.temp.name, "routes.json"),
             },
             clear=False,
         ), mock.patch.object(
@@ -144,7 +152,8 @@ class InheritCases(unittest.TestCase):
 
         child = self.db.children[0]["metadata"]
         self.assertEqual("new-actor", child["coordinator_actor"])
-        self.assertEqual("new-session", child["coordinator_session"])
+        self.assertTrue(child["coordinator_route_id"].startswith("rt_"))
+        self.assertNotIn("coordinator_session", child)
         self.assertEqual("gpt-6/codex@new-machine", child["owner"])
         self.assertEqual("worker-session", child["worker_session"])
         self.assertEqual("worker-actor", child["worker_actor"])
@@ -156,7 +165,8 @@ class InheritCases(unittest.TestCase):
 
         main = self.db.main["metadata"]
         self.assertEqual("new-actor", main["coordinator_actor"])
-        self.assertEqual("new-session", main["coordinator_session"])
+        self.assertTrue(main["coordinator_route_id"].startswith("rt_"))
+        self.assertNotIn("coordinator_session", main)
         self.assertEqual("old-actor", main["handoff_from_actor"])
         self.assertEqual(
             inherit.fingerprint("old-session"),

@@ -24,6 +24,7 @@ for required in README.md README.zh-CN.md INSTALL.md LICENSE CONTRIBUTING.md \
   skills/agent-worker/SKILL.md AGENTS.md SOUL.md config/agentops.conf.example \
   config/agentops-routes.json.example deploy/install.sh \
   scripts/agentops_bd.sh scripts/agentops_inherit.py scripts/agentops_notify.py \
+  scripts/agentops_route_vault.py scripts/agentops_show.py \
   scripts/tests/run_all.sh .github/workflows/tests.yml; do
   if [ -f "$required" ]; then
     ok "required file: $required"

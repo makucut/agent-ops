@@ -93,6 +93,8 @@ Usage:
   agentops_bd.sh executor doctor <name>
   agentops_bd.sh executor exec <name> [--target-dir <path>] [--] [claude args...]
   agentops_bd.sh notify <issue-id> --to coordinator|worker|reviewer
+  agentops_bd.sh wait-human <issue-id> --gate <name>
+  agentops_bd.sh decide <issue-id> --decision approve|reject|pause [--scope <name>]
   agentops_bd.sh stats
   agentops_bd.sh release <issue-id> --reason <reason>
   agentops_bd.sh heartbeat-safe <issue-id>
@@ -173,7 +175,7 @@ esac
 
 needs_actor=true
 case "$1" in
-    --readonly|board|role|stats|workers|config|executor) needs_actor=false ;;
+    --readonly|board|role|stats|workers|config|executor|route-vault) needs_actor=false ;;
 esac
 
 actor=${AGENTOPS_ACTOR:-}
@@ -225,7 +227,7 @@ case "$1" in
 esac
 
 case "$1" in
-    route|register-coordinator|dispatch|private|notify|stats)
+    route|register-coordinator|dispatch|private|notify|wait-human|decide|migrate-routes|stats)
         command=$1
         shift
         exec "$python_cmd" "$repo_root/scripts/agentops_notify.py" "$command" \
@@ -263,7 +265,26 @@ if [ "$role" = authority ] || [ "$role" = worker ]; then
     export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
     export BEADS_ACTOR="$actor"
     bd_cmd=${AGENTOPS_BD_BIN:-bd}
+    export AGENTOPS_BD_BIN="$bd_cmd"
     case "$1" in
+        route-vault)
+            shift
+            exec "$python_cmd" scripts/agentops_route_vault.py "$@"
+            ;;
+        show|list|children)
+            read_command=$1
+            shift
+            AGENTOPS_BD_BIN="$bd_cmd" exec "$python_cmd" scripts/agentops_show.py "$read_command" "$@"
+            ;;
+        --readonly)
+            if [ "${2:-}" = show ] || [ "${2:-}" = list ] || [ "${2:-}" = children ]; then
+                read_command=$2
+                shift 2
+                AGENTOPS_BD_BIN="$bd_cmd" exec "$python_cmd" scripts/agentops_show.py "$read_command" "$@"
+            else
+                exec "$bd_cmd" "$@"
+            fi
+            ;;
         board)
             shift
             if [ "$#" -ne 0 ]; then
@@ -340,15 +361,39 @@ if [ "$role" = authority ] || [ "$role" = worker ]; then
                     ;;
             esac
             claimed_at=${AGENTOPS_NOW:-$(date -u '+%Y-%m-%dT%H:%M:%SZ')}
+            route_id=
             if [ -n "$session" ]; then
+                if [ -z "$worker_client" ] || [ -z "$worker_machine" ]; then
+                    echo "Agent Ops claim: --session requires client and machine" >&2
+                    exit 2
+                fi
+                route_json=$("$python_cmd" "$repo_root/scripts/agentops_route_vault.py" store \
+                    --task "$issue_id" \
+                    --role worker \
+                    --client "$worker_client" \
+                    --machine "$worker_machine" \
+                    --session "$session" \
+                    --actor "$actor" \
+                    --json)
+                route_id=$(printf '%s\n' "$route_json" | "$python_cmd" -c '
+import json
+import sys
+print(json.load(sys.stdin).get("route_id", ""))
+')
+                if [ -z "$route_id" ]; then
+                    echo "Agent Ops claim: route vault returned no route_id" >&2
+                    exit 1
+                fi
                 if ! "$bd_cmd" --actor "$actor" update "$issue_id" --claim \
                     --set-metadata "worker=$worker" \
                     --set-metadata "worker_client=$worker_client" \
                     --set-metadata "worker_machine=$worker_machine" \
-                    --set-metadata "worker_session=$session" \
+                    --set-metadata "worker_route_id=$route_id" \
+                    --set-metadata "worker_route_fingerprint=${route_id%??????}..." \
                     --set-metadata "worker_actor=$actor" \
                     --set-metadata "work_started_at=$claimed_at" \
-                    --set-metadata "last_heartbeat_at=$claimed_at"; then
+                    --set-metadata "last_heartbeat_at=$claimed_at" \
+                    --unset-metadata worker_session; then
                     echo "Agent Ops claim: issue claimed but worker metadata update failed" >&2
                     exit 1
                 fi
@@ -359,7 +404,8 @@ if [ "$role" = authority ] || [ "$role" = worker ]; then
                     --set-metadata "worker_machine=$worker_machine" \
                     --set-metadata "worker_actor=$actor" \
                     --set-metadata "work_started_at=$claimed_at" \
-                    --set-metadata "last_heartbeat_at=$claimed_at"; then
+                    --set-metadata "last_heartbeat_at=$claimed_at" \
+                    --unset-metadata worker_session; then
                     echo "Agent Ops claim: issue claimed but worker metadata update failed" >&2
                     exit 1
                 fi

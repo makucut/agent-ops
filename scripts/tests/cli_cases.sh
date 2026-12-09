@@ -50,6 +50,10 @@ cp "$WRAPPER" "$CLIENT/scripts/agentops_bd.sh"
 cp "$ROOT/scripts/agentops_notify.py" "$AUTH/scripts/agentops_notify.py"
 cp "$ROOT/scripts/agentops_notify.py" "$CLIENT/scripts/agentops_notify.py"
 cp "$ROOT/scripts/agentops_inherit.py" "$AUTH/scripts/agentops_inherit.py"
+cp "$ROOT/scripts/agentops_route_vault.py" "$AUTH/scripts/agentops_route_vault.py"
+cp "$ROOT/scripts/agentops_route_vault.py" "$CLIENT/scripts/agentops_route_vault.py"
+cp "$ROOT/scripts/agentops_show.py" "$AUTH/scripts/agentops_show.py"
+cp "$ROOT/scripts/agentops_show.py" "$CLIENT/scripts/agentops_show.py"
 
 cat >"$AUTH/config/agentops.conf" <<'EOF'
 role=authority
@@ -204,6 +208,8 @@ auth_env() {
       HOME="$AUTH" \
       AGENTOPS_BD_BIN="$BIN/bd" \
       AGENTOPS_PYTHON_BIN="$BIN/python" \
+      AGENTOPS_REDACT_SESSIONS=0 \
+      AGENTOPS_ROUTE_VAULT="$TMP/route-vault.json" \
       FAKE_BD_LOG="$BD_LOG" \
       FAKE_BOARD_LOG="$BOARD_LOG" \
       FAKE_COMMENT="$COMMENT" \
@@ -215,6 +221,8 @@ auth_env() {
       HOME="$AUTH" \
       AGENTOPS_BD_BIN="$BIN/bd" \
       AGENTOPS_PYTHON_BIN="$BIN/python" \
+      AGENTOPS_REDACT_SESSIONS=0 \
+      AGENTOPS_ROUTE_VAULT="$TMP/route-vault.json" \
       FAKE_BD_LOG="$BD_LOG" \
       FAKE_BOARD_LOG="$BOARD_LOG" \
       FAKE_COMMENT="$COMMENT" \
@@ -343,7 +351,10 @@ RC=$(run_rc auth_env \
   AGENTOPS_NOW=2026-12-07T12:00:00Z \
   "$AUTH_WRAPPER" claim ao-cli --worker 'gpt-5/codex@server.local')
 expect_rc 0 "$RC" "claim with visible worker succeeds"
-if grep -Fxq 'actor=claim-actor update ao-cli --claim --set-metadata worker=gpt-5/codex@server.local --set-metadata worker_client=codex --set-metadata worker_machine=server.local --set-metadata worker_actor=claim-actor --set-metadata work_started_at=2026-12-07T12:00:00Z --set-metadata last_heartbeat_at=2026-12-07T12:00:00Z' "$BD_LOG"; then
+if grep -Fq 'actor=claim-actor update ao-cli --claim' "$BD_LOG" &&
+   grep -Fq 'worker=gpt-5/codex@server.local' "$BD_LOG" &&
+   grep -Fq 'worker_actor=claim-actor' "$BD_LOG" &&
+   grep -Fq -- '--unset-metadata worker_session' "$BD_LOG"; then
   ok "claim records identity and timestamps in one write"
 else
   fail "claim was not a single write with metadata"
@@ -358,7 +369,8 @@ RC=$(run_rc auth_env \
   --session claim-session)
 expect_rc 0 "$RC" "claim with session succeeds"
 if grep -q 'worker_actor=claim-actor' "$BD_LOG" &&
-   grep -q 'worker_session=claim-session' "$BD_LOG"; then
+   grep -q 'worker_route_id=rt_' "$BD_LOG" &&
+   ! grep -q 'worker_session=claim-session' "$BD_LOG"; then
   ok "claim with session records worker actor and route"
 else
   fail "claim session metadata is incomplete"
@@ -388,7 +400,11 @@ RC=$(run_rc auth_env \
   --owner 'deepseek-flash/codex@server.local' \
   --session private-session)
 expect_rc 0 "$RC" "private authority claim records visible identity"
-if grep -Fxq 'actor=private-actor update ao-cli --set-metadata kind=private --set-metadata owner=deepseek-flash/codex@server.local --set-metadata owner_actor=private-actor --set-metadata worker=deepseek-flash/codex@server.local --set-metadata worker_client=codex --set-metadata worker_machine=server.local --set-metadata work_started_at=2026-12-07T12:03:00Z --set-metadata last_heartbeat_at=2026-12-07T12:03:00Z --set-metadata worker_session=private-session' "$BD_LOG"; then
+if grep -Fq 'actor=private-actor update ao-cli' "$BD_LOG" &&
+   grep -Fq 'kind=private' "$BD_LOG" &&
+   grep -Fq 'owner=deepseek-flash/codex@server.local' "$BD_LOG" &&
+   grep -Fq 'worker_route_id=rt_' "$BD_LOG" &&
+   grep -Fq -- '--unset-metadata worker_session' "$BD_LOG"; then
   ok "private metadata includes owner, worker, time and optional session"
 else
   fail "private metadata routing is incorrect"
@@ -507,7 +523,7 @@ if grep -Fq "AGENTOPS_ACTOR='private-actor'" "$SSH_ARGS" &&
    grep -Fq "'update'" "$SSH_ARGS" &&
    grep -Fq "kind=private" "$SSH_ARGS" &&
    grep -Fq "owner=deepseek-flash/opencode@client-a.local" "$SSH_ARGS" &&
-   grep -Fq "worker_session=private-session" "$SSH_ARGS"; then
+   ! grep -Fq "worker_session=private-session" "$SSH_ARGS"; then
   ok "client private routes actor and metadata through SSH"
 else
   fail "client private routing is incomplete"

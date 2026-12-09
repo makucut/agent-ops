@@ -20,6 +20,8 @@ import os
 import subprocess
 import sys
 
+import agentops_route_vault as route_vault
+
 for _path in ("/opt/homebrew/bin", "/usr/local/bin"):
     if _path not in os.environ.get("PATH", "").split(":"):
         os.environ["PATH"] = _path + ":" + os.environ.get("PATH", "")
@@ -156,6 +158,24 @@ def force_close(issue, actor, notes, **_ignored):
         "--force",
     ])
     if closed.returncode == 0:
+        try:
+            route_vault.revoke_task(issue, actor)
+        except route_vault.VaultError as exc:
+            print("warning: route revoke failed: %s" % exc, file=sys.stderr)
+        revoke_metadata = run([
+            BD,
+            "--actor",
+            actor,
+            "update",
+            issue,
+            "--set-metadata",
+            "channel_state=closed",
+            "--set-metadata",
+            "route_revoked=yes",
+            "--force",
+        ])
+        if revoke_metadata.returncode != 0:
+            print("warning: close route metadata update failed", file=sys.stderr)
         print(closed.stdout.strip() or ("closed %s" % issue))
         return 0
 
@@ -171,6 +191,10 @@ def force_close(issue, actor, notes, **_ignored):
         "--force",
     ])
     if fallback.returncode == 0:
+        try:
+            route_vault.revoke_task(issue, actor)
+        except route_vault.VaultError as exc:
+            print("warning: route revoke failed: %s" % exc, file=sys.stderr)
         print("warning: bd close failed; closed through bd update", file=sys.stderr)
         print(fallback.stdout.strip() or ("closed %s" % issue))
         return 0
