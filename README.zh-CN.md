@@ -139,7 +139,7 @@ coordinator 在同一个主任务下再建子任务。
 看板在任务标题旁显示 `Kind`。metadata 中显式写的 `kind` 优先；只有 `parent`
 的任务显示为 `subtask`；没有分类的旧任务显示为 `task`。
 
-## 项目注册表
+## 项目注册表与消息
 
 把一个已经存在的人类主任务登记为项目锚点：
 
@@ -152,7 +152,20 @@ ao project inherit makucut --session <新会话-ID>
 
 登记要求当前 actor 是该主任务已登记的协调者，项目 ID 和 root 都必须唯一。
 `ao project current` 选择包含当前目录的最长 root，`ao project inherit` 复用
-human main 的协调者继承。Phase 0 不包含项目消息、7 天 inactive 转换或退休操作。
+human main 的协调者继承。
+
+已登记的 active 项目可以发送协调者握手消息：
+
+```sh
+ao message makucut-ui --text "确认一下共用的 API 契约？"
+ao message show <消息-ID>
+ao message reply <消息-ID> --text "确认，使用第二版。"
+```
+
+消息是带签名的信封，固定记录 `human-decision: false` 和 `authority: none`。
+顶层消息会锁住无序项目对一个小时，回复后立即解锁。接收方只会收到
+`ao message show <消息-ID>`。消息不会创建任务、批准、结果或关闭状态。
+7 天 inactive 转换和退休仍属于 Phase 2。
 
 ## 协调者交接
 

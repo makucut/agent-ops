@@ -2,6 +2,18 @@
 
 All notable changes to `@viqun/agent-ops` are documented here.
 
+## Unreleased
+
+### Added
+
+- Human-main project anchors with `ao project register`, `current`, `list`, and
+  `inherit`.
+- Signed `ao message` handshakes between registered active projects, including
+  one-hour unordered pair locks, replies, and explicit
+  `human-decision: false` / `authority: none` semantics.
+- Handshake evidence on both project main tasks without creating or changing
+  task approval, result, or closure state.
+
 ## 0.3.0 - 2026-12-09
 
 ### Added

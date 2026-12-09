@@ -12,10 +12,11 @@ The 0.3.0 release focuses on the task channel and isolated Claude workers:
 - gateway/CC Switch auth bridging from the main Claude settings to each
   isolated executor process.
 
-## Accepted Next Direction: Project Coordinator Channels
+## Development: Project Coordinator Channels
 
-This is a roadmap item for the next phase. It is intentionally not part of the
-0.3.0 implementation.
+Phase 0 and Phase 1 are implemented on the development line. Phase 2 remains
+planned. The 0.3.0 package release is unchanged until these changes are
+published.
 
 ### Human Main Task
 
@@ -121,15 +122,19 @@ approval, or closure record.
 
 ### Phase 0: Project Registry
 
-Add `ao project register`, `ao project current`, `ao project list`, and
+Implemented `ao project register`, `ao project current`, `ao project list`, and
 `ao project inherit`. Registration stores a canonical root on a human main,
 current-project discovery uses the longest root match, and inheritance reuses
-the existing human-main coordinator route. No messaging or lifecycle jobs.
+the existing human-main coordinator route. Lifecycle jobs remain Phase 2.
 
 ### Phase 1: Project Messages
 
-Add signed project-message envelopes, one-hour pair locks, reply handling, and
-explicit `human-decision: false` / `authority: none` semantics.
+Implemented `ao message`, `ao message show`, and `ao message reply`. Envelopes
+are HMAC-signed, top-level messages take one unordered project-pair lock for one
+hour, replies clear the matching lock, and every envelope carries
+`human-decision: false`, `authority: none`, and
+`requires-human-approval: true`. The signed transcript is written to both
+human-main project anchors as handshake evidence.
 
 ### Phase 2: Activity and Lifecycle
 

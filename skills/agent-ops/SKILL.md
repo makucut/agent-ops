@@ -90,6 +90,9 @@ ao release <id> --reason "reason and next step"
 ao comment <id> --stdin
 ao heartbeat-safe <id>
 ao project register|current|list|inherit ...
+ao message <project> --text "..."
+ao message show <message-id>
+ao message reply <message-id> --text "..."
 ao handoff-inherit <main-id> --session <new-session-id>
 ```
 
@@ -99,7 +102,12 @@ instruction. `claim` starts a one-hour work window. `release` records pauses,
 Labels filter `ready` with `--label` or `--label-any`.
 
 Project anchors are human main tasks with a unique project ID and canonical
-root. Use `ao project current` to resolve the containing project.
+root; `ao project current` resolves the containing project. Project messages
+are signed coordinator handshakes between active projects. A top-level message
+locks the unordered pair for one hour; a reply clears it, and `channel_locked`
+prevents a duplicate wake-up. Envelopes fix `human-decision: false`,
+`authority: none`, and `requires-human-approval: true`. They are not tasks or
+decisions; use the task flow for actual cross-project work.
 
 ## Executor profiles
 
@@ -114,22 +122,18 @@ ao executor exec <name> --target-dir <project> --tier high -- --print "<task>"
 ```
 
 Preset references fail closed. Every profile includes `agent-ops` and
-`agent-worker`; role-specific skills, plugins, and MCP servers stay minimal. A
-coordinator selects a profile and a `low|high|max` tier, never a provider model.
-The local worker config maps tiers to ordered models, and `ao workers check`
-uses a minimal `hi` probe with a ten-minute success cache. Exec starts in a
-neutral workspace. Inventory display redacts MCP secrets, while a profile can
-hold machine-local secrets. Never bypass permissions or install resources from a
-preset.
+`agent-worker`; other resources stay minimal. Coordinators choose a profile and
+`low|high|max` tier, never a provider model. The local tier map resolves models;
+`ao workers check` caches a minimal `hi` probe for ten minutes. Exec starts in a
+neutral workspace. Inventory display redacts MCP secrets. Never bypass
+permissions or install resources from a preset.
 
 ## Receiving a task ID
 
-A human-supplied bare task ID is read-only context. Inspect and summarize it,
-then wait for the human's intent.
-
-A routed agent-to-agent task ID means read the latest owner instruction and act
-when project scope and intent are clear. Ask the owner when either is ambiguous.
-A state change acknowledges work; a queued message does not.
+A human-supplied bare task ID is read-only context; inspect it, then wait for
+the human's intent. A routed agent-to-agent task ID means read the latest owner
+instruction and act when scope and intent are clear. Ask the owner when either
+is ambiguous. A state change acknowledges work; a queued message does not.
 
 ## Task lifecycle
 
@@ -177,12 +181,11 @@ ownership or an exclusive lock. Lease expiry alone never requires release,
 and adapter are available. Otherwise the audit records why and the recipient
 polls.
 
-`ao notify` creates an authority-generated notification envelope with a
-notification ID, sender and recipient roles, `human-decision: false`, and a
-signature. Each direction may have only one pending notification. A duplicate
-notify is idempotent and returns `duplicate_suppressed`; it must not invoke the
-adapter again. A pending notification can be answered only by its recipient,
-using `ao reply --to-notification <id>` or the inferred pending ID.
+`ao notify` creates a signed notification envelope with an ID and sender and
+recipient roles; `human-decision` is false. Each direction allows one pending
+notification. A duplicate returns `duplicate_suppressed` without another
+adapter call. Only its recipient can answer with
+`ao reply --to-notification <id>` or the inferred pending ID.
 
 Use `ao wait-human` for a human gate. The human uses ordinary `ao comment` or
 `ao decide`; agents cannot use `ao decide` or notify/reply while waiting.
@@ -200,11 +203,10 @@ human: none or the decision/attention requested | next: next concrete step
 
 ## Task-ID handoff and delivery
 
-Only a task ID is sent between sessions. Do not add greetings, handshakes, route
-metadata, or a second explanation. The receiving agent runs a read-only show,
-reads the latest owner instruction, and claims, continues, or ignores according
-to task context. Delivery is transport-specific; acceptance is a task-state
-change.
+Only a task ID is sent between sessions, without greetings, route metadata, or
+a second explanation. The recipient runs a read-only show, reads the latest
+owner instruction, and claims, continues, or ignores according to context.
+Delivery is transport-specific; acceptance is a task-state change.
 
 When the owner wants to stop the loop, it writes `handoff end` with
 `status: the end` and sends the task ID once. The worker does no further work and

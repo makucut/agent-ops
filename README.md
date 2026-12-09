@@ -155,7 +155,7 @@ The board shows `Kind` next to the task. An explicit metadata `kind` wins; a
 task with `parent` is shown as `subtask`; unclassified tasks are shown as
 `task`.
 
-## Project registry
+## Project registry and messages
 
 Register an existing human main task as a project anchor:
 
@@ -168,8 +168,21 @@ ao project inherit makucut --session <new-session-id>
 
 Registration requires the current registered coordinator actor and unique
 project ID and root. `ao project current` selects the longest containing root.
-`ao project inherit` delegates to human-main inheritance. Phase 0 does not add
-project messages, seven-day inactivity transitions, or retirement.
+`ao project inherit` delegates to human-main inheritance.
+
+Registered active projects can exchange coordinator handshakes:
+
+```sh
+ao message makucut-ui --text "Can we confirm the shared API contract?"
+ao message show <message-id>
+ao message reply <message-id> --text "Confirmed. We use version two."
+```
+
+Messages are signed envelopes with `human-decision: false` and
+`authority: none`. A top-level message locks the unordered project pair for one
+hour, and a reply clears the lock. The recipient receives only
+`ao message show <message-id>`. Messages create no task, approval, result, or
+closure state. Project inactivity transitions and retirement remain Phase 2.
 
 ## Coordinator handoff
 
