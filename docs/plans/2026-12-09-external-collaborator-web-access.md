@@ -24,15 +24,17 @@ The authority exposes two listeners:
 Port 8787 never exposes mutation routes. Port 8788 never exposes a login page,
 browser session, cookie flow, HTML page, or human comment UI.
 
-The initial external agent API key has two scopes:
+Every registered external agent API key has three project-scoped capabilities:
 
 ```text
 read
+claim
 comment
 ```
 
 The API key can discover visible projects and tasks, read task details and
-external comments, and post a new external comment.
+external comments, claim eligible external subtasks, and post a new external
+comment.
 
 ## Why the Service Runs on the Authority
 
@@ -42,7 +44,7 @@ The authority is the only correct runtime location:
 - Project registration and project-message state are authority-local.
 - The route vault and API-key digest state are authority-local.
 - Task mutations already use the authority's serialized update path.
-- the Web and API services can call the authority service layer without a
+- The Web and API services can call the authority service layer without a
   second SSH hop or copied task database.
 
 The service is a presentation and authorization layer over the existing
@@ -67,8 +69,8 @@ JSON API app
     |
     +---- Bearer API key
           |
-          +---- project scope
-          +---- read/comment capability
+          +---- project membership
+          +---- read/claim/comment capabilities
           |
           +---- typed task service
 
@@ -102,7 +104,7 @@ The ordinary `ao` CLI remains usable without installing the Web/API extra.
 - No external closure of human main tasks.
 - No external project registration, dispatch, inheritance, route-vault access,
   or executor-profile management.
-- No task claim or result submission in the initial release.
+- No task result submission in the initial release.
 - No second task database or copied task board.
 
 ## Audience Separation
@@ -129,6 +131,7 @@ The external agent uses port 8788 with a Bearer API key. The agent can:
 - Query My Work, recent activity, and title search.
 - Discover task IDs from API results while a human never supplies them.
 - Read the same published fields as the Web UI.
+- Claim an eligible external-visible, external-claimable first-level subtask.
 - Post comments with an idempotency key.
 - Follow stable Web and API links.
 
@@ -190,71 +193,90 @@ handoff evidence
 Comments created through the API are marked external. Existing `ao` comments
 remain internal unless a future human command explicitly publishes one.
 
-## API Key Model
+## Registered API Key Model
 
-An API key is a machine credential scoped to one name and one or more projects.
-It is presented as a Bearer credential on port 8788.
+The authority does not generate API keys. The user supplies an existing key
+through `ao web key register`, and the authority registers its digest.
 
-Stored API-key record:
+Stored key record:
 
 ```text
 key_id
 key_name
 project list
-scopes
 created_at
 expires_at
 last_used_at
 revoked_at
-hmac-sha256 secret digest
+hmac-sha256 key digest
+```
+
+Every registered key has the same initial project-scoped capabilities:
+
+```text
+read
+claim
+comment
 ```
 
 Rules:
 
-- The plaintext API key is printed once at creation.
+- No minimum or maximum key-length check is enforced.
+- An empty key is rejected because it cannot form a usable Bearer credential.
+- The value is treated as an opaque exact-match secret.
 - The authority stores only an HMAC-SHA256 digest.
-- The API key is accepted only through `Authorization: Bearer ...`.
-- Query-string API keys are rejected.
-- The default created key has `read` and `comment` scopes.
+- The key is accepted only through `Authorization: Bearer ...`.
+- Query-string keys are rejected.
 - Revocation takes effect on the next request.
-- Project membership and scopes are checked before route handling.
+- Project membership is checked before route handling.
 - A browser cookie is not accepted on port 8788.
-- no API-key value appears in logs, comments, OpenAPI examples, or errors.
+- No API-key value appears in logs, comments, OpenAPI examples, or errors.
+- A duplicate active digest is rejected so one key value cannot resolve to two
+  simultaneous registrations.
 
-### Key generation command
+### Key registration command
 
-Run this command on the authority:
+Interactive registration on the authority:
 
 ```sh
-ao web key create \
+ao web key register \
   --name partner-agent-1 \
   --project makucut \
-  --scope read,comment \
   --expires 30d
 ```
 
-The initial key under implementation:
+The command prompts for the API key with terminal echo disabled. Automation can
+provide stdin instead:
+
+```sh
+printf '%s' "$EXTERNAL_AGENT_KEY" | ao web key register \
+  --name partner-agent-1 \
+  --project makucut \
+  --expires 30d \
+  --stdin
+```
+
+Supported options:
 
 | Option | Required | Behavior |
 | --- | --- | --- |
 | `--name` | yes | human-readable key name |
 | `--project` | yes, repeatable | one or more allowed project IDs |
-| `--scope` | no | defaults to `read,comment` |
-| `--expires` | yes | duration such as `7d`, `30d`, or an ISO-8601 timestamp |
-| `--json` | no | machine-readable creation output |
+| `--expires` | no | optional duration or ISO-8601 expiry |
+| `--stdin` | no | read the key from stdin instead of the hidden prompt |
+| `--json` | no | machine-readable metadata output |
 
-Example output:
+Registration output contains metadata only:
 
 ```text
 key-id: wk_01...
-api-key: ao_key_01...
+name: partner-agent-1
 projects: makucut
-scopes: read,comment
+capabilities: read,claim,comment
 expires-at: 2027-01-09T00:00:00Z
 ```
 
-The plaintext key is not shown by `list` and cannot be recovered. If it is lost,
-revoke the key and create another.
+The supplied key is not echoed by the authority and cannot be retrieved later.
 
 Lifecycle commands:
 
@@ -262,16 +284,21 @@ Lifecycle commands:
 ao web key list
 ao web key list --json
 ao web key revoke wk_01...
+ao web key revoke wk_01... --reason "lost credential"
 ```
 
-The create operation requires:
+The registration operation requires:
 
 - An authority role.
 - A valid `AGENTOPS_ACTOR`.
 - An existing project ID.
-- A supported scope set.
-- An expiry in the future.
+- A non-empty supplied key.
+- An optional expiry in the future.
 - A writable authority route vault.
+
+No key-length rule is enforced. The authority requires a non-empty value that
+can be transported as an HTTP Bearer credential, then authenticates only when
+the exact supplied-key digest matches an active registration.
 
 ## Port 8787 Read-only Web
 
@@ -307,10 +334,11 @@ GET  /api/v1/projects/<project>/work?view=assigned
 GET  /api/v1/projects/<project>/work?q=<search>
 GET  /api/v1/projects/<project>/activity?since=<cursor>
 GET  /api/v1/projects/<project>/tasks/<task-id>
+POST /api/v1/projects/<project>/tasks/<task-id>/claim
 POST /api/v1/projects/<project>/tasks/<task-id>/comments
 ```
 
-The initial write operation is comment creation only.
+The initial write operations are claim and comment.
 
 The API provides:
 
@@ -341,6 +369,11 @@ Illustrative task response:
   },
   "actions": [
     {
+      "name": "claim",
+      "method": "POST",
+      "href": "/api/v1/projects/makucut/tasks/ao-example/claim"
+    },
+    {
       "name": "comment",
       "method": "POST",
       "href": "/api/v1/projects/makucut/tasks/ao-example/comments"
@@ -348,6 +381,29 @@ Illustrative task response:
   ]
 }
 ```
+
+## Claim Contract
+
+Server rules:
+
+- Authenticate the API key first.
+- Require the requested project in the key registration.
+- Require the task to be `external_visible: true`.
+- Require task metadata `external_claimable: true`.
+- Require a first-level `subtask` whose parent is a human main.
+- Reject human main, private, internal, closed, and blocked tasks.
+- Reject a live claim by another actor.
+- Use the authority's guarded update path for one atomic winner.
+- Treat a repeated claim by the same key ID as idempotent.
+- Set actor to `web-key:<key-id>`.
+- Set the visible worker signature to
+  `external-api/<key-name>@<authority-display-name>`.
+- Set the normal task assignee and work-start metadata.
+- Do not create or expose a session route for the API key.
+- Return the updated task URL without exposing route or session state.
+
+The claim action changes assignment and work state. It does not grant closure,
+release, result, inheritance, dispatch, or project-administration capability.
 
 ## Comment Contract
 
@@ -363,14 +419,14 @@ Server rules:
 
 - Authenticate the API key first.
 - Require project and task visibility.
-- Require the `comment` scope.
+- Require the `comment` capability.
 - Reject blank or oversized text.
 - Require an idempotency key.
 - Write one normal authority audit comment.
 - Mark actor as `web-key:<key-id>`.
 - Mark comment visibility as external.
 - Return the created comment and a stable task link.
-- never create a task, claim, result, verdict, or closure record.
+- Never create a task, result, verdict, or closure record.
 
 ## Service Command
 
@@ -391,7 +447,7 @@ validates:
 - Read and write applications load separately.
 - API-key storage is readable.
 - At least one project is configured.
-- the route vault is writable by the authority user.
+- The route vault is writable by the authority user.
 
 External port mapping is intentionally absent from this command.
 
@@ -445,12 +501,15 @@ Files:
 
 Work:
 
-- Store key IDs, names, project scopes, secret digests, expiry, and revocation.
+- Store key IDs, names, project lists, key digests, expiry, and revocation.
 - Implement Bearer parsing and constant-time digest checks.
-- Implement `read,comment` scope checks.
+- Do not enforce a key-length rule.
+- Grant every active registration the fixed `read,claim,comment` capabilities
+  inside its configured projects.
 - Reject cookies and query-string credentials.
-- Add `ao web key create`, `list`, and `revoke`.
-- Print the plaintext key once and never persist it.
+- Add `ao web key register`, `list`, and `revoke`.
+- Read the supplied key from a hidden prompt or stdin.
+- Never echo or persist the plaintext key.
 
 Verification:
 
@@ -460,7 +519,8 @@ python3 scripts/tests/web_key_cases.py
 python3 scripts/tests/route_vault_cases.py
 ```
 
-Expected: the plaintext key prints once, invalid keys fail before routing, and
+Expected: a supplied key of any non-empty Bearer-compatible length registers,
+the plaintext value is never echoed, invalid keys fail before routing, and
 revocation is immediate.
 
 ### Task 3. Implement port 8787
@@ -488,7 +548,7 @@ python3 scripts/tests/web_http_cases.py
 Expected: humans can discover published work without a task ID. Every write
 method returns `405`.
 
-### Task 4. Implement port 8788 read and comment API
+### Task 4. Implement port 8788 read, claim, and comment API
 
 Files:
 
@@ -496,12 +556,15 @@ Files:
 - `scripts/agentops_web_write.py`
 - `scripts/agentops_web_server.py`
 - `scripts/tests/web_api_cases.py`
+- `scripts/tests/web_claim_cases.py`
 - `scripts/tests/web_comment_cases.py`
 
 Work:
 
 - Implement API-key-authenticated project discovery, My Work, search, activity,
   task read, and pagination.
+- Implement atomic claim of external-visible, external-claimable first-level
+  subtasks.
 - Implement idempotent external comment creation.
 - Expose authenticated OpenAPI.
 - Return JSON for every success and error.
@@ -511,11 +574,12 @@ Verification:
 
 ```sh
 python3 scripts/tests/web_api_cases.py
+python3 scripts/tests/web_claim_cases.py
 python3 scripts/tests/web_comment_cases.py
 ```
 
-Expected: one API key can discover, read, and comment without a task ID, login,
-cookie, or browser.
+Expected: one API key can discover, read, claim, and comment without a task ID,
+login, cookie, or browser.
 
 ### Task 5. Integrate the two-listener supervisor
 
@@ -529,7 +593,7 @@ Files:
 Work:
 
 - Add `ao web serve`.
-- Route `ao web key create`, `list`, and `revoke` to the authority.
+- Route `ao web key register`, `list`, and `revoke` to the authority.
 - Start separate read and write applications.
 - Support independent readiness and shutdown.
 - Reject equal ports and invalid binds.
@@ -587,10 +651,10 @@ Files:
 Work:
 
 - Document port 8787 as human read-only HTML.
-- Document port 8788 as Bearer API-key JSON API with read and comment.
+- Document port 8788 as Bearer API-key JSON API with read, claim, and comment.
 - State that humans do not log in or comment through the Web UI.
 - State that external port mapping, DNS, and TLS are outside project scope.
-- keep task IDs as backend URLs and discovery results, never a human workflow
+- Keep task IDs as backend URLs and discovery results, never a human workflow
   requirement.
 
 Verification:
@@ -622,32 +686,41 @@ write UI.
 - Invalid, expired, or revoked API key returns JSON `401`.
 - A cookie-only request returns JSON `401`.
 - A query-string API key is rejected.
-- A `read` key can list projects and read visible tasks.
-- A `read,comment` key can read and create one external comment.
-- A `read,comment` key cannot claim, close, inherit, dispatch, or register
-  projects.
+- A registered key can list projects and read visible tasks.
+- A registered key can claim an eligible external subtask.
+- A registered key can create one external comment.
+- A registered key cannot close, inherit, dispatch, register projects, or submit
+  a result.
 - Duplicate `Idempotency-Key` returns the original result.
 - Hidden task access returns the same generic error as a missing task.
+- Claiming a human main, internal, blocked, closed, or already claimed task
+  returns a stable JSON error.
+- A claim race produces one authoritative winner.
 - Every response is JSON.
 - OpenAPI requires authentication.
 
 ### API-key command
 
-- `ao web key create` succeeds only on or through the authority.
-- The command requires `--name`, `--project`, and `--expires`.
+- `ao web key register` succeeds only on or through the authority.
+- The command requires `--name`, `--project`, and a supplied key from hidden
+  input or stdin.
 - A repeatable `--project` binds more than one allowed project.
-- The default scope set is `read,comment`.
-- The plaintext key appears once in create output.
+- Every registered key receives fixed `read,claim,comment` capabilities.
+- A short, long, prefixed, or unprefixed non-empty key is accepted without a
+  key-length rule.
+- The supplied key is never echoed in output or saved in plaintext.
 - The saved authority state contains only the key ID and digest.
+- Registering the same active key digest twice is rejected.
 - `ao web key list` never prints a secret.
 - `ao web key revoke` invalidates the key on the next API request.
-- A past expiry, unknown project, or unsupported scope fails closed.
+- A blank key, past expiry, or unknown project fails closed.
 
 ### Cross-surface
 
 - A task discovered in the Web UI has a stable URL.
 - A task discovered by API has the same ID and Web URL.
-- An external agent can discover and comment without a task ID from a human.
+- An external agent can discover, claim, and comment without a task ID from a
+  human.
 - A task comment submitted through 8788 is visible on 8787 only when marked
   external.
 - A failure on one listener leaves the other listener's method boundary intact.
@@ -657,10 +730,11 @@ write UI.
 1. Run both listeners on loopback on the authority.
 2. Publish one project and a small set of tasks with `external_visible: true`.
 3. Verify port 8787 through the configured deployment mapping.
-4. Create one API key with `read` and verify API discovery.
-5. Create one API key with `read,comment` and verify an external comment.
-6. Verify the comment on the read-only Web task page.
-7. Keep claim and result scopes disabled.
+4. Register one supplied API key for the project.
+5. Verify API discovery and task reads with that key.
+6. Verify an eligible external subtask can be claimed by that key.
+7. Verify comment creation and its appearance on the read-only Web page.
+8. Keep result submission disabled.
 
 ## Rollback
 
@@ -678,7 +752,7 @@ No rollback operation deletes or rewrites task history.
 | Area | Expected change |
 | --- | --- |
 | Read model and HTML app | Add roughly 500 to 900 lines |
-| API and comment service | Add roughly 500 to 900 lines |
+| API, claim, and comment service | Add roughly 600 to 1,000 lines |
 | API-key state and authentication | Add roughly 250 to 500 lines |
 | Tests | Add roughly 700 to 1,200 lines |
 | Service and deployment templates | Add roughly 150 to 350 lines |
@@ -691,17 +765,20 @@ No rollback operation deletes or rewrites task history.
 2. Port 8787 is anonymous read-only HTML.
 3. Port 8788 is JSON API only.
 4. Port 8788 has no human login, session, cookie, or writable Web UI.
-5. One external agent Bearer API key carries `read` and `comment`.
+5. One registered external agent Bearer API key carries `read`, `claim`, and
+   `comment`.
 6. External mapping, DNS, and transport termination are outside this project's
    implementation scope.
 7. Human main closure remains human-owned.
-8. API keys are created by `ao web key create`, listed by `ao web key list`, and
-   revoked by `ao web key revoke`.
+8. API keys are supplied by the user and registered with `ao web key register`.
+9. The authority does not enforce a key-length rule.
+10. API keys are listed by `ao web key list` and revoked by
+    `ao web key revoke`.
 
 ## Remaining Decisions Before Implementation
 
 1. Choose the first project to publish.
-2. Choose the first API-key name and expiry.
+2. Choose the first API-key name, supplied key source, and optional expiry.
 3. Choose the authority bind address for each listener. Loopback is the
    recommended default.
 4. Confirm that all published task fields use explicit external summaries and
