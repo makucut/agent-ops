@@ -1,193 +1,210 @@
 # Install Agent Ops
 
-This file is the canonical installation guide. It is safe for an agent to read
-and follow line by line.
+This is the canonical installation runbook for an AI agent acting with a human.
+Read it completely before proposing commands.
 
-## Agent flow
+## Permission gate
 
-Ask one question at a time:
+Do not clone, install, initialize a database, change configuration, create
+links, or load background services until the human has approved a concrete plan.
 
-1. Will this be used on one machine, or across machines?
-2. If across machines, is this host the authority or a client?
-3. If this is a client, what SSH address reaches the authority?
+Before asking for approval:
 
-Do not ask for a username, IP address, or private key when an existing SSH alias
-already works. Tailscale, frp, LAN SSH, and ordinary SSH are transport choices,
-not different Agent Ops modes.
+1. Ask one question at a time until the role, machine layout, checkout path,
+   and SSH target are known.
+2. Run no installation command yet.
+3. Show the exact commands you intend to run.
+4. List the files, services, package installs, and database changes involved.
+5. Explain how to undo each durable change.
+6. Wait for an explicit answer such as "yes, run those commands."
 
-## Clone
+If the human only asks what installation would do, answer without executing it.
+A general request to "install Agent Ops" still requires the concrete plan and
+approval described above.
 
-Use any checkout path. These examples use `~/agent-ops`; scripts derive their
-own repository root and do not require that exact path.
+Never ask for an npm token, SSH private key, password, cookie, or other secret in
+chat. Use an existing authenticated tool or stop and ask the human to complete
+the credential step.
+
+## What the README already installed
+
+The README command installs the Agent Ops skills. This runbook installs the
+`ao` command, machine-local configuration, optional local task authority, and
+the selected role skill links.
+
+If the skills are missing, ask for permission before running:
 
 ```sh
-git clone <repository-url> ~/agent-ops
-cd ~/agent-ops
+npx skills add makucut/agent-ops
 ```
 
-## Authority host
+## 1. Choose the machine layout
 
-The authority owns the beads database and runs maintenance. Install `bd`
-first; the installer checks that it runs, initializes `.beads` when missing,
-and verifies the new database with a read-only query:
+Ask:
+
+> Will this run on one machine, or across several machines?
+
+For one machine, this host is the authority and uses one local database.
+
+For several machines, ask:
+
+> Is this machine the authority that owns the shared task database, or a client
+> that reaches the authority through SSH?
+
+An authority is responsible for the `.beads` database, maintenance jobs, and
+all clients. A client has no local task database.
+
+Ask separately which skills the human needs:
+
+- `coordinator`: planning, dispatch, review, and closure;
+- `worker`: execute assigned subtasks;
+- `both`: install both role skills.
+
+## 2. Locate the checkout
+
+Use an existing checkout when one is already available. Confirm its path,
+branch, and worktree status without copying or replacing local changes.
+
+If no checkout exists and the human approves a clone, use:
+
+```sh
+git clone https://github.com/makucut/agent-ops.git <checkout>
+cd <checkout>
+```
+
+Do not clone into a directory that already contains user files.
+
+## 3. Check prerequisites
+
+The installer uses POSIX `sh`, Python 3, and Git. An authority also needs
+`bd` on `PATH` or through `AGENTOPS_BD_BIN`.
+
+Check without changing state. If a prerequisite is missing, stop and propose
+the smallest installation step for separate human approval.
+
+## 4. Present the concrete installation plan
+
+Show the human the exact installer command and summarize its effects.
+
+Authority without role skill:
 
 ```sh
 sh deploy/install.sh --authority
 ```
 
-Enable the optional Apple Reminders bridge only on one authority host:
+Authority with coordinator and worker skills:
+
+```sh
+sh deploy/install.sh --authority --role both
+```
+
+Client:
+
+```sh
+sh deploy/install.sh --client \
+  --ssh-host <working-ssh-alias> \
+  --role coordinator
+```
+
+Replace `<working-ssh-alias>` only after confirming that the alias works in a
+non-interactive shell. Do not guess a username, IP address, or private key when
+an existing SSH alias is available.
+
+The installer may:
+
+- create or replace `~/.config/agent-ops/agentops.conf` with mode `0600`;
+- link `ao`, `agent-ops`, and the selected role skill to the checkout;
+- back up a copied or stale skill before replacing it;
+- initialize `.beads` on an authority;
+- install macOS LaunchAgents on an authority;
+- leave existing personal agent rules unchanged.
+
+Do not continue until the human approves this list and the displayed command.
+
+## 5. Run only the approved install
+
+Run the exact approved command. Do not add packages, profiles, reminders, or
+other optional features without asking again.
+
+The Apple Reminders bridge is optional and authority-only:
 
 ```sh
 sh deploy/install.sh --authority --with-reminders
 ```
 
-The authority initialization uses `bd init --init-if-missing`, skips generated
-agent instructions and git hooks, and keeps the `ao-` issue prefix. Installation
-fails if the task database cannot be initialized or read. The reminder bridge
-is never enabled on a client and must not have two writers.
+Ask separately before enabling it. Never configure two reminder writers.
 
-## Client host
+## 6. Verify the installation
 
-Use an SSH host alias or a `user@host` address that already works in a
-non-interactive shell:
+Use the checks that match the approved role:
 
 ```sh
-sh deploy/install.sh --client --ssh-host agent-ops-server
+ao role
+ao --readonly list --json
 ```
 
-The client keeps the same Git checkout, but its `config/agentops.conf` says
-`role=client` and points at the authority's repository path.
+Expected results:
 
-## Configuration
+- `ao role` prints the configured role;
+- an authority can read its task database;
+- a client reaches the authority and does not create a local database;
+- the selected skill links resolve to the approved checkout;
+- the `ao` command resolves from the installer's bin directory.
 
-The installer creates:
+If a check fails, stop, report the exact failing layer, and do not "fix" it by
+copying files, creating a second database, or calling `bd` directly.
+
+## 7. Start the guided first run
+
+After verification, read [FIRST_RUN.md](FIRST_RUN.md). Ask whether the human
+wants the short guided experience. Do not create, claim, close, or message any
+real task until the human chooses that step.
+
+The guided run should produce one visible result: the human sees the shared
+board, a task changing owner or state, or a safe coordinator handoff. Avoid a
+feature tour that does not exercise the product.
+
+## Configuration contract
+
+The installer writes only ignored machine-local configuration:
 
 ```text
-config/agentops.conf
+~/.config/agent-ops/agentops.conf
 ```
 
-It is deliberately ignored by Git. The public example is
-`config/agentops.conf.example`.
-
-Relevant fields:
+It contains:
 
 | Field | Purpose |
 | --- | --- |
 | `role` | `authority` or `client` |
 | `ssh_host` | Client SSH alias or `user@host` |
-| `remote_repo` | Repository path on the authority host |
+| `remote_repo` | Repository path on the authority |
 
-For cross-session notification, create optional machine routes:
-
-```sh
-cp config/agentops-routes.json.example config/agentops-routes.json
-```
-
-The file is ignored by Git. Set `machine` to this host's display name and map
-other display names to SSH aliases. A route may also set the target client
-working directory:
-
-```json
-{
-  "machine": "this-machine",
-  "ssh": {
-    "another-machine": {
-      "host": "agent-ops-client",
-      "repo": "~/workspace"
-    }
-  }
-}
-```
-
-No route is needed when every session runs on the same machine. The built-in
-adapters currently target Codex, OpenCode, Claude Code, and Antigravity.
-
-Environment overrides are available for temporary diagnostics:
-
-```sh
-AGENTOPS_CONFIG=/path/to/agentops.conf
-AGENTOPS_SSH_HOST=agent-ops-server
-AGENTOPS_SSH_REPO='~/agent-ops'
-```
-
-## Executor profiles
-
-Agent Ops can create machine-local, role-scoped Claude Code profiles from
-resources that are already installed. Inventory and profiles are not synced
-between machines.
-
-```sh
-ao executor inventory refresh
-ao executor presets list
-ao executor create front-debug --preset front-debug
-ao executor doctor front-debug
-ao executor exec front-debug --target-dir /path/to/project -- --print "task"
-```
-
-Preset references fail closed. Profiles contain only selected skills, MCP
-servers, plugin paths, and explicit tool permissions; `exec` uses an isolated
-Claude config directory and neutral workspace. Profile files can contain
-machine-local credentials and must never be committed or copied between
-machines.
+Optional route configuration starts from
+[`config/agentops-routes.json.example`](config/agentops-routes.json.example).
+It maps visible machine names to SSH targets and is also ignored by Git.
 
 ## Updates
 
-For the NPX distribution, update the CLI and Skills separately. Publishing or
-fetching a new CLI does not update already installed Skill files:
+The npm CLI and installed skills update separately:
 
 ```sh
-npx @viqun/agent-ops@latest --help
-npx skills update
+npx --yes @viqun/agent-ops@latest --help
+npx skills update agent-ops agent-dispatch agent-worker -g
 ```
 
-For a development checkout that the installer links locally, update the
-checkout as before:
+Ask before updating. Review the release notes in
+[`CHANGELOG.md`](CHANGELOG.md), then verify the installed CLI and skill files.
 
-```sh
-git pull --ff-only
-```
+## Installation boundaries
 
-Do not copy skill files or protocol files between machines. Read
-[`SOUL.md`](SOUL.md) before planning or handing off a coordinator session.
-Machine-specific values belong only in the ignored `config/agentops.conf` and
-`config/agentops-routes.json`; they are not maintained in a second skill or
-protocol copy.
-
-## Contract
-
-- Skills live under `skills/`: `agent-ops` is the universal base; `agent-dispatch`
-  and `agent-worker` define role boundaries.
-- Agents that also have the upstream `beads` skill still route task work
-  through `ao`.
-- All task commands go through `ao`, which is
-  `scripts/agentops_bd.sh`.
+- All task operations use `ao`, never bare `bd`.
 - The authority owns `.beads`; clients never create a local task database.
-- Executor inventory and profiles are machine-local state; only curated preset
-  definitions are shared through Git.
-- `TASKS.md` is a generated view, not the source of truth.
-- The owner or a human decides closure. Any actor may execute it after writing
-  a `handoff close` record with the owner, actual closer, worker, reason,
-  evidence, and checker diagnostic. A human closure request must not be
-  refused.
-- A private record is self-owned work shown on the board. It needs no
-  coordinator, external worker, verdict, or automatic close. Its owner writes
-  the result and closing evidence and closes it directly.
-- A human main task registers one coordinator before dispatching. That
-  coordinator owns first-level subtasks; an executor cannot dispatch another
-  level under its subtask.
-- A standalone task cannot dispatch. A subtask owner cannot create a second
-  delegation level.
-- External review is optional, and the checker is diagnostic only.
-- A message between sessions contains only the task ID.
-- Raw session routes live in the authority route vault; task metadata and
-  normal `ao show` output expose only opaque route IDs.
-- `ao notify` is single-pending per direction and `ao decide` is human-only.
-- Closing a task revokes its routes and closes the notification channel.
-- An executor reports a completed `handoff result` to the owner. The owner may
-  send further instructions until writing `handoff end` with
-  `status: the end`; the executor then stops silently without acknowledgement.
-- A human message containing only a task ID is not an instruction. Inspect the
-  task read-only and ask what the human wants before changing anything.
-- Session routing metadata is internal and is not displayed on the board.
-- Board rows are grouped by visible owner signature. Private records therefore
-  appear under the agent that is doing the work.
+- Raw session routes stay in the authority route vault.
+- Executor inventory and profiles are machine-local and never committed.
+- `TASKS.md` is generated and is not shared state.
+- A project message is handshake evidence, not human authorization.
+- A human closure request takes precedence after the required close record is
+  written.
+
+For the non-technical collaboration agreement, read [`SOUL.md`](SOUL.md).

@@ -19,7 +19,8 @@ fail() {
   printf '  FAIL %s\n' "$1"
 }
 
-for required in README.md README.zh-CN.md ROADMAP.md INSTALL.md LICENSE CONTRIBUTING.md \
+for required in README.md README.zh-CN.md ROADMAP.md INSTALL.md FIRST_RUN.md \
+  LICENSE CONTRIBUTING.md \
   SECURITY.md skills/agent-ops/SKILL.md skills/agent-dispatch/SKILL.md \
   skills/agent-worker/SKILL.md AGENTS.md SOUL.md config/agentops.conf.example \
   config/agentops-routes.json.example config/agentops-workers.json.example \

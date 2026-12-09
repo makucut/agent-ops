@@ -1,7 +1,7 @@
 {
   "name": "@viqun/agent-ops",
-  "version": "0.3.0",
-  "description": "Agent Ops task coordination CLI",
+  "version": "0.4.0",
+  "description": "Shared task coordination for local AI agents",
   "bin": {
     "ao": "bin/ao.js"
   },
@@ -14,6 +14,10 @@
     "config/agentops-routes.json.example",
     "skills/",
     "deploy/install.sh",
+    "README.md",
+    "README.zh-CN.md",
+    "INSTALL.md",
+    "FIRST_RUN.md",
     "AGENTS.md",
     "CHANGELOG.md",
     "ROADMAP.md",

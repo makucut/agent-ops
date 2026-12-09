@@ -4,6 +4,10 @@ set -euo pipefail
 
 ROOT=$(CDPATH='' cd -- "$(dirname "$0")/../.." && pwd)
 AGENTS="$ROOT/AGENTS.md"
+README="$ROOT/README.md"
+README_ZH="$ROOT/README.zh-CN.md"
+INSTALL="$ROOT/INSTALL.md"
+FIRST_RUN="$ROOT/FIRST_RUN.md"
 BASE_SKILL="$ROOT/skills/agent-ops/SKILL.md"
 DISPATCH_SKILL="$ROOT/skills/agent-dispatch/SKILL.md"
 DISPATCH_CHANGELOG="$ROOT/skills/agent-dispatch/CHANGELOG.md"
@@ -31,6 +35,40 @@ check_size() { # file maximum label
     fail "$3 exceeds $2 lines"
   fi
 }
+
+# Public entry stays short, installs the agent-facing skill package, and hands
+# environment-specific setup to the permission-gated installation runbook.
+[ -f "$README" ] || fail 'README.md is missing'
+[ -f "$README_ZH" ] || fail 'README.zh-CN.md is missing'
+[ -f "$INSTALL" ] || fail 'INSTALL.md is missing'
+[ -f "$FIRST_RUN" ] || fail 'FIRST_RUN.md is missing'
+contains "$README" 'npx skills add makucut/agent-ops' \
+  'README lacks the skill installation command'
+contains "$README" 'INSTALL.md' \
+  'README does not hand installation to the agent guide'
+contains "$README" 'FIRST_RUN.md' \
+  'README does not mention the first-run guide'
+contains "$README_ZH" 'npx skills add makucut/agent-ops' \
+  'Chinese README lacks the skill installation command'
+contains "$README_ZH" 'INSTALL.md' \
+  'Chinese README does not hand installation to the agent guide'
+contains "$INSTALL" 'explicit answer such as "yes, run those commands."' \
+  'INSTALL lacks the explicit human confirmation gate'
+contains "$INSTALL" 'FIRST_RUN.md' \
+  'INSTALL does not link the first-run guide'
+contains "$FIRST_RUN" 'Ask before running even read-only checks' \
+  'FIRST_RUN lacks the read-only permission gate'
+contains "$FIRST_RUN" 'human-decision: false' \
+  'FIRST_RUN does not explain project-message authority'
+for command in 'ao board' 'ao claim' 'ao create' 'ao message ' \
+  'ao notify'; do
+  excludes "$README" "$command" \
+    "README contains detailed workflow command: $command"
+done
+check_size "$README" 80 'README.md'
+check_size "$README_ZH" 80 'README.zh-CN.md'
+check_size "$INSTALL" 230 'INSTALL.md'
+check_size "$FIRST_RUN" 180 'FIRST_RUN.md'
 
 # The universal skill is the self-contained external protocol.
 [ -f "$BASE_SKILL" ] || fail 'agent-ops SKILL.md is missing'

@@ -1,22 +1,18 @@
 # Agent Ops Roadmap
 
-## Current Release
+## Current Release: 0.4.0
 
-The 0.3.0 release focuses on the task channel and isolated Claude workers:
+The 0.4.0 release focuses on project coordination and agent-guided onboarding:
 
-- authority-vault routes and task-only `notify` / `reply`;
-- human gates and pending-notification locks;
-- Claude profiles with a required `agent-ops` + `agent-worker` base;
-- local `low`, `high`, and `max` model-tier maps;
-- `ao workers check` with a ten-minute success cache;
-- gateway/CC Switch auth bridging from the main Claude settings to each
-  isolated executor process.
+- human-main project anchors with registration and coordinator inheritance;
+- signed project messages with non-authoritative semantics;
+- one-hour unordered project-pair locks and explicit reply handling;
+- a concise product README and permission-gated, agent-guided installation;
+- a first-run guide that demonstrates one real coordination outcome.
 
-## Development: Project Coordinator Channels
+## Project Coordinator Channels
 
-Phase 0 and Phase 1 are implemented on the development line. Phase 2 remains
-planned. The 0.3.0 package release is unchanged until these changes are
-published.
+Phase 0 and Phase 1 ship in 0.4.0. Phase 2 remains planned.
 
 ### Human Main Task
 
@@ -120,14 +116,14 @@ approval, or closure record.
 
 ## Delivery Phases
 
-### Phase 0: Project Registry
+### Released in 0.4.0: Project Registry
 
 Implemented `ao project register`, `ao project current`, `ao project list`, and
 `ao project inherit`. Registration stores a canonical root on a human main,
 current-project discovery uses the longest root match, and inheritance reuses
 the existing human-main coordinator route. Lifecycle jobs remain Phase 2.
 
-### Phase 1: Project Messages
+### Released in 0.4.0: Project Messages
 
 Implemented `ao message`, `ao message show`, and `ao message reply`. Envelopes
 are HMAC-signed, top-level messages take one unordered project-pair lock for one
@@ -136,7 +132,7 @@ hour, replies clear the matching lock, and every envelope carries
 `requires-human-approval: true`. The signed transcript is written to both
 human-main project anchors as handshake evidence.
 
-### Phase 2: Activity and Lifecycle
+### Next: Activity and Lifecycle
 
 Connect new task creation to project activity, implement the seven-day inactive
 rule, add explicit retirement, and document migration of existing tasks.

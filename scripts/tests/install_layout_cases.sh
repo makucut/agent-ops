@@ -36,7 +36,7 @@ expect_link() { # path expected label
 }
 
 mkdir -p "$FIXTURE/config" "$HOME_DIR/.codex/skills/agent-ops" "$BIN"
-cp "$ROOT/AGENTS.md" "$ROOT/INSTALL.md" "$FIXTURE/"
+cp "$ROOT/AGENTS.md" "$ROOT/INSTALL.md" "$ROOT/FIRST_RUN.md" "$FIXTURE/"
 cp "$ROOT/config/agentops.conf.example" "$FIXTURE/config/"
 cp -R "$ROOT/scripts" "$ROOT/deploy" "$FIXTURE/"
 mkdir -p "$FIXTURE/skills"
@@ -77,6 +77,12 @@ if run_install; then
 else
   fail "client install exits nonzero"
   sed 's/^/       /' "$TMP/install.out"
+fi
+
+if grep -Fq 'FIRST_RUN.md' "$TMP/install.out"; then
+  ok "client install points the agent to the first-run guide"
+else
+  fail "client install does not mention FIRST_RUN.md"
 fi
 
 expect_link "$HOME_DIR/.codex/skills/agent-ops" "$FIXTURE/skills/agent-ops/SKILL.md" \

@@ -3,6 +3,18 @@
 Skill versions align with the `@viqun/agent-ops` CLI package release that last
 changed this skill.
 
+## 0.4.0 - 2026-12-09
+
+### Added
+
+- Coordinator guidance for human-main project anchors and signed,
+  non-authoritative project handshakes.
+
+### Changed
+
+- Installation now points the human to an agent-guided setup and first-run
+  workflow.
+
 ## 0.3.0 - 2026-12-09
 
 ### Changed

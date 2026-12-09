@@ -233,6 +233,7 @@ printf 'Config: %s\n' "$config"
 printf 'Skill source: %s\n' "$repo_root"
 printf 'Command: %s\n' "$bin_dir/ao"
 printf 'Managed skill installation: use npx skills add from this checkout.\n'
+printf 'Next: ask your agent to read FIRST_RUN.md and guide the first run.\n'
 printf 'This installer is the convenience path for ao and role links.\n'
 
 case ":$PATH:" in

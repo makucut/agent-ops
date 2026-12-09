@@ -2,7 +2,7 @@
 
 All notable changes to `@viqun/agent-ops` are documented here.
 
-## Unreleased
+## 0.4.0 - 2026-12-09
 
 ### Added
 
@@ -13,6 +13,35 @@ All notable changes to `@viqun/agent-ops` are documented here.
   `human-decision: false` / `authority: none` semantics.
 - Handshake evidence on both project main tasks without creating or changing
   task approval, result, or closure state.
+- A permission-gated installation runbook and a linked first-run guide that
+  lets an agent ask about the human's environment before changing anything.
+
+### Changed
+
+- The README is now a concise product entry. It installs the skills with
+  `npx skills add makucut/agent-ops` and asks the human's agent to follow
+  `INSTALL.md` instead of documenting every workflow on the landing page.
+
+### Upgrade and verification
+
+1. Install or refresh the skills:
+
+   ```sh
+   npx skills add makucut/agent-ops
+   ```
+
+2. Ask the agent to read `INSTALL.md`. The agent must present its exact install
+   plan and wait for explicit approval before running it.
+
+3. Verify the CLI package:
+
+   ```sh
+   npx --yes @viqun/agent-ops@0.4.0 --help
+   ```
+
+4. After installation, open `FIRST_RUN.md` and choose one short experience:
+   inspect the board, track one real task, hand work to a worker, or connect two
+   active project coordinators.
 
 ## 0.3.0 - 2026-12-09
 
