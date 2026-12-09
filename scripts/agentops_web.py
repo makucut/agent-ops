@@ -219,7 +219,7 @@ def external_comments(rows):
             {
                 "id": text(row.get("id")),
                 "author": "external collaborator",
-                "text": body[len(EXTERNAL_COMMENT_PREFIX) :],
+                "text": body[len(EXTERNAL_COMMENT_PREFIX) :].rstrip(),
                 "created_at": text(row.get("created_at")),
             }
         )

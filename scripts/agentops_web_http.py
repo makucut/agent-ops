@@ -45,11 +45,14 @@ def make_handler(application):
             except ValueError:
                 length = 0
             if length < 0 or length > application.max_body_bytes:
-                response = WebResponse(
-                    413,
-                    b"Request body is too large.\n",
-                    headers={"Connection": "close"},
-                )
+                if hasattr(application, "request_too_large"):
+                    response = application.request_too_large()
+                else:
+                    response = WebResponse(
+                        413,
+                        b"Request body is too large.\n",
+                        headers={"Connection": "close"},
+                    )
             else:
                 body = self.rfile.read(length) if length else b""
                 response = application.handle(

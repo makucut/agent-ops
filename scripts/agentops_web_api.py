@@ -1,0 +1,449 @@
+#!/usr/bin/env python3
+"""Authenticated JSON application served on port 8788."""
+
+import hashlib
+import json
+import os
+import socket
+from urllib.parse import parse_qs, quote, unquote, urlsplit
+
+import agentops_route_vault as vault
+import agentops_web
+import agentops_web_access
+from agentops_web_http import WebResponse
+
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+class ApiProblem(Exception):
+    def __init__(self, status, code, message):
+        super().__init__(message)
+        self.status = status
+        self.code = code
+        self.message = message
+
+
+def text(value):
+    return str(value or "").strip()
+
+
+def json_response(status, value, headers=None):
+    result_headers = {
+        "Cache-Control": "no-store",
+        "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'",
+    }
+    result_headers.update(headers or {})
+    return WebResponse(
+        status,
+        json.dumps(value, indent=2, sort_keys=True).encode("utf-8") + b"\n",
+        content_type="application/json; charset=utf-8",
+        headers=result_headers,
+    )
+
+
+def error_response(status, code, message, headers=None):
+    result_headers = dict(headers or {})
+    if status == 401:
+        result_headers["WWW-Authenticate"] = "Bearer"
+    return json_response(
+        status,
+        {"error": {"code": code, "message": message}},
+        headers=result_headers,
+    )
+
+
+def bearer_password(headers):
+    authorization = text(headers.get("Authorization"))
+    if not authorization.startswith("Bearer "):
+        raise ApiProblem(401, "unauthorized", "A Bearer work password is required.")
+    password = authorization[len("Bearer ") :]
+    if not password:
+        raise ApiProblem(401, "unauthorized", "A Bearer work password is required.")
+    return password
+
+
+def actions_for(project, issue, access):
+    row = []
+    if agentops_web.task_claimable(project, issue, access_id=access["access_id"]):
+        row.append(
+            {
+                "name": "claim",
+                "method": "POST",
+                "href": "/api/v1/projects/%s/tasks/%s/claim"
+                % (quote(project["project"]), quote(text(issue.get("id")))),
+            }
+        )
+    row.append(
+        {
+            "name": "comment",
+            "method": "POST",
+            "href": "/api/v1/projects/%s/tasks/%s/comments"
+            % (quote(project["project"]), quote(text(issue.get("id")))),
+        }
+    )
+    return row
+
+
+class WriteApplication:
+    max_body_bytes = 64 * 1024
+
+    def __init__(self, client=None, public_web_url=""):
+        self.client = client or agentops_web.BdClient()
+        self.public_web_url = public_web_url
+        self.machine = socket.gethostname()
+
+    def request_too_large(self):
+        return error_response(413, "request_too_large", "The request body is too large.")
+
+    def handle(self, method, raw_path, headers, body):
+        try:
+            access = agentops_web_access.authenticate(bearer_password(headers))
+            if access is None:
+                raise ApiProblem(
+                    401, "unauthorized", "The Bearer work password is not valid."
+                )
+            parsed = urlsplit(raw_path)
+            parts = [unquote(part) for part in parsed.path.split("/") if part]
+            query = parse_qs(parsed.query, keep_blank_values=True)
+            return self._route(method, parts, query, headers, body, access)
+        except ApiProblem as problem:
+            return error_response(problem.status, problem.code, problem.message)
+        except (agentops_web.WebDataError, agentops_web_access.AccessError, vault.VaultError):
+            return error_response(
+                503,
+                "authority_unavailable",
+                "The authority could not complete the request.",
+            )
+
+    def _route(self, method, parts, query, headers, body, access):
+        if len(parts) < 2 or parts[:2] != ["api", "v1"]:
+            raise ApiProblem(404, "not_found", "The requested resource does not exist.")
+        route = parts[2:]
+        if not route:
+            if method not in ("GET", "HEAD"):
+                raise ApiProblem(405, "method_not_allowed", "Method not allowed.")
+            return json_response(
+                200,
+                {
+                    "service": "agent-ops-web-api",
+                    "version": "v1",
+                    "openapi": "/api/v1/openapi.json",
+                },
+            )
+        if route == ["health"]:
+            self._require_method(method, "GET")
+            return json_response(
+                200,
+                {
+                    "status": "ok",
+                    "projects": list(access["projects"]),
+                },
+            )
+        if route == ["me"]:
+            self._require_method(method, "GET")
+            return json_response(200, {"access": access})
+        if route == ["openapi.json"]:
+            self._require_method(method, "GET")
+            return json_response(200, self.openapi())
+        if route == ["projects"]:
+            self._require_method(method, "GET")
+            return self.projects_response(access)
+        if len(route) >= 2 and route[0] == "projects":
+            return self.project_route(
+                method, route[1:], query, headers, body, access
+            )
+        raise ApiProblem(404, "not_found", "The requested resource does not exist.")
+
+    def _require_method(self, method, expected):
+        if method != expected:
+            raise ApiProblem(405, "method_not_allowed", "Method not allowed.")
+
+    def _published_project(self, access, key):
+        projects = agentops_web.load_projects(self.client)
+        project = agentops_web.find_project(projects, key)
+        if project is None or project["project"] not in access["projects"]:
+            raise ApiProblem(
+                404, "not_found", "The requested resource does not exist."
+            )
+        return project
+
+    def _task_context(self, access, project_key, task_id):
+        project = self._published_project(access, project_key)
+        issues = self.client.list_issues()
+        issue = agentops_web.find_public_task(issues, project, task_id)
+        if issue is None:
+            raise ApiProblem(
+                404, "not_found", "The requested resource does not exist."
+            )
+        return project, issue, issues
+
+    def projects_response(self, access):
+        projects = agentops_web.load_projects(self.client)
+        values = [
+            agentops_web.public_project(project, self.public_web_url)
+            for project in projects
+            if project["project"] in access["projects"]
+        ]
+        return json_response(200, {"items": values})
+
+    def project_route(self, method, route, query, headers, body, access):
+        if not route:
+            raise ApiProblem(404, "not_found", "The requested resource does not exist.")
+        project_key = route[0]
+        if len(route) == 1:
+            self._require_method(method, "GET")
+            project = self._published_project(access, project_key)
+            return json_response(
+                200,
+                {"project": agentops_web.public_project(project, self.public_web_url)},
+            )
+        if route[1] in ("work", "activity"):
+            self._require_method(method, "GET")
+            return self.work_response(access, project_key, query, route[1])
+        if len(route) >= 4 and route[1] == "tasks":
+            task_id = route[2]
+            action = route[3]
+            if len(route) == 3:
+                self._require_method(method, "GET")
+                return self.task_response(access, project_key, task_id, headers)
+            if len(route) != 4:
+                raise ApiProblem(
+                    404, "not_found", "The requested resource does not exist."
+                )
+            if action == "claim":
+                self._require_method(method, "POST")
+                return self.claim_response(access, project_key, task_id)
+            if action == "comments":
+                self._require_method(method, "POST")
+                return self.comment_response(
+                    access, project_key, task_id, headers, body
+                )
+        if len(route) == 3 and route[1] == "tasks":
+            self._require_method(method, "GET")
+            return self.task_response(access, project_key, route[2], headers)
+        raise ApiProblem(404, "not_found", "The requested resource does not exist.")
+
+    def work_response(self, access, project_key, query, kind):
+        project = self._published_project(access, project_key)
+        issues = self.client.list_issues()
+        rows = [
+            agentops_web.public_task(
+                project, issue, self.public_web_url, access_id=access["access_id"]
+            )
+            for issue in agentops_web.project_tasks(issues, project)
+        ]
+        if kind == "activity":
+            since = text(query.get("since", [""])[0])
+            if since:
+                rows = [row for row in rows if row["updated_at"] > since]
+        else:
+            view = text(query.get("view", [""])[0])
+            if view == "assigned":
+                actor = "web-access:%s" % access["access_id"]
+                assigned_ids = {
+                    text(issue.get("id"))
+                    for issue in issues
+                    if text(issue.get("assignee")) == actor
+                }
+                rows = [row for row in rows if row["id"] in assigned_ids]
+            rows = agentops_web.filter_public_tasks(
+                rows,
+                query=query.get("q", [""])[0],
+                status=query.get("status", [""])[0],
+            )
+        limit = query.get("limit", ["50"])[0]
+        offset = query.get("offset", ["0"])[0]
+        try:
+            page = agentops_web.page_rows(rows, limit=limit, offset=offset)
+        except agentops_web.WebDataError as exc:
+            raise ApiProblem(422, "invalid_request", str(exc)) from exc
+        cursor = page["items"][0]["updated_at"] if page["items"] else None
+        return json_response(
+            200,
+            {
+                "items": page["items"],
+                "next_offset": page["next_offset"],
+                "cursor": cursor,
+            },
+        )
+
+    def task_response(self, access, project_key, task_id, headers):
+        project, issue, _ = self._task_context(access, project_key, task_id)
+        comments = self.client.comments(task_id)
+        public = agentops_web.public_task(
+            project,
+            issue,
+            self.public_web_url,
+            comments=comments,
+            access_id=access["access_id"],
+        )
+        etag = public["etag"]
+        if text(headers.get("If-None-Match")) == etag:
+            return WebResponse(304, b"", headers={"ETag": etag})
+        return json_response(
+            200,
+            {
+                "task": public,
+                "actions": actions_for(project, issue, access),
+            },
+            headers={"ETag": etag},
+        )
+
+    def claim_response(self, access, project_key, task_id):
+        project, issue, issues = self._task_context(access, project_key, task_id)
+        actor = "web-access:%s" % access["access_id"]
+        assignee = text(issue.get("assignee"))
+        if assignee == actor and text(issue.get("status")) == "in_progress":
+            public = agentops_web.public_task(
+                project, issue, self.public_web_url, access_id=access["access_id"]
+            )
+            return json_response(200, {"task": public, "claimed": True})
+        if not agentops_web.task_claimable(
+            project, issue, access_id=access["access_id"]
+        ):
+            raise ApiProblem(
+                409,
+                "claim_unavailable",
+                "This task cannot be claimed by the current work password.",
+            )
+        worker = "external-access/%s@%s" % (access["name"], self.machine)
+        started_at = vault.now_utc()
+        process = self.client.run(
+            [
+                "update",
+                task_id,
+                "--claim",
+                "--set-metadata",
+                "worker=%s" % worker,
+                "--set-metadata",
+                "worker_client=external",
+                "--set-metadata",
+                "worker_machine=%s" % self.machine,
+                "--set-metadata",
+                "worker_actor=%s" % actor,
+                "--set-metadata",
+                "work_started_at=%s" % started_at,
+                "--set-metadata",
+                "last_heartbeat_at=%s" % started_at,
+                "--set-metadata",
+                "web_access_id=%s" % access["access_id"],
+            ],
+            actor=actor,
+        )
+        if process.returncode != 0:
+            raise ApiProblem(
+                409,
+                "claim_unavailable",
+                "Another actor claimed the task or it is no longer claimable.",
+            )
+        updated = self.client.show_issue(task_id)
+        public = agentops_web.public_task(
+            project, updated, self.public_web_url, access_id=access["access_id"]
+        )
+        return json_response(200, {"task": public, "claimed": True})
+
+    def comment_response(self, access, project_key, task_id, headers, body):
+        project, issue, _ = self._task_context(access, project_key, task_id)
+        idempotency_key = text(headers.get("Idempotency-Key"))
+        if not idempotency_key or len(idempotency_key) > 200:
+            raise ApiProblem(
+                422, "invalid_request", "A valid Idempotency-Key header is required."
+            )
+        try:
+            payload = json.loads(body.decode("utf-8") or "{}")
+        except (UnicodeDecodeError, ValueError) as exc:
+            raise ApiProblem(422, "invalid_request", "The request body must be JSON.") from exc
+        if not isinstance(payload, dict):
+            raise ApiProblem(422, "invalid_request", "The request body must be an object.")
+        comment_text = str(payload.get("text") or "").strip()
+        if not comment_text or len(comment_text) > 8000:
+            raise ApiProblem(
+                422,
+                "invalid_request",
+                "Comment text must contain 1 to 8000 characters.",
+            )
+        actor = "web-access:%s" % access["access_id"]
+        cache_digest = hashlib.sha256(
+            json.dumps(
+                [access["access_id"], project["project"], task_id, idempotency_key],
+                separators=(",", ":"),
+            ).encode("utf-8")
+        ).hexdigest()
+
+        def store(value):
+            existing = value["web_idempotency"].get(cache_digest)
+            if isinstance(existing, dict):
+                return existing
+            process = self.client.run(
+                ["comment", task_id, "--stdin"],
+                input_text=agentops_web.EXTERNAL_COMMENT_PREFIX + comment_text + "\n",
+                actor=actor,
+            )
+            if process.returncode != 0:
+                raise ApiProblem(
+                    409,
+                    "comment_unavailable",
+                    "The comment could not be added to this task.",
+                )
+            result = {
+                "comment": {
+                    "id": "ext_" + cache_digest[:20],
+                    "author": "external collaborator",
+                    "text": comment_text,
+                    "created_at": vault.now_utc(),
+                },
+                "task": agentops_web.public_task(
+                    project,
+                    issue,
+                    self.public_web_url,
+                    access_id=access["access_id"],
+                ),
+                "idempotency_key": idempotency_key,
+            }
+            value["web_idempotency"][cache_digest] = result
+            return result
+
+        result = vault.mutate_state(store)
+        return json_response(201, result)
+
+    def openapi(self):
+        security = {"bearerAuth": []}
+        responses = {
+            "200": {"description": "Successful response"},
+            "401": {"description": "Missing or invalid work password"},
+        }
+        return {
+            "openapi": "3.1.0",
+            "info": {
+                "title": "Agent Ops external collaborator API",
+                "version": "1.0.0",
+            },
+            "components": {
+                "securitySchemes": {
+                    "bearerAuth": {
+                        "type": "http",
+                        "scheme": "bearer",
+                    }
+                }
+            },
+            "security": [security],
+            "paths": {
+                "/api/v1/me": {"get": {"security": [security], "responses": responses}},
+                "/api/v1/projects": {
+                    "get": {"security": [security], "responses": responses}
+                },
+                "/api/v1/projects/{project}/work": {
+                    "get": {"security": [security], "responses": responses}
+                },
+                "/api/v1/projects/{project}/tasks/{task_id}": {
+                    "get": {"security": [security], "responses": responses}
+                },
+                "/api/v1/projects/{project}/tasks/{task_id}/claim": {
+                    "post": {"security": [security], "responses": responses}
+                },
+                "/api/v1/projects/{project}/tasks/{task_id}/comments": {
+                    "post": {"security": [security], "responses": responses}
+                },
+            },
+        }
