@@ -5,7 +5,7 @@ set -eu
 usage() {
   cat >&2 <<'EOF'
 Usage:
-  sh deploy/install.sh [--role coordinator|worker|both] --authority [--with-reminders]
+  sh deploy/install.sh [--role coordinator|worker|both] --authority [--with-reminders] [--with-web]
   sh deploy/install.sh [--role coordinator|worker|both] --client \
     --ssh-host <alias-or-user@host> [--remote-repo <path>]
 
@@ -14,6 +14,7 @@ Environment:
   AGENTOPS_SKILLS_DIR      Install the skill into one custom skills directory
   AGENTOPS_BIN_DIR         Override the ao command directory (default: ~/.local/bin)
   AGENTOPS_BACKUP_DIR      Override the backup directory
+  AGENTOPS_WEB_CONFIG      Authority web config (default: ~/.config/agent-ops/web.json)
 EOF
 }
 
@@ -30,6 +31,7 @@ role=
 skill_role=both
 ssh_host=
 with_reminders=0
+with_web=0
 
 while [ "$#" -gt 0 ]; do
   case "$1" in
@@ -61,6 +63,10 @@ while [ "$#" -gt 0 ]; do
       with_reminders=1
       shift
       ;;
+    --with-web)
+      with_web=1
+      shift
+      ;;
     *)
       usage
       exit 2
@@ -82,6 +88,7 @@ case "$role" in
   client)
     [ -n "$ssh_host" ] || die "--client requires --ssh-host."
     [ "$with_reminders" -eq 0 ] || die "Reminders are authority-only."
+    [ "$with_web" -eq 0 ] || die "Web access must run on the authority."
     remote_repo=${remote_repo:-'~/agent-ops'}
     ;;
   *)
@@ -96,6 +103,7 @@ uid_num=$(id -u)
 script_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 repo_root=$(CDPATH='' cd -- "$script_dir/.." && pwd)
 config=${AGENTOPS_CONFIG:-"$HOME/.config/agent-ops/agentops.conf"}
+web_config=${AGENTOPS_WEB_CONFIG:-"$HOME/.config/agent-ops/web.json"}
 skills_dir=${AGENTOPS_SKILLS_DIR:-}
 bin_dir=${AGENTOPS_BIN_DIR:-"$HOME/.local/bin"}
 backup_root=${AGENTOPS_BACKUP_DIR:-"$HOME/.local/state/agent-ops/backups"}
@@ -105,6 +113,10 @@ check_source "$repo_root/skills/agent-ops/SKILL.md"
 check_source "$wrapper"
 check_source "$repo_root/skills/agent-dispatch/SKILL.md"
 check_source "$repo_root/skills/agent-worker/SKILL.md"
+
+if [ "$with_web" -eq 1 ] && [ ! -r "$web_config" ]; then
+  die "Create $web_config from config/agentops-web.example.json before using --with-web."
+fi
 
 if [ "$role" = authority ]; then
   bd_cmd=${AGENTOPS_BD_BIN:-bd}
@@ -247,6 +259,7 @@ launchctl print "gui/$uid_num" >/dev/null
 agents_dir="$HOME/Library/LaunchAgents"
 domain="gui/$uid_num"
 jobs="com.agentops.bd-sync com.agentops.bd-maintenance com.agentops.daily-close"
+web_job="com.agentops.web"
 reminder_job="com.agentops.tasks-reminders.watch"
 
 job_running() {
@@ -255,12 +268,12 @@ job_running() {
 }
 
 if [ "$role" = client ]; then
-  for label in $jobs $reminder_job; do
+  for label in $jobs $web_job $reminder_job; do
     if job_running "$domain/$label"; then
       die "$label is running. Let it finish before changing roles."
     fi
   done
-  for label in $jobs $reminder_job; do
+  for label in $jobs $web_job $reminder_job; do
     launchctl disable "$domain/$label" 2>/dev/null || true
     launchctl bootout "$domain/$label" 2>/dev/null || true
   done
@@ -291,6 +304,10 @@ install_job() {
 for label in $jobs; do
   install_job "$label"
 done
+
+if [ "$with_web" -eq 1 ]; then
+  install_job "$web_job"
+fi
 
 if [ "$with_reminders" -eq 1 ]; then
   AGENTOPS_ROOT="$repo_root" sh "$repo_root/deploy/reminders/build_app.sh"

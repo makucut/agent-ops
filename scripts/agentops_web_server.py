@@ -2,6 +2,8 @@
 """Run the separate read-only and authenticated Agent Ops web listeners."""
 
 import argparse
+import json
+import os
 import signal
 import sys
 import threading
@@ -15,6 +17,9 @@ from agentops_web_read import ReadApplication
 
 class ServerError(Exception):
     """Raised for a user-facing listener configuration error."""
+
+
+DEFAULT_CONFIG = os.path.expanduser("~/.config/agent-ops/web.json")
 
 
 def parse_listener(value):
@@ -39,6 +44,27 @@ def validate_listeners(read_value, write_value):
     if read_port == write_port:
         raise ServerError("read and write listeners must use different ports")
     return (read_host, read_port), (write_host, write_port)
+
+
+def load_config(path):
+    configured = str(path or "").strip()
+    if not configured:
+        return {}
+    configured = os.path.abspath(os.path.expanduser(configured))
+    if not os.path.isfile(configured):
+        raise ServerError("web config not found: %s" % configured)
+    try:
+        with open(configured, encoding="utf-8") as handle:
+            value = json.load(handle)
+    except (OSError, ValueError) as exc:
+        raise ServerError("cannot read web config: %s" % exc) from exc
+    if not isinstance(value, dict):
+        raise ServerError("web config must be a JSON object")
+    allowed = {"read_listen", "write_listen", "public_web_url"}
+    unknown = sorted(set(value) - allowed)
+    if unknown:
+        raise ServerError("unknown web config keys: %s" % ", ".join(unknown))
+    return value
 
 
 def make_server(listener, application):
@@ -99,22 +125,38 @@ class WebService:
 
 def build_parser():
     parser = argparse.ArgumentParser(prog="ao web serve")
-    parser.add_argument("--read-listen", default="127.0.0.1:8787")
-    parser.add_argument("--write-listen", default="127.0.0.1:8788")
-    parser.add_argument("--public-web-url", default="")
+    parser.add_argument("--config")
+    parser.add_argument("--read-listen")
+    parser.add_argument("--write-listen")
+    parser.add_argument("--public-web-url")
     return parser
 
 
 def main(argv=None):
     args = build_parser().parse_args(argv)
     try:
+        config_path = args.config or (
+            DEFAULT_CONFIG if os.path.isfile(DEFAULT_CONFIG) else ""
+        )
+        configured = load_config(config_path)
+        read_listen = args.read_listen or configured.get(
+            "read_listen", "127.0.0.1:8787"
+        )
+        write_listen = args.write_listen or configured.get(
+            "write_listen", "127.0.0.1:8788"
+        )
+        public_web_url = (
+            args.public_web_url
+            if args.public_web_url is not None
+            else configured.get("public_web_url", "")
+        )
         read_listener, write_listener = validate_listeners(
-            args.read_listen, args.write_listen
+            read_listen, write_listen
         )
         service = WebService(
             read_listener,
             write_listener,
-            public_web_url=args.public_web_url,
+            public_web_url=public_web_url,
         )
         service.start()
     except ServerError as exc:

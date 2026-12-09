@@ -2,11 +2,13 @@
 config/agentops.conf
 config/agentops-routes.json
 config/agentops-workers.json
+config/agentops-web.json
 config/*.local
 .env
 .env.*
 *.pem
 *.key
+web-access-profile.json
 
 # Runtime task data
 .beads/

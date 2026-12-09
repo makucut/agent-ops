@@ -12,7 +12,12 @@ import unittest
 
 from web_fixtures import FakeAuthority
 import agentops_web_access
-from agentops_web_server import ServerError, WebService, validate_listeners
+from agentops_web_server import (
+    ServerError,
+    WebService,
+    load_config,
+    validate_listeners,
+)
 
 
 def unused_port():
@@ -55,6 +60,23 @@ class WebServerCases(unittest.TestCase):
             validate_listeners("missing-port", "127.0.0.1:8788")
         with self.assertRaises(ServerError):
             validate_listeners("127.0.0.1:0", "127.0.0.1:70000")
+
+    def test_config_validation(self):
+        config = self.root / "web.json"
+        config.write_text(
+            json.dumps(
+                {
+                    "read_listen": "127.0.0.1:8787",
+                    "write_listen": "127.0.0.1:8788",
+                    "public_web_url": "https://tasks.example",
+                }
+            ),
+            encoding="utf-8",
+        )
+        self.assertEqual(load_config(config)["write_listen"], "127.0.0.1:8788")
+        config.write_text('{"secret": true}', encoding="utf-8")
+        with self.assertRaises(ServerError):
+            load_config(config)
 
     def test_service_keeps_read_and_write_routes_separate(self):
         read_port = unused_port()
