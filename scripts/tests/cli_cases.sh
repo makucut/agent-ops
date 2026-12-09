@@ -520,9 +520,8 @@ RC=$(run_rc client_env \
   "$CLIENT_WRAPPER" private ao-cli)
 expect_rc 0 "$RC" "client private routes with actor"
 if grep -Fq "AGENTOPS_ACTOR='private-actor'" "$SSH_ARGS" &&
-   grep -Fq "'update'" "$SSH_ARGS" &&
-   grep -Fq "kind=private" "$SSH_ARGS" &&
-   grep -Fq "owner=deepseek-flash/opencode@client-a.local" "$SSH_ARGS" &&
+   grep -Fq "'private'" "$SSH_ARGS" &&
+   grep -Fq "AO_OWNER='deepseek-flash/opencode@client-a.local'" "$SSH_ARGS" &&
    ! grep -Fq "worker_session=private-session" "$SSH_ARGS"; then
   ok "client private routes actor and metadata through SSH"
 else

@@ -227,7 +227,7 @@ case "$1" in
 esac
 
 case "$1" in
-    route|register-coordinator|dispatch|private|notify|wait-human|decide|migrate-routes|stats)
+    wait-human|decide|stats)
         command=$1
         shift
         exec "$python_cmd" "$repo_root/scripts/agentops_notify.py" "$command" \
@@ -270,6 +270,12 @@ if [ "$role" = authority ] || [ "$role" = worker ]; then
         route-vault)
             shift
             exec "$python_cmd" scripts/agentops_route_vault.py "$@"
+            ;;
+        route|register-coordinator|dispatch|private|notify|migrate-routes)
+            command=$1
+            shift
+            exec "$python_cmd" "$repo_root/scripts/agentops_notify.py" "$command" \
+                --ao "$script_path" "$@"
             ;;
         show|list|children)
             read_command=$1
