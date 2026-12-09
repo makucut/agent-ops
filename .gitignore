@@ -32,3 +32,18 @@ logs/
 .DS_Store
 .idea/
 .vscode/
+
+# Generated agent integration state
+.agents/
+.codex/
+.claude/
+
+# Local-only operational reports
+/reports/2026-12-09-external-worker-routing-observations.md
+
+# Beads / Dolt files (added by bd init)
+.dolt/
+*.db
+.beads-credential-key
+.beads/proxieddb/
+*.gate.lock*
