@@ -25,7 +25,8 @@ for required in README.md README.zh-CN.md ROADMAP.md INSTALL.md LICENSE CONTRIBU
   config/agentops-routes.json.example config/agentops-workers.json.example \
   deploy/install.sh scripts/agentops_bd.sh scripts/agentops_executor.py \
   scripts/agentops_inherit.py scripts/agentops_notify.py \
-  scripts/agentops_route_vault.py scripts/agentops_show.py \
+  scripts/agentops_project.py scripts/agentops_route_vault.py \
+  scripts/agentops_show.py \
   scripts/agentops_worker_tiers.py scripts/agentops_workers.py \
   scripts/tests/run_all.sh .github/workflows/tests.yml; do
   if [ -f "$required" ]; then
