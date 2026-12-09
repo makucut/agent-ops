@@ -285,13 +285,21 @@ Lifecycle commands:
 ```sh
 ao web access list
 ao web access list --json
-ao web access revoke wa_01...
-ao web access revoke wa_01... --reason "work completed"
+ao web access revoke
+ao web access revoke --reason "work completed"
 ```
 
-Revocation uses the access ID returned by registration, so the owner does not
-need to resend the work password. `ao web access list` shows the active access
-IDs and their project and expiry metadata.
+Revocation prompts for the existing work password with terminal echo disabled,
+then revokes the active registration whose password digest matches exactly.
+No access ID or access name is required. Automation can provide stdin instead:
+
+```sh
+printf '%s' "$WORK_ACCESS_PASSWORD" | ao web access revoke --stdin
+```
+
+A password that does not match an active registration fails without changing
+another access record. `ao web access list` remains available for inspecting
+the resulting access metadata.
 
 The registration operation requires:
 
@@ -539,6 +547,8 @@ Work:
 - Reject cookies and query-string credentials.
 - Add `ao web access register`, `list`, and `revoke`.
 - Read the supplied password from a hidden prompt or stdin.
+- Revoke by matching the supplied password digest against the active access
+  record.
 - Never echo or persist the plaintext password.
 
 Verification:
@@ -751,7 +761,12 @@ write UI.
 - The saved authority state contains only the access ID and digest.
 - Registering the same active password digest twice is rejected.
 - `ao web access list` never prints a password.
-- `ao web access revoke` invalidates the password on the next API request.
+- `ao web access revoke` prompts for the existing password and needs no access
+  ID.
+- `ao web access revoke --stdin` accepts the password through stdin.
+- A revoke command with the exact active password invalidates that password on
+  the next API request.
+- A wrong or unknown password does not revoke another access record.
 - A blank password, past expiry, or unknown project fails closed.
 - `ao web connect <base-url> --name ...` prompts for the password.
 - A failed connect writes no local access profile.
@@ -819,8 +834,8 @@ No rollback operation deletes or rewrites task history.
 8. Work passwords are supplied by the owner and registered with
    `ao web access register`.
 9. The authority does not enforce a password-length rule.
-10. Work passwords are listed with `ao web access list` and revoked with
-    `ao web access revoke`.
+10. Work passwords are listed with `ao web access list` and revoked by
+    submitting the existing password directly to `ao web access revoke`.
 11. A collaborator connects with one `ao web connect` command and a private
     local profile.
 
