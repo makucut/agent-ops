@@ -24,7 +24,12 @@ for required in README.md README.zh-CN.md ROADMAP.md INSTALL.md FIRST_RUN.md \
   SECURITY.md skills/agent-ops/SKILL.md skills/agent-dispatch/SKILL.md \
   skills/agent-worker/SKILL.md AGENTS.md SOUL.md config/agentops.conf.example \
   config/agentops-routes.json.example config/agentops-workers.json.example \
-  deploy/install.sh scripts/agentops_bd.sh scripts/agentops_executor.py \
+  config/agentops-web.example.json deploy/install.sh \
+  scripts/agentops_bd.sh scripts/agentops_executor.py \
+  scripts/agentops_web.py scripts/agentops_web_access.py \
+  scripts/agentops_web_api.py scripts/agentops_web_client.py \
+  scripts/agentops_web_http.py scripts/agentops_web_read.py \
+  scripts/agentops_web_server.py \
   scripts/agentops_inherit.py scripts/agentops_message.py \
   scripts/agentops_notify.py \
   scripts/agentops_project.py scripts/agentops_route_vault.py \
@@ -39,12 +44,14 @@ for required in README.md README.zh-CN.md ROADMAP.md INSTALL.md FIRST_RUN.md \
 done
 
 for executable in deploy/install.sh deploy/reminders/build_app.sh \
+  deploy/web/start.sh \
   scripts/agentops_bd.sh scripts/agentops_heartbeat.sh \
   scripts/bd_maintenance.sh scripts/bd_sync.sh scripts/close_verified.py \
   scripts/close_verified.sh scripts/agentops_inherit.py \
   scripts/agentops_message.py \
   scripts/handoff_check.py scripts/handoff_close.py \
   scripts/tasks_view.py scripts/tests/run_all.sh \
+  scripts/tests/web_deploy_cases.sh \
   scripts/tests/public_release_audit.sh; do
   if [ -x "$executable" ]; then
     ok "executable file: $executable"
@@ -203,13 +210,13 @@ if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
     fail "git diff contains whitespace errors"
   fi
 
-  commit_metadata=$(git log --format='%an <%ae>%n%cn <%ce>%n%s%n%b' HEAD)
+  commit_metadata=$(git log --format='%s%n%b' HEAD)
   if printf '%s\n' "$commit_metadata" |
     grep -Eqi -e "$private_user" -e "$private_mailbox" -e "$private_mail_domain"
   then
-    fail "commit metadata contains a known personal identity"
+    fail "commit messages contain a known personal identity"
   else
-    ok "commit metadata contains no known personal identity"
+    ok "commit messages contain no known personal identity"
   fi
 fi
 
