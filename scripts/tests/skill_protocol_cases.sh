@@ -40,6 +40,10 @@ contains "$BASE_SKILL" 'AGENTOPS_ACTOR' 'agent-ops lacks the audit actor rule'
 contains "$BASE_SKILL" '## Task structure' 'agent-ops lacks task structure'
 contains "$BASE_SKILL" 'ao handoff-inherit' 'agent-ops lacks coordinator inheritance'
 contains "$BASE_SKILL" '```handoff inherit' 'agent-ops lacks the inherit template'
+contains "$BASE_SKILL" '### Multi-project coordination' \
+  'agent-ops lacks multi-project coordination'
+contains "$BASE_SKILL" 'There is no subtask-level inheritance' \
+  'agent-ops permits subtask-level inheritance'
 contains "$BASE_SKILL" 'Three-party session' 'agent-ops lacks the three-party session'
 contains "$BASE_SKILL" 'BRIEF' 'agent-ops lacks the human briefing convention'
 contains "$BASE_SKILL" '## Executor profiles' \
@@ -68,7 +72,7 @@ excludes "$BASE_SKILL" 'For detailed protocol' \
   'agent-ops still delegates to a detailed protocol file'
 excludes "$BASE_SKILL" 'AGENTS.md' \
   'agent-ops references internal project conventions'
-check_size "$BASE_SKILL" 360 'agent-ops SKILL.md'
+check_size "$BASE_SKILL" 350 'agent-ops SKILL.md'
 
 # Coordinator skill owns project and dispatch boundaries without developer rules.
 [ -f "$DISPATCH_SKILL" ] || fail 'agent-dispatch SKILL.md is missing'
@@ -76,6 +80,10 @@ contains "$DISPATCH_SKILL" '## Project boundary' \
   'agent-dispatch lacks project boundary'
 contains "$DISPATCH_SKILL" '## Cross-project authorization' \
   'agent-dispatch lacks cross-project authorization'
+contains "$DISPATCH_SKILL" '## Multi-project coordination' \
+  'agent-dispatch lacks multi-project coordination'
+contains "$DISPATCH_SKILL" 'Coordinator inheritance is main-only' \
+  'agent-dispatch lacks main-only inheritance'
 contains "$DISPATCH_SKILL" '## Coordinator handoff' \
   'agent-dispatch lacks coordinator handoff'
 contains "$DISPATCH_SKILL" 'ao handoff-inherit' \
@@ -112,13 +120,17 @@ else
 fi
 excludes "$DISPATCH_SKILL" 'AGENTS.md' \
   'agent-dispatch references internal project conventions'
-check_size "$DISPATCH_SKILL" 260 'agent-dispatch SKILL.md'
+check_size "$DISPATCH_SKILL" 250 'agent-dispatch SKILL.md'
 
 # Worker skill owns claim, execution, and reporting boundaries.
 [ -f "$WORKER_SKILL" ] || fail 'agent-worker SKILL.md is missing'
 contains "$WORKER_SKILL" 'ao claim' 'agent-worker lacks ao claim'
 contains "$WORKER_SKILL" 'handoff result' 'agent-worker lacks handoff result'
 contains "$WORKER_SKILL" 'allow scope' 'agent-worker lacks allow scope'
+contains "$WORKER_SKILL" 'claim only your assigned first-level subtask' \
+  'agent-worker lacks subtask-only assignment guidance'
+contains "$WORKER_SKILL" 'Do not claim the human main or run' \
+  'agent-worker permits human-main claiming'
 contains "$WORKER_SKILL" '## Three-party session' \
   'agent-worker lacks the three-party session'
 contains "$WORKER_SKILL" 'BRIEF' \
@@ -135,7 +147,7 @@ excludes "$WORKER_SKILL" 'AGENTS.md' \
   'agent-worker references internal project conventions'
 excludes "$WORKER_SKILL" 'ao create' \
   'agent-worker contains the coordinator-only command ao create'
-check_size "$WORKER_SKILL" 140 'agent-worker SKILL.md'
+check_size "$WORKER_SKILL" 115 'agent-worker SKILL.md'
 
 # The developer file is not a second external protocol.
 [ -f "$AGENTS" ] || fail 'internal AGENTS.md is missing'

@@ -58,6 +58,15 @@ An executor cannot use its subtask as another task's parent. A standalone `task`
 cannot dispatch. A `private` record is self-owned, cannot become `main` or
 `subtask`, cannot be dispatched, and does not require an external verdict.
 
+### Multi-project coordination
+
+A human `main` with several participating projects still has one coordinator and
+one first-level `subtask` per project. Each project coordinator is that
+subtask's worker and claims only the subtask. It never claims the main.
+
+`ao handoff-inherit` is main-only and leaves worker routes unchanged. There is no subtask-level inheritance.
+Replace execution through release or a new first-level subtask.
+
 Record hierarchy in metadata:
 
 | Field | Purpose |
@@ -83,14 +92,10 @@ ao heartbeat-safe <id>
 ao handoff-inherit <main-id> --session <new-session-id>
 ```
 
-`board` shows all doing, review, and blocked tasks, the newest eight todo items,
-and the newest five closed items. `ready` lists claimable work. `show` returns
-task context and the latest owner instruction. `claim` records the worker and
-starts the one-hour work window. `release` explains paused work. `comment`
-writes audit evidence. `heartbeat-safe` records safe activity on a long-running
-claim.
-
-Labels are optional filters on `ready` (`--label` or `--label-any`).
+`ready` lists claimable work. `show` returns task context and the latest owner
+instruction. `claim` starts a one-hour work window. `release` records pauses,
+`comment` writes audit evidence, and `heartbeat-safe` refreshes long work.
+Labels filter `ready` with `--label` or `--label-any`.
 
 ## Executor profiles
 
@@ -115,37 +120,27 @@ preset.
 
 ## Receiving a task ID
 
-When a human sends only a task ID without intent, do not claim, close, edit,
-execute, or notify anyone. First inspect it read-only, summarize the state, and
-ask whether the human wants inspection, claim, continuation, delegation,
-release, or closure.
+A human-supplied bare task ID is read-only context. Inspect and summarize it,
+then wait for the human's intent.
 
-A routed agent-to-agent task ID means "read this task." Read the latest owner
-instruction or assignment, then act only when project scope and intent are
-clear. If either is ambiguous, ask the owner instead of guessing. A claim or
-other task-state change is the acknowledgement; a queued message is not.
+A routed agent-to-agent task ID means read the latest owner instruction and act
+when project scope and intent are clear. Ask the owner when either is ambiguous.
+A state change acknowledges work; a queued message does not.
 
 ## Task lifecycle
 
 1. Publish a task with goal, kind, owner, project scope, allowed paths, and
    checkable completion evidence.
-2. Claim it atomically with the visible worker signature.
-3. Keep work inside the recorded scope. Record long-running activity when
-   useful; a five-minute heartbeat is not required.
-4. On completion, write a `handoff result`, then send only the task ID to the
-   owner through the existing client transport.
-5. If work cannot continue, write `handoff release` with the reason and next
-   step.
-6. If a claim remains without result or release for more than one hour,
-   maintenance changes status to `blocked` and keeps the assignee. It never
-   returns work to ready or dispatches automatically.
-7. The owner may write a `handoff instruction`, ask a question, request revision,
-   or end the loop with `handoff end`.
-8. Review is optional. The owner may delegate execution or review, or complete
-   and verify the work directly.
-9. Close only after the owner or human decision and a complete `handoff close`
-   record. A daily verified-close job may close only a final `result status: ok`
-   followed by a matching `PASS` verdict.
+2. Claim it atomically with the visible worker signature and keep work inside
+   the recorded scope.
+3. On completion, write a `handoff result`, then send only the task ID to the
+   owner. When blocked, write `handoff release` with the reason and next step.
+4. A claim without result or release after one hour becomes `blocked` with the
+   assignee retained. Maintenance never reassigns or dispatches automatically.
+5. The owner may request revision or end the loop. Review is optional.
+6. Close only after the owner or human decision and a complete `handoff close`
+   record. A verified-close job requires a final `result status: ok` and a
+   matching `PASS` verdict.
 
 There is no hourly polling, automatic assignment, or automatic reopening. Subagent dispatch uses the platform's built-in agent system, not `ao dispatch`.
 
@@ -157,9 +152,8 @@ history unchanged.
 
 ### Three-party session
 
-`开启三方会话` or `共同调试` means a human, a coordinator, and one executor are
-collaborating through one task. The metadata owner stays `human`; the initiator
-is the coordinator.
+`开启三方会话` or `共同调试` means one human-owned outcome mediated by one
+coordinator and one executor. Metadata owner remains `human`.
 
 | Session role | Task fields |
 | --- | --- |
@@ -167,19 +161,17 @@ is the coordinator.
 | Initiator / coordinator | `coordinator`, `coordinator_actor`, `coordinator_route_id` |
 | Receiver / executor | `worker`, `worker_actor`, `worker_route_id` |
 
-Raw session IDs belong only to the authority route vault. Claim and route
-commands accept `--session`, store it in the vault, and publish only an opaque
-`*_route_id` fingerprint. Never ask another agent for a raw session or put one
-in a comment, task, handoff, or public output.
+Raw session IDs belong only to the authority route vault. Claim and route commands
+accept `--session` and publish only an opaque `*_route_id`. Never put a raw
+session in a comment, task, handoff, or public output.
 
 The executor must claim. Claim is its acknowledgement and work window, not
 ownership or an exclusive lock. Lease expiry alone never requires release,
 `handoff end`, or closure. Release is for stopping work or changing route.
 
-`ao reply` writes the board record first. If the authority has a route and a
-local adapter, it tries to wake the recipient with the task ID; otherwise the
-audit says why and the recipient polls the task. A human participates with
-ordinary `ao comment` or `ao decide`, not `reply`.
+`ao reply` writes the board record first and wakes the recipient when its route
+and adapter are available. Otherwise the audit records why and the recipient
+polls.
 
 `ao notify` creates an authority-generated notification envelope with a
 notification ID, sender and recipient roles, `human-decision: false`, and a
@@ -188,22 +180,19 @@ notify is idempotent and returns `duplicate_suppressed`; it must not invoke the
 adapter again. A pending notification can be answered only by its recipient,
 using `ao reply --to-notification <id>` or the inferred pending ID.
 
-When a human gate is needed, the coordinator runs `ao wait-human <id> --gate
-<name>`. While `communication_state: waiting_human`, agent `notify` and `reply`
-are rejected. The human records the result with `ao decide <id> --decision
-approve|reject|pause --scope <name>`; agent actors cannot use `ao decide`.
+Use `ao wait-human` for a human gate. The human uses ordinary `ao comment` or
+`ao decide`; agents cannot use `ao decide` or notify/reply while waiting.
+`handoff end` stops replies. `ao handoff-close` records the closure decision,
+revokes routes, closes the task, and ends the channel.
 
-`handoff end` ends the conversation and asks the executor to stop replying.
-`ao handoff-close` records the closure decision, revokes authority routes, closes
-the task, and closes the channel. The human or owner decides closure separately.
+Set `communication_only: true` for decision-only threads. Each side includes
+this `BRIEF` convention in substantive updates:
 
-Set `communication_only: true` for decision-only threads. Maintenance keeps
-them in_progress after lease expiry instead of ordinary stale-claim blocking.
-
-Each side should include a short `BRIEF` block in substantive updates:
-`state`, `issue`, `human`, and `next`. The executor sends it through `reply`;
-the coordinator relays it and adds its own briefing. This is a communication
-convention, not a parser requirement or a new command.
+```text
+BRIEF
+state: claimed|running|blocked|done | issue: current problem or none
+human: none or the decision/attention requested | next: next concrete step
+```
 
 ## Task-ID handoff and delivery
 

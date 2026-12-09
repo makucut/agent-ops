@@ -17,6 +17,10 @@ A worker claims and executes only the assigned task within its allow scope. It
 does NOT create or dispatch sub-tasks. If more work is needed, report it in the
 result so the coordinator can decide.
 
+When several projects participate, claim only your assigned first-level subtask.
+The main ID identifies the shared outcome and is not your execution assignment.
+Do not claim the human main or run `ao handoff-inherit`.
+
 The worker is accountable for truthful evidence, not for the owner's closure
 decision. It reports to the owner and remains available for follow-up until the
 owner sends `the end`.
@@ -73,19 +77,13 @@ the human what they want before claiming or editing.
 ## Three-party session
 
 When a human sends a task ID and says this is a three-party or joint-debugging
-session, inspect the task and claim it with your own `AGENTOPS_ACTOR`. Then
-reply through the task channel as work progresses.
-Pass `--session` only as a private input to the authority route vault; it
-returns an opaque route ID. Never expose the raw session in a comment, task,
-handoff, or chat. An audit actor label is not a session route.
+session, inspect the assigned subtask and claim it with your own
+`AGENTOPS_ACTOR`. The main ID is shared context. Do not claim the main.
 
 Your claim is acknowledgement and a work window, not ownership of the human
-task or an exclusive lock. Do not release only because the lease expired. The
-coordinator's `reply` may queue the task ID to your session when your route is
-present; if not, poll the task. A pending notification must be answered only
-once by its recipient. Do not duplicate a notify while a reply is pending. Use
-`ao reply --to-notification <id>` when the coordinator supplies an ID; otherwise
-the pending ID is inferred.
+task or an exclusive lock. Do not release only because the lease expired. Reply
+through the task channel and answer a pending notification once. Follow the
+route and delivery rules in `agent-ops`.
 
 Use a short briefing in each substantive reply:
 
@@ -97,30 +95,21 @@ human: none or the decision/attention requested
 next: next concrete step
 ```
 
-Do not wait for the coordinator to claim the task first. Do not close the task.
-Continue replying until the coordinator sends `handoff end` or the human ends
-the session. Keep the briefing understandable to a non-specialist human; the
-coordinator will relay it.
+Do not close the task. Continue replying until the coordinator sends
+`handoff end` or the human ends the session.
 
 ## Correct examples
 
 ```text
-Correct: Worker receives ao-subtask, reads owner instruction and allow scope,
-claims with model/client@machine, changes only scripts/install.sh, runs the
-acceptance command, writes handoff result with rc=0, and sends only ao-subtask.
+Correct: Claim the assigned subtask, stay within allow scope, run acceptance,
+write a result with rc=0, and send only the subtask ID.
 
-Correct: Worker needs one file in docs/ but allow says scripts/. It stops and
-asks the coordinator for a documented scope change.
+Correct: Stop and request a documented scope change when the work exceeds allow.
 ```
 
 ## Incorrect examples
 
 ```text
-Wrong: claim without reading the owner instruction or allow scope.
-
-Wrong: edit docs/ when allow says scripts/ only.
-
-Wrong: create a follow-up task and send its ID to another worker.
-
-Wrong: run ao handoff-close after writing a passing result.
+Wrong: claim the human main, run `ao handoff-inherit`, edit outside allow,
+create a follow-up task, or close the task.
 ```

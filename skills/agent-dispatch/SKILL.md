@@ -39,6 +39,17 @@ Dispatch outside the current project only through one of these paths:
 Quote or reference the authorization in the `handoff dispatch` comment. If none
 of the three paths applies, stop and ask the human.
 
+## Multi-project coordination
+
+For one human-authorized joint-debugging outcome, keep one human main and create
+one first-level subtask per project. Each project coordinator is that subtask's
+worker and claims only the subtask.
+
+Send the main ID only to the next main coordinator. Send each worker only its
+subtask ID. Coordinator inheritance is main-only and leaves worker routes
+unchanged. There is no subtask-level inheritance. Replace execution through
+release or a new first-level subtask.
+
 ## Coordinator handoff
 
 The coordinator translates the human's outcome into work and makes technical
@@ -67,12 +78,9 @@ session fingerprint, and lookup command. It never contains the raw session ID.
 
 ## Three-party session
 
-Treat `开启三方会话`, `共同调试`, or an equivalent request as a three-party
-session between the human, the coordinator, and one executor. This is a soft
-convention built from `create`, `claim`, and `reply`; it is not a new transport
-or a mandatory state machine.
-
-Role mapping on a human-owned task:
+Treat `开启三方会话`, `共同调试`, or an equivalent request as a soft convention
+among the human, one coordinator, and one executor. Role mapping on a
+human-owned task:
 
 | Session role | Task route |
 | --- | --- |
@@ -80,30 +88,19 @@ Role mapping on a human-owned task:
 | Initiator / coordinator | `coordinator` route |
 | Receiver / executor | `worker` route |
 
-1. Restate the goal and completion evidence briefly in Chinese.
-2. Create a task with project, allow scope, acceptance evidence, and coordinator
-   route metadata.
-3. Send only the task ID to the human. The human passes it to the executor.
-4. Let the executor claim the task. Do not require the coordinator to claim it.
-   Claim with `--session` only to let the authority vault store its opaque
-   route; never request or publish the raw session.
-5. Read each worker reply, then send the human a short briefing.
-6. Continue with `reply` for another round, or write `handoff end` when the
-   conversation is finished. Closure remains the owner or human decision.
+1. Restate the goal and evidence, then create the task with project scope,
+   acceptance evidence, and coordinator route metadata.
+2. Send only the task ID to the human, who passes it to the executor.
+3. Read worker replies and brief the human. Continue with `reply` or write
+   `handoff end`; closure remains the owner or human decision.
 
 The executor's claim is required acknowledgement and starts its work window. It
 does not transfer ownership of the human task or become an exclusive lock. Do
 not ask for release because a lease expired. `handoff end` stops this
 conversation; `ao handoff-close` is a separate closure decision.
 
-`reply` records board evidence first. If the target route and local adapter
-exist, it sends the task ID as a wake-up; if routing is missing or unsupported,
-the audit records that and the recipient polls the task. A pending notification
-accepts only one reply, and a duplicate notify is suppressed until that reply.
-
-Use `ao wait-human` for a human gate. While it is active, do not notify or reply.
-The human records a decision with `ao decide`; agents must not imitate that
-command. Closing with `ao handoff-close` revokes the routes and ends the channel.
+`ao reply` records board evidence first. Notification delivery, human gates, and
+pending-notification rules follow `agent-ops`.
 
 Both sides should include a short human briefing in each significant update:
 
@@ -116,8 +113,7 @@ next: next concrete step
 ```
 
 The executor sends its briefing through `reply`; the coordinator relays it and
-adds its own briefing to the human. If the executor has a direct human channel,
-it may also report directly, but the task reply remains the shared evidence.
+adds its own briefing to the human. The task reply remains the shared evidence.
 
 ## Dispatch flow
 
@@ -234,10 +230,8 @@ diagnostic. A human closure request must not be refused.
 ## Correct examples
 
 ```text
-Correct: Human asks for an Agent Ops installer repair. The coordinator confirms
-project=agent-ops, creates one subtask, allows scripts/ and reports/, sends only
-the task ID, waits for a state change, verifies the acceptance command, and
-closes after recording evidence.
+Correct: The coordinator creates the authorized subtask, sends only its ID,
+waits for a state change, verifies acceptance, and closes after owner approval.
 
 Correct: The coordinator needs a browser test in another project, asks the
 human, receives "yes," quotes that authorization in dispatch, and dispatches.
@@ -246,12 +240,11 @@ human, receives "yes," quotes that authorization in dispatch, and dispatches.
 ## Incorrect examples
 
 ```text
-Wrong: dispatch a worker into project-b after finishing project-a without
-asking the human.
+Wrong: dispatch across projects without explicit human authorization.
 
-Wrong: treat a queued task-ID message as a passing review or worker acceptance.
+Wrong: give the main ID to project workers or use it for worker inheritance.
 
-Wrong: let a worker create a second subtask because more work appeared.
+Wrong: treat a queued message as acceptance or close before the owner decision.
 
-Wrong: close before recording the owner decision, evidence, and close record.
+Wrong: use `ao handoff-inherit` to replace a subtask worker.
 ```
