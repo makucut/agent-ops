@@ -89,6 +89,7 @@ ao claim <id> --worker model/client@machine
 ao release <id> --reason "reason and next step"
 ao comment <id> --stdin
 ao heartbeat-safe <id>
+ao project register|current|list|inherit ...
 ao handoff-inherit <main-id> --session <new-session-id>
 ```
 
@@ -96,6 +97,9 @@ ao handoff-inherit <main-id> --session <new-session-id>
 instruction. `claim` starts a one-hour work window. `release` records pauses,
 `comment` writes audit evidence, and `heartbeat-safe` refreshes long work.
 Labels filter `ready` with `--label` or `--label-any`.
+
+Project anchors are human main tasks with a unique project ID and canonical
+root. Use `ao project current` to resolve the containing project.
 
 ## Executor profiles
 

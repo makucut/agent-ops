@@ -37,6 +37,8 @@ check_size() { # file maximum label
 contains "$BASE_SKILL" '```handoff result' 'agent-ops lacks the result template'
 contains "$BASE_SKILL" 'ao board' 'agent-ops lacks board commands'
 contains "$BASE_SKILL" 'AGENTOPS_ACTOR' 'agent-ops lacks the audit actor rule'
+contains "$BASE_SKILL" 'ao project register|current|list|inherit' \
+  'agent-ops lacks project registry commands'
 contains "$BASE_SKILL" '## Task structure' 'agent-ops lacks task structure'
 contains "$BASE_SKILL" 'ao handoff-inherit' 'agent-ops lacks coordinator inheritance'
 contains "$BASE_SKILL" '```handoff inherit' 'agent-ops lacks the inherit template'
@@ -72,7 +74,7 @@ excludes "$BASE_SKILL" 'For detailed protocol' \
   'agent-ops still delegates to a detailed protocol file'
 excludes "$BASE_SKILL" 'AGENTS.md' \
   'agent-ops references internal project conventions'
-check_size "$BASE_SKILL" 350 'agent-ops SKILL.md'
+check_size "$BASE_SKILL" 355 'agent-ops SKILL.md'
 
 # Coordinator skill owns project and dispatch boundaries without developer rules.
 [ -f "$DISPATCH_SKILL" ] || fail 'agent-dispatch SKILL.md is missing'
@@ -80,6 +82,8 @@ contains "$DISPATCH_SKILL" '## Project boundary' \
   'agent-dispatch lacks project boundary'
 contains "$DISPATCH_SKILL" '## Cross-project authorization' \
   'agent-dispatch lacks cross-project authorization'
+contains "$DISPATCH_SKILL" 'ao project current' \
+  'agent-dispatch lacks project discovery'
 contains "$DISPATCH_SKILL" '## Multi-project coordination' \
   'agent-dispatch lacks multi-project coordination'
 contains "$DISPATCH_SKILL" 'Coordinator inheritance is main-only' \

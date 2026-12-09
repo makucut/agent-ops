@@ -139,6 +139,21 @@ coordinator 在同一个主任务下再建子任务。
 看板在任务标题旁显示 `Kind`。metadata 中显式写的 `kind` 优先；只有 `parent`
 的任务显示为 `subtask`；没有分类的旧任务显示为 `task`。
 
+## 项目注册表
+
+把一个已经存在的人类主任务登记为项目锚点：
+
+```sh
+ao project register makucut --root /path/to/makucut --main ao-main
+ao project current
+ao project list [--active]
+ao project inherit makucut --session <新会话-ID>
+```
+
+登记要求当前 actor 是该主任务已登记的协调者，项目 ID 和 root 都必须唯一。
+`ao project current` 选择包含当前目录的最长 root，`ao project inherit` 复用
+human main 的协调者继承。Phase 0 不包含项目消息、7 天 inactive 转换或退休操作。
+
 ## 协调者交接
 
 协调者会话跑久后，上下文会腐烂。旧协调者先更新路线图，关闭已完成工作，

@@ -24,20 +24,15 @@ authority to route work anywhere else.
 
 The coordinator may register and track work in another project, but it may not
 dispatch a worker into another project by inference. A cross-project dispatch
-requires explicit human authorization.
+requires explicit human authorization. Use `ao project current` to resolve the
+registered anchor for the working directory.
 
 ## Cross-project authorization
 
-Dispatch outside the current project only through one of these paths:
-
-1. The human explicitly instructs the coordinator to dispatch the named work.
-2. The coordinator asks the human and receives an affirmative answer before
-   dispatch.
-3. A pre-registered human-owned task already contains a dispatch instruction
-   naming the target project and authorized scope.
-
-Quote or reference the authorization in the `handoff dispatch` comment. If none
-of the three paths applies, stop and ask the human.
+Dispatch outside the current project when the human explicitly instructs it,
+or when a pre-registered human-owned task names the target project and scope.
+Otherwise ask the human. Quote the authorization in the `handoff dispatch`
+comment.
 
 ## Multi-project coordination
 

@@ -42,7 +42,7 @@ update the project coordinator route without introducing a second route system.
 
 ### Project Discovery
 
-The next CLI surface will include:
+The Phase 0 CLI surface is:
 
 ```sh
 ao project register <project> --root <path> --main <main-id>
@@ -54,6 +54,9 @@ ao project inherit <project> --session <new-session>
 `ao project current` resolves the project from the current directory. Project
 anchors record a canonical root so nested or similarly named checkouts do not
 become ambiguous.
+
+Phase 0 stores and lists `active`, `inactive`, and `retired`; registration
+starts active. Seven-day transitions and explicit retirement remain in Phase 2.
 
 Projects are `active`, `inactive`, or `retired`:
 
@@ -118,8 +121,10 @@ approval, or closure record.
 
 ### Phase 0: Project Registry
 
-Add project registration, root discovery, project listing, active/inactive
-state, and inheritance of the project anchor route. No messaging.
+Add `ao project register`, `ao project current`, `ao project list`, and
+`ao project inherit`. Registration stores a canonical root on a human main,
+current-project discovery uses the longest root match, and inheritance reuses
+the existing human-main coordinator route. No messaging or lifecycle jobs.
 
 ### Phase 1: Project Messages
 

@@ -155,6 +155,22 @@ The board shows `Kind` next to the task. An explicit metadata `kind` wins; a
 task with `parent` is shown as `subtask`; unclassified tasks are shown as
 `task`.
 
+## Project registry
+
+Register an existing human main task as a project anchor:
+
+```sh
+ao project register makucut --root /path/to/makucut --main ao-main
+ao project current
+ao project list [--active]
+ao project inherit makucut --session <new-session-id>
+```
+
+Registration requires the current registered coordinator actor and unique
+project ID and root. `ao project current` selects the longest containing root.
+`ao project inherit` delegates to human-main inheritance. Phase 0 does not add
+project messages, seven-day inactivity transitions, or retirement.
+
 ## Coordinator handoff
 
 Long coordinator sessions eventually lose useful context. The old coordinator
