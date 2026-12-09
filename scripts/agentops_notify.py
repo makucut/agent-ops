@@ -865,11 +865,9 @@ def command_migrate_routes(args):
         client = text(metadata.get("%s_client" % role))
         machine = text(metadata.get("%s_machine" % role))
         if not client or not machine:
-            print(
-                "migrate-routes: %s has a session but no client or machine" % role,
-                file=sys.stderr,
-            )
-            return 2
+            values["%s_route_status" % role] = "unroutable"
+            unset.append("%s_session" % role)
+            continue
         route_id_value = route_vault.store(
             args.issue, role, client, session, machine, actor
         )
