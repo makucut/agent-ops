@@ -48,7 +48,7 @@ project, non-private tasks are visible by default. Private records stay hidden,
 and `external_visible: false` opts a task out. Eligible first-level subtasks
 are claimable by default; `external_claimable: false` opts out. External access
 may claim those subtasks and comment, but cannot claim the human main, inherit,
-dispatch, submit a result, or close work.
+dispatch, submit a result, or close work. Comments on visible tasks are public.
 
 ## Coordinator handoff
 

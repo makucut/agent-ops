@@ -65,7 +65,7 @@ scope, do not guess. Write a release or ask the owner before proceeding.
 - Do NOT modify files outside allowed paths; ask the owner for a scope change.
 - The worker does NOT close the task; closure belongs to the owner or human.
 - The worker does NOT create or dispatch sub-tasks.
-- Do NOT send secrets, tokens, cookies, or private keys in task evidence.
+- Visible task comments are public, so keep task evidence free of secrets.
 - Destructive operations, production changes, paid calls, software installs,
   and remote state changes require explicit owner confirmation.
 - On `handoff end` with `status: the end`, do no further work and send no

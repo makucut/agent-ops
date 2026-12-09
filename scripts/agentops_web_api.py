@@ -458,13 +458,25 @@ class WriteApplication:
                     "get": {"security": [security], "responses": responses}
                 },
                 "/api/v1/projects/{project}/tasks/{task_id}": {
-                    "get": {"security": [security], "responses": responses}
+                    "get": {
+                        "description": (
+                            "Read the task and all comments on the visible task."
+                        ),
+                        "security": [security],
+                        "responses": responses,
+                    }
                 },
                 "/api/v1/projects/{project}/tasks/{task_id}/claim": {
                     "post": {"security": [security], "responses": responses}
                 },
                 "/api/v1/projects/{project}/tasks/{task_id}/comments": {
-                    "post": {"security": [security], "responses": responses}
+                    "post": {
+                        "description": (
+                            "Add a public comment to the visible task."
+                        ),
+                        "security": [security],
+                        "responses": responses,
+                    }
                 },
             },
         }

@@ -92,6 +92,12 @@ class WebApiCases(ApiTestCase):
             "bearer",
         )
         self.assertEqual(document["security"], [{"bearerAuth": []}])
+        self.assertIn(
+            "all comments",
+            document["paths"]["/api/v1/projects/{project}/tasks/{task_id}"]["get"][
+                "description"
+            ],
+        )
 
     def test_revoked_and_expired_passwords_are_rejected(self):
         agentops_web_access.revoke(self.password, "test-actor", reason="done")

@@ -142,6 +142,8 @@ contains "$DISPATCH_SKILL" 'Coordinator inheritance is main-only' \
   'agent-dispatch lacks main-only inheritance'
 contains "$DISPATCH_SKILL" 'External web access is optional' \
   'agent-dispatch lacks external access ownership guidance'
+contains "$DISPATCH_SKILL" 'Comments on visible tasks are public' \
+  'agent-dispatch lacks public-comment guidance'
 contains "$DISPATCH_SKILL" '## Coordinator handoff' \
   'agent-dispatch lacks coordinator handoff'
 contains "$DISPATCH_SKILL" 'ao handoff-inherit' \
@@ -189,6 +191,8 @@ contains "$WORKER_SKILL" 'claim only your assigned first-level subtask' \
   'agent-worker lacks subtask-only assignment guidance'
 contains "$WORKER_SKILL" 'Do not claim the human main or run' \
   'agent-worker permits human-main claiming'
+contains "$WORKER_SKILL" 'Visible task comments are public' \
+  'agent-worker lacks public-comment guidance'
 contains "$WORKER_SKILL" '## Three-party session' \
   'agent-worker lacks the three-party session'
 contains "$WORKER_SKILL" 'BRIEF' \
