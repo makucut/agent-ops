@@ -126,6 +126,9 @@ if not isinstance(metadata, dict):
 if str(metadata.get("kind") or "").strip().lower() == "private":
     print("keep|private task is owner-controlled")
     raise SystemExit(0)
+if str(metadata.get("communication_only") or "").strip().lower() in ("1", "true"):
+    print("keep|communication-only thread is exempt from stale-claim blocking")
+    raise SystemExit(0)
 
 start = parse_time(metadata.get("work_started_at"))
 warning = ""

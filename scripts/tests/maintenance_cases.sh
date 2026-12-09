@@ -172,6 +172,15 @@ else
   fail "private task was changed by maintenance"
 fi
 
+write_case ao-communication \
+  '{"id":"ao-communication","status":"in_progress","assignee":"worker-1","updated_at":"2026-12-07T09:00:00Z","metadata":{"communication_only":true,"work_started_at":"2026-12-07T08:00:00Z"}}' \
+  '[]'
+if run_case ao-communication 2026-12-07T12:00:00Z && [ ! -s "$CALLS" ]; then
+  pass "communication-only thread remains exempt after lease expiry"
+else
+  fail "communication-only thread was stale-blocked"
+fi
+
 write_case ao-m5 \
   '{"id":"ao-m5","status":"in_progress","assignee":"legacy-worker","updated_at":"2026-12-07T09:00:00Z","metadata":{}}' \
   '[]'
