@@ -71,6 +71,7 @@ def load():
             "routes": {},
             "project_messages": {},
             "project_pair_locks": {},
+            "work_accesses": {},
         }
     try:
         with open(path, encoding="utf-8") as handle:
@@ -82,10 +83,13 @@ def load():
     value.setdefault("version", 1)
     value.setdefault("project_messages", {})
     value.setdefault("project_pair_locks", {})
+    value.setdefault("work_accesses", {})
     if not isinstance(value["project_messages"], dict):
         raise VaultError("route vault project_messages must be an object")
     if not isinstance(value["project_pair_locks"], dict):
         raise VaultError("route vault project_pair_locks must be an object")
+    if not isinstance(value["work_accesses"], dict):
+        raise VaultError("route vault work_accesses must be an object")
     return value
 
 

@@ -97,6 +97,10 @@ Usage:
   agentops_bd.sh message <project> --text <text> [--dry-run] [--json]
   agentops_bd.sh message show <message-id> [--json]
   agentops_bd.sh message reply <message-id> --text <text> [--dry-run] [--json]
+  agentops_bd.sh web access register --name <name> --project <project> [...]
+  agentops_bd.sh web access list [--json]
+  agentops_bd.sh web access revoke [--reason <text>] [--stdin]
+  agentops_bd.sh web serve|connect|board|claim|comment [...]
   agentops_bd.sh wait-human <issue-id> --gate <name>
   agentops_bd.sh decide <issue-id> --decision approve|reject|pause [--scope <name>]
   agentops_bd.sh stats
@@ -190,6 +194,15 @@ case "$1" in
             show|-h|--help|help) needs_actor=false ;;
         esac
         ;;
+    web)
+        case "${2:-}:${3:-}" in
+            access:list|access:-h|access:--help|access:help) needs_actor=false ;;
+            serve:*|connect:*|board:*|claim:*|comment:*|open:*|status:*|*) ;;
+        esac
+        case "${2:-}" in
+            serve|connect|board|claim|comment|open|status) needs_actor=false ;;
+        esac
+        ;;
 esac
 
 actor=${AGENTOPS_ACTOR:-}
@@ -200,6 +213,52 @@ if [ "$needs_actor" = true ]; then
             exit 2 ;;
     esac
 fi
+
+web_local_password=0
+web_has_stdin=0
+if [ "$1" = web ]; then
+    case "${2:-}:${3:-}" in
+        access:register|access:revoke) web_local_password=1 ;;
+    esac
+    for web_arg do
+        [ "$web_arg" = --stdin ] && web_has_stdin=1
+    done
+fi
+
+restore_web_tty() {
+    if [ -n "${WEB_TTY_STATE:-}" ]; then
+        stty "$WEB_TTY_STATE" 2>/dev/null || true
+        WEB_TTY_STATE=
+    fi
+}
+
+read_web_password() {
+    web_password=
+    if [ -t 0 ]; then
+        WEB_TTY_STATE=$(stty -g)
+        trap 'restore_web_tty; exit 2' HUP INT TERM
+        stty -echo
+        printf '%s' 'Work permission password: ' >&2
+        if ! IFS= read -r web_password; then
+            restore_web_tty
+            trap - HUP INT TERM
+            printf '\n' >&2
+            echo "Agent Ops: work password input was interrupted" >&2
+            exit 2
+        fi
+        restore_web_tty
+        trap - HUP INT TERM
+        printf '\n' >&2
+    elif ! IFS= read -r web_password; then
+        echo "Agent Ops: work password input was interrupted" >&2
+        exit 2
+    fi
+    if [ -z "$web_password" ]; then
+        echo "Agent Ops: work password must not be empty" >&2
+        exit 2
+    fi
+    printf '%s' "$web_password"
+}
 
 dispatch_has_parent() {
     for arg do
@@ -286,6 +345,19 @@ if [ "$role" = authority ] || [ "$role" = worker ]; then
     bd_cmd=${AGENTOPS_BD_BIN:-bd}
     export AGENTOPS_BD_BIN="$bd_cmd"
     case "$1" in
+        web)
+            shift
+            case "${1:-}" in
+                access)
+                    shift
+                    exec "$python_cmd" "$repo_root/scripts/agentops_web_access.py" "$@"
+                    ;;
+                *)
+                    echo "Agent Ops web: unsupported authority command: ${1:-}" >&2
+                    exit 2
+                    ;;
+            esac
+            ;;
         route-vault)
             shift
             exec "$python_cmd" scripts/agentops_route_vault.py "$@"
@@ -647,9 +719,18 @@ remote="$remote exec /bin/sh ./scripts/agentops_bd.sh --authority"
 for arg do
     remote="$remote $(quote_arg "$arg")"
 done
+if [ "$web_local_password" -eq 1 ] && [ "$web_has_stdin" -eq 0 ]; then
+    remote="$remote '--stdin'"
+fi
 if [ -z "$ssh_host" ]; then
     echo "Agent Ops: set ssh_host in $conf or AGENTOPS_SSH_HOST" >&2
     exit 2
+fi
+if [ "$web_local_password" -eq 1 ] && [ "$web_has_stdin" -eq 0 ]; then
+    read_web_password | ssh -T -o StdinNull=no -o BatchMode=yes -o StrictHostKeyChecking=yes \
+        -o ConnectTimeout=8 -o ServerAliveInterval=15 -o ServerAliveCountMax=2 \
+        -- "$ssh_host" "$remote"
+    exit $?
 fi
 exec ssh -T -o StdinNull=no -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=8 \
     -o ServerAliveInterval=15 -o ServerAliveCountMax=2 -- "$ssh_host" "$remote"
