@@ -22,6 +22,9 @@ All notable changes to `@viqun/agent-ops` are documented here.
   `worker_model`.
 - `ao executor exec --tier <tier>` passes the resolved model and matching
   `--effort` value to Claude.
+- Claude profiles bridge the main profile's gateway base URL and auth token at
+  each launch. CC Switch or other gateway changes apply without copying the
+  main settings file into an isolated profile.
 
 ### Upgrade and verification
 

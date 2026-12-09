@@ -248,6 +248,7 @@ with open(os.environ["FAKE_CLAUDE_EXEC_LOG"], "w", encoding="utf-8") as handle:
                 os.environ.get("ANTHROPIC_AUTH_TOKEN")
                 or os.environ.get("ANTHROPIC_API_KEY")
             ),
+            "base_url_present": bool(os.environ.get("ANTHROPIC_BASE_URL")),
         },
         handle,
         indent=2,
@@ -566,6 +567,7 @@ raise SystemExit(int(os.environ.get("FAKE_CLAUDE_EXEC_RC", "0")))
         self.assertEqual(args[-2:], ["--print", "hello"])
         self.assertNotIn("--dangerously-skip-permissions", args)
         self.assertTrue(record["auth_identity_present"])
+        self.assertTrue(record["base_url_present"])
         self.assertEqual(
             record["config_dir"], os.path.join(profile, "claude-config")
         )

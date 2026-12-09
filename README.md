@@ -301,6 +301,13 @@ Provider authentication can be bridged at launch from the current Claude
 settings with an allowlist; credentials are not copied into the profile or
 displayed.
 
+If the main Claude profile uses CC Switch or another gateway, the profile reads
+the main `~/.claude/settings.json` at each launch and injects the gateway base
+URL and auth token into the isolated Claude process. There is no periodic copy
+of the full settings file: a CC Switch change applies on the next profile
+launch. Tier execution passes an explicit model, so gateway model aliases do
+not need to be written into the profile.
+
 To use a profile through the worker registry, register its launcher on this
 machine:
 

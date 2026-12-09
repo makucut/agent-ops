@@ -266,6 +266,12 @@ ao executor exec frontend-test \
 settings 和中性工作目录。provider 认证可以在启动时按白名单从当前 Claude
 settings 桥接；凭据不会复制进 profile，也不会显示出来。
 
+如果主 Claude profile 使用 CC Switch 或其他 gateway，profile 会在每次启动时
+读取主 `~/.claude/settings.json`，把 gateway base URL 和 auth token 注入隔离的
+Claude 子进程。不会周期性复制整份 settings；CC Switch 的变更会在下一次 profile
+启动时生效。tier 执行会显式传入 model，因此不需要把 gateway 的 model alias
+写进 profile。
+
 要把 profile 接入 worker registry，在本机注册它的启动命令：
 
 ```sh
