@@ -60,7 +60,12 @@ def load_config(path):
         raise ServerError("cannot read web config: %s" % exc) from exc
     if not isinstance(value, dict):
         raise ServerError("web config must be a JSON object")
-    allowed = {"read_listen", "write_listen", "public_web_url"}
+    allowed = {
+        "read_listen",
+        "write_listen",
+        "public_web_url",
+        "public_api_url",
+    }
     unknown = sorted(set(value) - allowed)
     if unknown:
         raise ServerError("unknown web config keys: %s" % ", ".join(unknown))
@@ -78,10 +83,17 @@ def make_server(listener, application):
 
 
 class WebService:
-    def __init__(self, read_listener, write_listener, public_web_url=""):
+    def __init__(
+        self,
+        read_listener,
+        write_listener,
+        public_web_url="",
+        public_api_url="",
+    ):
         self.read_listener = read_listener
         self.write_listener = write_listener
         self.public_web_url = public_web_url
+        self.public_api_url = public_api_url
         self.client = agentops_web.BdClient()
         self.read_server = None
         self.write_server = None
@@ -95,6 +107,7 @@ class WebService:
         write_app = WriteApplication(
             client=self.client,
             public_web_url=self.public_web_url,
+            public_api_url=self.public_api_url,
         )
         self.read_server = make_server(self.read_listener, read_app)
         try:
@@ -129,6 +142,7 @@ def build_parser():
     parser.add_argument("--read-listen")
     parser.add_argument("--write-listen")
     parser.add_argument("--public-web-url")
+    parser.add_argument("--public-api-url")
     return parser
 
 
@@ -150,6 +164,11 @@ def main(argv=None):
             if args.public_web_url is not None
             else configured.get("public_web_url", "")
         )
+        public_api_url = (
+            args.public_api_url
+            if args.public_api_url is not None
+            else configured.get("public_api_url", "")
+        )
         read_listener, write_listener = validate_listeners(
             read_listen, write_listen
         )
@@ -157,6 +176,7 @@ def main(argv=None):
             read_listener,
             write_listener,
             public_web_url=public_web_url,
+            public_api_url=public_api_url,
         )
         service.start()
     except ServerError as exc:

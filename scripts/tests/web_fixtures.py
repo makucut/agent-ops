@@ -248,6 +248,7 @@ class ApiTestCase(unittest.TestCase):
         application = WriteApplication(
             client=agentops_web.BdClient(),
             public_web_url="https://tasks.example",
+            public_api_url="https://api.example",
         )
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(application))
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)

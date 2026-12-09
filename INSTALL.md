@@ -149,7 +149,7 @@ ao web connect <forwarded-api-base-url> --name partner-agent-1
 
 Port `8787` is anonymous read-only HTML. Port `8788` is JSON only and accepts a
 Bearer password with read, claim, and comment permissions. Keep both on loopback.
-Mapping, DNS, and TLS stay outside Agent Ops.
+Their public URLs stay in ignored authority-local config. Mapping, DNS, TLS remain outside Agent Ops.
 
 The owner creates the password outside Agent Ops. Registration and revocation
 prompt locally, route over SSH stdin, and need no authority login. Revocation

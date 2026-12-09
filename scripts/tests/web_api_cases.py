@@ -45,6 +45,14 @@ class WebApiCases(ApiTestCase):
         self.assertEqual(status, 200)
         self.assertEqual(result["task"]["title"], "Shared API contract")
         self.assertEqual(
+            result["task"]["links"]["web"],
+            "https://tasks.example/p/demo/tasks/ao-main.1",
+        )
+        self.assertEqual(
+            result["task"]["links"]["self"],
+            "https://api.example/api/v1/projects/demo/tasks/ao-main.1",
+        )
+        self.assertEqual(
             result["task"]["comments"][0]["text"], "Existing external note."
         )
         self.assertIn(headers["ETag"], ('"%s"' % headers["ETag"].strip('"')))

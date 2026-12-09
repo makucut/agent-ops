@@ -240,7 +240,23 @@ def task_etag(public_row):
     return '"%s"' % digest
 
 
-def public_task(project, issue, web_base_url="", comments=None, access_id=""):
+def public_api_url(base_url, path):
+    base = text(base_url).rstrip("/")
+    if not base:
+        return "/api/v1" + path
+    if base.endswith("/api/v1"):
+        return base + path
+    return base + "/api/v1" + path
+
+
+def public_task(
+    project,
+    issue,
+    web_base_url="",
+    comments=None,
+    access_id="",
+    api_base_url="",
+):
     metadata = metadata_of(issue)
     issue_id = text(issue.get("id"))
     kind = issue_kind(issue)
@@ -266,8 +282,11 @@ def public_task(project, issue, web_base_url="", comments=None, access_id=""):
         "claimable": task_claimable(project, issue, access_id=access_id),
         "links": {
             "web": web_base + web_path if web_base else web_path,
-            "self": "/api/v1/projects/%s/tasks/%s"
-            % (quote(project["project"]), quote(issue_id)),
+            "self": public_api_url(
+                api_base_url,
+                "/projects/%s/tasks/%s"
+                % (quote(project["project"]), quote(issue_id)),
+            ),
         },
     }
     if comments is not None:
@@ -276,7 +295,7 @@ def public_task(project, issue, web_base_url="", comments=None, access_id=""):
     return row
 
 
-def public_project(project, web_base_url=""):
+def public_project(project, web_base_url="", api_base_url=""):
     base = text(web_base_url).rstrip("/")
     path = "/p/%s" % quote(project["slug"])
     return {
@@ -286,7 +305,9 @@ def public_project(project, web_base_url=""):
         "summary": project["summary"],
         "links": {
             "web": base + path if base else path,
-            "self": "/api/v1/projects/%s" % quote(project["project"]),
+            "self": public_api_url(
+                api_base_url, "/projects/%s" % quote(project["project"])
+            ),
         },
     }
 

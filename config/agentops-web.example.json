@@ -1,5 +1,6 @@
 {
   "read_listen": "127.0.0.1:8787",
   "write_listen": "127.0.0.1:8788",
-  "public_web_url": "https://tasks.example.com"
+  "public_web_url": "https://tasks.example.com",
+  "public_api_url": "https://api.example.com"
 }

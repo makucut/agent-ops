@@ -69,6 +69,7 @@ class WebServerCases(unittest.TestCase):
                     "read_listen": "127.0.0.1:8787",
                     "write_listen": "127.0.0.1:8788",
                     "public_web_url": "https://tasks.example",
+                    "public_api_url": "https://api.example",
                 }
             ),
             encoding="utf-8",
@@ -87,6 +88,7 @@ class WebServerCases(unittest.TestCase):
             ("127.0.0.1", read_port),
             ("127.0.0.1", write_port),
             public_web_url="https://tasks.example",
+            public_api_url="https://api.example",
         )
         try:
             service.start()

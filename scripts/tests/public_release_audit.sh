@@ -67,7 +67,7 @@ else
 fi
 
 for ignored in config/agentops.conf config/agentops-routes.json \
-  .beads/tasks.db TASKS.md; do
+  config/agentops-web.json .beads/tasks.db TASKS.md; do
   if git check-ignore -q "$ignored" 2>/dev/null; then
     ok "ignored runtime path: $ignored"
   else

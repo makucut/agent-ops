@@ -88,9 +88,10 @@ def actions_for(project, issue, access):
 class WriteApplication:
     max_body_bytes = 64 * 1024
 
-    def __init__(self, client=None, public_web_url=""):
+    def __init__(self, client=None, public_web_url="", public_api_url=""):
         self.client = client or agentops_web.BdClient()
         self.public_web_url = public_web_url
+        self.public_api_url = public_api_url
         self.machine = socket.gethostname()
 
     def request_too_large(self):
@@ -181,7 +182,9 @@ class WriteApplication:
     def projects_response(self, access):
         projects = agentops_web.load_projects(self.client)
         values = [
-            agentops_web.public_project(project, self.public_web_url)
+            agentops_web.public_project(
+                project, self.public_web_url, self.public_api_url
+            )
             for project in projects
             if project["project"] in access["projects"]
         ]
@@ -196,7 +199,11 @@ class WriteApplication:
             project = self._published_project(access, project_key)
             return json_response(
                 200,
-                {"project": agentops_web.public_project(project, self.public_web_url)},
+                {
+                    "project": agentops_web.public_project(
+                        project, self.public_web_url, self.public_api_url
+                    )
+                },
             )
         if route[1] in ("work", "activity"):
             self._require_method(method, "GET")
@@ -229,7 +236,11 @@ class WriteApplication:
         issues = self.client.list_issues()
         rows = [
             agentops_web.public_task(
-                project, issue, self.public_web_url, access_id=access["access_id"]
+                project,
+                issue,
+                self.public_web_url,
+                access_id=access["access_id"],
+                api_base_url=self.public_api_url,
             )
             for issue in agentops_web.project_tasks(issues, project)
         ]
@@ -277,6 +288,7 @@ class WriteApplication:
             self.public_web_url,
             comments=comments,
             access_id=access["access_id"],
+            api_base_url=self.public_api_url,
         )
         etag = public["etag"]
         if text(headers.get("If-None-Match")) == etag:
@@ -296,7 +308,11 @@ class WriteApplication:
         assignee = text(issue.get("assignee"))
         if assignee == actor and text(issue.get("status")) == "in_progress":
             public = agentops_web.public_task(
-                project, issue, self.public_web_url, access_id=access["access_id"]
+                project,
+                issue,
+                self.public_web_url,
+                access_id=access["access_id"],
+                api_base_url=self.public_api_url,
             )
             return json_response(200, {"task": public, "claimed": True})
         if not agentops_web.task_claimable(
@@ -339,7 +355,11 @@ class WriteApplication:
             )
         updated = self.client.show_issue(task_id)
         public = agentops_web.public_task(
-            project, updated, self.public_web_url, access_id=access["access_id"]
+            project,
+            updated,
+            self.public_web_url,
+            access_id=access["access_id"],
+            api_base_url=self.public_api_url,
         )
         return json_response(200, {"task": public, "claimed": True})
 
@@ -398,6 +418,7 @@ class WriteApplication:
                     issue,
                     self.public_web_url,
                     access_id=access["access_id"],
+                    api_base_url=self.public_api_url,
                 ),
                 "idempotency_key": idempotency_key,
             }

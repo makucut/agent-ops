@@ -38,6 +38,7 @@ with open(sys.argv[1], encoding="utf-8") as handle:
 assert value["read_listen"] == "127.0.0.1:8787"
 assert value["write_listen"] == "127.0.0.1:8788"
 assert value["public_web_url"].startswith("https://")
+assert value["public_api_url"].startswith("https://")
 PY
 then
   ok "example config uses separate loopback listeners"

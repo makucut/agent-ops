@@ -43,6 +43,10 @@ Edit `~/.config/agent-ops/web.json` before starting the service. Keep both bind
 addresses on loopback and let the existing forwarding layer expose them. Do not
 place the work password or its plaintext in this config file.
 
+Set `public_web_url` to the read-only task host and `public_api_url` to the Bearer
+API host. The real authority-local config is ignored by Git. Only generic
+example hosts are committed.
+
 Run the service in the foreground:
 
 ```sh

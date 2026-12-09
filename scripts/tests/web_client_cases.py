@@ -46,6 +46,7 @@ class WebClientCases(unittest.TestCase):
             ("127.0.0.1", read_port),
             ("127.0.0.1", write_port),
             public_web_url="https://tasks.example",
+            public_api_url="https://api.example",
         )
         self.service.start()
         self.api_base = "http://127.0.0.1:%d/api/v1" % write_port

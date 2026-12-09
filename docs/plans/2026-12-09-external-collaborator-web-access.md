@@ -404,8 +404,8 @@ Illustrative task response:
     "status": "open",
     "etag": "\"revision-42\"",
     "links": {
-      "web": "https://<configured-host>/p/makucut/tasks/ao-example",
-      "self": "https://<configured-host>/api/v1/projects/makucut/tasks/ao-example"
+      "web": "https://<task-host>/p/makucut/tasks/ao-example",
+      "self": "https://<api-host>/api/v1/projects/makucut/tasks/ao-example"
     }
   },
   "actions": [
@@ -477,7 +477,8 @@ Proposed command:
 ao web serve \
   --read-listen 127.0.0.1:8787 \
   --write-listen 127.0.0.1:8788 \
-  --public-web-url https://<configured-host>
+  --public-web-url https://<task-host> \
+  --public-api-url https://<api-host>
 ```
 
 The command starts both listeners in one foreground supervisor process. It
@@ -489,6 +490,10 @@ validates:
 - Work-password storage is readable.
 - At least one project is configured.
 - The route vault is writable by the authority user.
+
+The authority-local config may set `public_web_url` and `public_api_url`
+separately. The actual config file stays under `~/.config/agent-ops/` and is
+ignored by Git. Only generic example hosts are published.
 
 External port mapping is intentionally absent from this command.
 

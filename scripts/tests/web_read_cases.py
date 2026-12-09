@@ -164,6 +164,7 @@ class WebReadCases(unittest.TestCase):
             web_base_url="https://task.example",
             comments=client.comments("ao-main.1"),
             access_id="wa_1",
+            api_base_url="https://api.example",
         )
         serialized = json.dumps(row)
         self.assertEqual(row["title"], "Shared API contract")
@@ -180,6 +181,10 @@ class WebReadCases(unittest.TestCase):
         self.assertEqual(
             row["links"]["web"],
             "https://task.example/p/demo/tasks/ao-main.1",
+        )
+        self.assertEqual(
+            row["links"]["self"],
+            "https://api.example/api/v1/projects/demo/tasks/ao-main.1",
         )
 
     def test_filter_and_pagination(self):

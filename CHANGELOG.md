@@ -7,7 +7,8 @@ All notable changes to `@viqun/agent-ops` are documented here.
 ### Added
 
 - Optional authority web service with separate `8787` read-only HTML and
-  `8788` Bearer-authenticated JSON listeners.
+  `8788` Bearer-authenticated JSON listeners, with separate public Web and API
+  host configuration.
 - `ao web access register`, `list`, and `revoke` commands. The owner creates
   the work password outside Agent Ops, the authority stores only an HMAC
   digest, and revocation accepts the existing password by exact match.
