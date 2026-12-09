@@ -139,6 +139,24 @@ Ask for approval before sending a handshake. After approval:
 This option is complete when the human understands the difference between
 project coordination and cross-project authorization.
 
+### Option E: Connect an external collaborator
+
+Use this only when the authority web service is already configured and the
+human wants to test external access. Ask for approval before registering a
+password or starting a listener.
+
+1. Register a password the human created outside the chat with
+   `ao web access register`.
+2. On the collaborator machine, run `ao web connect` against the forwarded API
+   URL. The profile is local and mode `0600`.
+3. Run `ao web board`, then claim only a published first-level external
+   subtask.
+4. Add one external comment and confirm it appears on the read-only task page.
+5. Show that external access has no close, dispatch, inherit, or result action.
+
+This option is complete when the human sees one password support read, claim,
+and comment without SSH or an authority login.
+
 ## 4. Finish with a usable next step
 
 End with one sentence the human can reuse:

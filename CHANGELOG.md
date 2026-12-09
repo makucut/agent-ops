@@ -2,6 +2,57 @@
 
 All notable changes to `@viqun/agent-ops` are documented here.
 
+## 0.5.0 - 2026-12-10
+
+### Added
+
+- Optional authority web service with separate `8787` read-only HTML and
+  `8788` Bearer-authenticated JSON listeners.
+- `ao web access register`, `list`, and `revoke` commands. The owner creates
+  the work password outside Agent Ops, the authority stores only an HMAC
+  digest, and revocation accepts the existing password by exact match.
+- `ao web connect`, `status`, `board`, `claim`, and `comment` commands backed by
+  a private local profile.
+- Authenticated project discovery, task search, activity reads, eligible
+  first-level subtask claims, idempotent external comments, and OpenAPI output.
+- Authority LaunchAgent, web configuration example, deployment notes, and
+  end-to-end offline tests.
+
+### Changed
+
+- Work-password registration and revocation can run from a normal client
+  checkout. The hidden password prompt runs locally and is sent through the
+  existing `ao` SSH stdin route, so no authority login is required.
+
+### Boundaries
+
+- Port `8787` accepts only GET and HEAD and renders public fields.
+- Port `8788` never accepts cookies or query-string passwords.
+- External access cannot close, inherit, dispatch, register projects, release,
+  or submit task results.
+
+### Upgrade and verification
+
+1. Refresh the skills:
+
+   ```sh
+   npx skills update agent-ops agent-dispatch agent-worker -g
+   ```
+
+2. Verify the CLI package:
+
+   ```sh
+   npx --yes @viqun/agent-ops@0.5.0 --help
+   ```
+
+3. Start the authority service only after creating
+   `~/.config/agent-ops/web.json` from
+   [`config/agentops-web.example.json`](config/agentops-web.example.json).
+
+4. Register one password from an ordinary client and verify
+   `ao web connect`, `ao web board`, an eligible claim, and one external
+   comment.
+
 ## 0.4.0 - 2026-12-09
 
 ### Added

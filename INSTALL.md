@@ -134,9 +134,29 @@ sh deploy/install.sh --authority --with-reminders
 
 Ask separately before enabling it. Never configure two reminder writers.
 
-## 6. Verify the installation
+## Optional collaborator web access
 
-Use the checks that match the approved role:
+The service is optional and authority-only. Ask before configuring or starting it.
+
+```sh
+mkdir -p ~/.config/agent-ops
+cp config/agentops-web.example.json ~/.config/agent-ops/web.json
+ao web serve --config ~/.config/agent-ops/web.json
+ao web access register --name partner-agent-1 --project <project> --expires 30d
+ao web access revoke
+ao web connect <forwarded-api-base-url> --name partner-agent-1
+```
+
+Port `8787` is anonymous read-only HTML. Port `8788` is JSON only and accepts a
+Bearer password with read, claim, and comment permissions. Keep both on loopback.
+Mapping, DNS, and TLS stay outside Agent Ops.
+
+The owner creates the password outside Agent Ops. Registration and revocation
+prompt locally, route over SSH stdin, and need no authority login. Revocation
+matches exactly and needs no access ID. After `ao web connect`, the collaborator
+uses its mode-`0600` profile for board, claim, and comment commands.
+
+## 6. Verify the installation
 
 ```sh
 ao role

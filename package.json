@@ -1,6 +1,6 @@
 {
   "name": "@viqun/agent-ops",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Shared task coordination for local AI agents",
   "bin": {
     "ao": "bin/ao.js"
@@ -12,8 +12,12 @@
     "config/agentops.conf.example",
     "config/agentops-workers.json.example",
     "config/agentops-routes.json.example",
+    "config/agentops-web.example.json",
     "skills/",
     "deploy/install.sh",
+    "deploy/README.md",
+    "deploy/web/",
+    "deploy/launchd/com.agentops.web.plist.tmpl",
     "README.md",
     "README.zh-CN.md",
     "INSTALL.md",

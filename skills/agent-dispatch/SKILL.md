@@ -5,7 +5,7 @@ description: >
   Use for project-scoped planning, task creation, dispatch comments, worker
   follow-up, review, and closure.
 metadata:
-  version: "0.4.0"
+  version: "0.5.0"
 ---
 
 # Agent Dispatch
@@ -42,6 +42,12 @@ Send the main ID only to the next main coordinator. Send each worker only its
 subtask ID. Coordinator inheritance is main-only and leaves worker routes
 unchanged. There is no subtask-level inheritance. Replace execution through
 release or a new first-level subtask.
+
+External web access is optional and never changes task ownership. Publish one
+explicit first-level subtask per external participant with
+`external_visible`, `external_claimable`, and a curated `external_summary`.
+External access may claim that subtask and comment, but cannot claim the human
+main, inherit, dispatch, submit a result, or close work.
 
 ## Coordinator handoff
 

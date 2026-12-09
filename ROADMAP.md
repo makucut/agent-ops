@@ -10,6 +10,25 @@ The 0.4.0 release focuses on project coordination and agent-guided onboarding:
 - a concise product README and permission-gated, agent-guided installation;
 - a first-run guide that demonstrates one real coordination outcome.
 
+## Next Release: 0.5.0
+
+The 0.5.0 candidate adds a narrow external collaborator surface:
+
+- authority-local `8787` HTML that exposes only explicitly published tasks;
+- authority-local `8788` JSON with Bearer work-password authentication;
+- read, eligible first-level subtask claim, and external comment operations;
+- owner-registered passwords created outside Agent Ops and revoked by exact
+  password match;
+- local `ao web access` routing, so a normal client can register or revoke a
+  password without logging in to the authority;
+- a one-command collaborator connection that writes a private local profile;
+- explicit boundaries against external closure, dispatch, inheritance, result
+  submission, and project administration.
+
+Public forwarding, DNS, and TLS remain deployment concerns. The service is
+intended for a small single-owner deployment, not an enterprise identity or
+permissions system.
+
 ## Project Coordinator Channels
 
 Phase 0 and Phase 1 ship in 0.4.0. Phase 2 remains planned.

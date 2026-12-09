@@ -18,6 +18,11 @@ It is useful when agents:
 - run on different machines and need one authority instead of several drifting
   task stores.
 
+An optional two-port service lets external collaborators read published work
+without SSH. Their agents can use an owner-issued work password to claim
+eligible external subtasks and comment without gaining closure or dispatch
+authority.
+
 Agent Ops is intentionally small. It provides one authoritative task board,
 signed agent handoffs, project-level coordinator messages, role-scoped worker
 profiles, and an optional audit trail. It does not schedule agents by itself or

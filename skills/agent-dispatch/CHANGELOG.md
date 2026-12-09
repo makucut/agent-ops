@@ -3,6 +3,13 @@
 Skill versions align with the `@viqun/agent-ops` CLI package release that last
 changed this skill.
 
+## 0.5.0 - 2026-12-10
+
+### Added
+
+- Coordinator guidance for publishing explicit external first-level subtasks
+  without exposing human main tasks or internal task ownership.
+
 ## 0.4.0 - 2026-12-09
 
 ### Added

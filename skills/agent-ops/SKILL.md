@@ -93,6 +93,8 @@ ao project register|current|list|inherit ...
 ao message <project> --text "..."
 ao message show <message-id>
 ao message reply <message-id> --text "..."
+ao web access register|list|revoke ...
+ao web serve|connect|status|board|claim|comment ...
 ao handoff-inherit <main-id> --session <new-session-id>
 ```
 
@@ -101,17 +103,25 @@ instruction. `claim` starts a one-hour work window. `release` records pauses,
 `comment` writes audit evidence, and `heartbeat-safe` refreshes long work.
 Labels filter `ready` with `--label` or `--label-any`.
 
-Project anchors are human main tasks with a unique project ID and canonical
-root; `ao project current` resolves the containing project. Project messages
-are signed coordinator handshakes between active projects. A top-level message
-locks the unordered pair for one hour; a reply clears it, and `channel_locked`
-prevents a duplicate wake-up. Envelopes fix `human-decision: false`,
-`authority: none`, and `requires-human-approval: true`. They are not tasks or
-decisions; use the task flow for actual cross-project work.
+Project anchors are human main tasks with a unique project ID and canonical root.
+Project messages are signed coordinator handshakes whose envelopes fix
+`human-decision: false` and `authority: none`. A top-level message locks the
+unordered pair for one hour and `channel_locked` rejects duplicates. Use tasks,
+not messages, for cross-project work.
+
+## External collaborator access
+
+The authority may expose `8787` as anonymous read-only HTML and `8788` as
+JSON-only Bearer access. Publish only tasks with `external_visible` and a
+curated `external_summary`. The owner creates the password outside Agent Ops.
+Registration, list, and exact-match revoke may run locally and route to the
+authority. `ao web connect` writes a mode-`0600` profile for board, claim, and
+comment. External access cannot close, release, submit a result, inherit,
+dispatch, or administer projects. Never expose the password in URLs or Git.
 
 ## Executor profiles
 
-`ao executor` launches a role-scoped Claude Code session from already installed local resources. Refresh inventory before selecting a preset.
+`ao executor` launches a role-scoped Claude Code session from installed local resources.
 
 ```sh
 ao executor inventory refresh
@@ -122,11 +132,10 @@ ao executor exec <name> --target-dir <project> --tier high -- --print "<task>"
 ```
 
 Preset references fail closed. Every profile includes `agent-ops` and
-`agent-worker`; other resources stay minimal. Coordinators choose a profile and
-`low|high|max` tier, never a provider model. The local tier map resolves models;
-`ao workers check` caches a minimal `hi` probe for ten minutes. Exec starts in a
-neutral workspace. Inventory display redacts MCP secrets. Never bypass
-permissions or install resources from a preset.
+`agent-worker`. Coordinators choose a profile and `low|high|max` tier, never a
+provider model. The local tier map resolves models, and `ao workers check` caches
+a minimal probe. Exec starts in a neutral workspace and inventory output redacts
+secrets. Never bypass permissions or install from a preset.
 
 ## Receiving a task ID
 
@@ -149,8 +158,6 @@ is ambiguous. A state change acknowledges work; a queued message does not.
 6. Close only after the owner or human decision and a complete `handoff close`
    record. A verified-close job requires a final `result status: ok` and a
    matching `PASS` verdict.
-
-There is no hourly polling, automatic assignment, or automatic reopening. Subagent dispatch uses the platform's built-in agent system, not `ao dispatch`.
 
 When a human main task needs a new coordinator session, the new coordinator
 runs `ao handoff-inherit`. The old coordinator does not need to be online. The
@@ -177,20 +184,18 @@ The executor must claim. Claim is its acknowledgement and work window, not
 ownership or an exclusive lock. Lease expiry alone never requires release,
 `handoff end`, or closure. Release is for stopping work or changing route.
 
-`ao reply` writes the board record first and wakes the recipient when its route
-and adapter are available. Otherwise the audit records why and the recipient
-polls.
+`ao reply` records board evidence first, then wakes the recipient when its route
+and adapter are available.
 
 `ao notify` creates a signed notification envelope with an ID and sender and
 recipient roles; `human-decision` is false. Each direction allows one pending
 notification. A duplicate returns `duplicate_suppressed` without another
-adapter call. Only its recipient can answer with
-`ao reply --to-notification <id>` or the inferred pending ID.
+adapter call. Only the recipient can answer with `ao reply --to-notification`.
 
 Use `ao wait-human` for a human gate. The human uses ordinary `ao comment` or
 `ao decide`; agents cannot use `ao decide` or notify/reply while waiting.
-`handoff end` stops replies. `ao handoff-close` records the closure decision,
-revokes routes, closes the task, and ends the channel.
+`handoff end` stops replies. `ao handoff-close` records the closure decision and
+closes the channel.
 
 Set `communication_only: true` for decision-only threads. Each side includes
 this `BRIEF` convention in substantive updates:
@@ -334,22 +339,13 @@ status: the end
 
 ## Roles and common boundaries
 
-- Audit evidence belongs in issue comments: dispatch, result, release, verdict,
-  commands, and conclusions.
-- Handoff documents for another role or machine go in a synchronized repository
-  path or `handoffs/`. Project `artifacts/` contains deliverables, not agent
-  audit records.
-- A coordinator is the human's operational delegate for a human main task. It
-  publishes and owns first-level subtasks, reports to the human, and may close
-  the main task. Detailed dispatch behavior belongs to `agent-dispatch`.
-- A worker reports the result on its subtask, sends the task ID to the owner,
-  and continues on later instructions until the owner sends `the end`. Detailed
-  execution behavior belongs to `agent-worker`.
-- A subagent acts within assigned scope and is not independent review. An
-  external reviewer defaults to audit-only; file changes require revision
-  evidence in the verdict.
-- Cross-project dispatch requires explicit human authorization. Destructive
-  operations, production changes, paid calls, software installs, and remote
-  state changes require explicit confirmation.
+- Audit evidence belongs in issue comments. Longer cross-machine documents may
+  go in synchronized `handoffs/`; project `artifacts/` contains deliverables.
+- A coordinator owns first-level subtasks and may close its human main. A worker
+  reports evidence and remains available until the owner ends the channel.
+- A subagent is not independent review. External reviewers default to audit-only;
+  changed files require revision evidence in the verdict.
+- Cross-project dispatch needs explicit human authorization. Destructive,
+  production, paid, install, and remote-state actions need confirmation.
 - Never put secrets, tokens, cookies, or private keys in a task board, report,
   or Git checkout.

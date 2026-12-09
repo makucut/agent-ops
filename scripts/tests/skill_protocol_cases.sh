@@ -54,6 +54,8 @@ contains "$README_ZH" 'INSTALL.md' \
   'Chinese README does not hand installation to the agent guide'
 contains "$INSTALL" 'explicit answer such as "yes, run those commands."' \
   'INSTALL lacks the explicit human confirmation gate'
+contains "$INSTALL" 'ao web access register' \
+  'INSTALL lacks local work-password registration'
 contains "$INSTALL" 'FIRST_RUN.md' \
   'INSTALL does not link the first-run guide'
 contains "$FIRST_RUN" 'Ask before running even read-only checks' \
@@ -79,6 +81,10 @@ contains "$BASE_SKILL" 'ao project register|current|list|inherit' \
   'agent-ops lacks project registry commands'
 contains "$BASE_SKILL" 'ao message <project> --text' \
   'agent-ops lacks project message commands'
+contains "$BASE_SKILL" '## External collaborator access' \
+  'agent-ops lacks external collaborator guidance'
+contains "$BASE_SKILL" 'ao web access register|list|revoke' \
+  'agent-ops lacks work-password commands'
 contains "$BASE_SKILL" 'channel_locked' \
   'agent-ops lacks project message lock semantics'
 contains "$BASE_SKILL" '## Task structure' 'agent-ops lacks task structure'
@@ -134,6 +140,8 @@ contains "$DISPATCH_SKILL" '## Multi-project coordination' \
   'agent-dispatch lacks multi-project coordination'
 contains "$DISPATCH_SKILL" 'Coordinator inheritance is main-only' \
   'agent-dispatch lacks main-only inheritance'
+contains "$DISPATCH_SKILL" 'External web access is optional' \
+  'agent-dispatch lacks external access ownership guidance'
 contains "$DISPATCH_SKILL" '## Coordinator handoff' \
   'agent-dispatch lacks coordinator handoff'
 contains "$DISPATCH_SKILL" 'ao handoff-inherit' \
