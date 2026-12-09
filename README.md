@@ -81,6 +81,11 @@ Updating the Skills does not update the CLI. Publish and verify the npm package
 before updating installed Skills. Read [`SOUL.md`](SOUL.md) for the project's
 non-technical collaboration and reporting agreement.
 
+Release notes and human acceptance checks live in
+[`CHANGELOG.md`](CHANGELOG.md). A CLI release is complete only after a clean
+NPX invocation, an installed-skills update, and the version-specific checks in
+the changelog pass.
+
 ## Daily use
 
 ```sh

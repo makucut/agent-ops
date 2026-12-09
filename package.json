@@ -15,6 +15,7 @@
     "skills/",
     "deploy/install.sh",
     "AGENTS.md",
+    "CHANGELOG.md",
     "SOUL.md"
   ],
   "license": "MIT",

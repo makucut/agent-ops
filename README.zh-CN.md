@@ -72,6 +72,9 @@ npx skills update
 更新 Skills 不会自动更新 CLI。发布顺序是先验证 npm 包，再更新客户端已安装
 的 Skills。非技术约定、协调者职责和汇报方式见 [`SOUL.md`](SOUL.md)。
 
+发布说明和人类验收步骤见 [`CHANGELOG.md`](CHANGELOG.md)。只有 clean NPX 调用、
+已安装 Skills 更新和该版本专属检查都通过后，一次 CLI 发布才算完成。
+
 ## 日常使用
 
 ```sh
