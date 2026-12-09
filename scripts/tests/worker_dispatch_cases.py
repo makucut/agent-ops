@@ -1,0 +1,175 @@
+#!/usr/bin/env python3
+"""Offline tests for profile-and-tier worker dispatch selection."""
+
+import json
+import os
+import pathlib
+import subprocess
+import sys
+import tempfile
+import unittest
+from datetime import datetime, timezone
+
+
+ROOT = pathlib.Path(__file__).resolve().parents[2]
+HELPER = ROOT / "scripts" / "agentops_workers.py"
+
+
+class WorkerDispatchCases(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.root = pathlib.Path(self.temp.name)
+        self.ao = self.root / "ao"
+        self.claude = self.root / "claude"
+        self.log = self.root / "ao.log"
+        self.comment = self.root / "comment.txt"
+        self.worker_log = self.root / "worker.log"
+        self.health = self.root / "health.json"
+        self.config = self.root / "workers.json"
+        self.ao.write_text(
+            "#!/bin/sh\n"
+            "if [ \"$1\" = --readonly ] && [ \"$2\" = show ]; then\n"
+            "  printf '%s\\n' \"$FAKE_ISSUE\"\n"
+            "  exit 0\n"
+            "fi\n"
+            "printf '%s\\n' \"$*\" >>\"$FAKE_AO_LOG\"\n"
+            "if [ \"$1\" = comment ]; then "
+            "{ printf '%s\\n' '---COMMENT---'; cat; } >>\"$FAKE_COMMENT\"; fi\n"
+            "exit 0\n",
+            encoding="utf-8",
+        )
+        self.ao.chmod(0o700)
+        self.claude.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
+        self.claude.chmod(0o700)
+        self.worker = self.root / "worker"
+        self.worker.write_text(
+            "#!/bin/sh\nprintf '%s\\n' \"$*\" >>\"$FAKE_WORKER_LOG\"\n",
+            encoding="utf-8",
+        )
+        self.worker.chmod(0o700)
+        self.write_config()
+        now = datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+        self.health.write_text(
+            json.dumps(
+                {
+                    "version": 1,
+                    "entries": {
+                        "high/deepseek-v4.1-flash": {
+                            "ok": True,
+                            "reason": "ok",
+                            "checked_at": now,
+                        }
+                    },
+                }
+            ),
+            encoding="utf-8",
+        )
+        self.issue = {
+            "id": "ao-x",
+            "title": "profile dispatch",
+            "status": "open",
+            "metadata": {
+                "kind": "subtask",
+                "owner": "owner/codex@machine",
+                "coordinator": "coordinator/codex@machine",
+                "project": "agent-ops",
+                "allow": ["scripts/"],
+                "accept": "dispatch target resolves",
+            },
+        }
+        self.env = os.environ.copy()
+        self.env.update(
+            {
+                "AGENTOPS_ACTOR": "coordinator-actor",
+                "AGENTOPS_AO_BIN": str(self.ao),
+                "AGENTOPS_WORKERS_CONFIG": str(self.config),
+                "AGENTOPS_WORKER_HEALTH": str(self.health),
+                "AGENTOPS_CLAUDE_BIN": str(self.claude),
+                "AGENTOPS_WORKER_CHECK_INTERVAL": "0",
+                "FAKE_ISSUE": json.dumps(self.issue),
+                "FAKE_AO_LOG": str(self.log),
+                "FAKE_COMMENT": str(self.comment),
+                "FAKE_WORKER_LOG": str(self.worker_log),
+            }
+        )
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def write_config(self):
+        self.config.write_text(
+            json.dumps(
+                {
+                    "tiers": {
+                        "low": ["glm-5"],
+                        "high": ["deepseek-v4.1-flash", "glm-5.3-flash"],
+                        "max": ["glm-5.4"],
+                    },
+                    "workers": {
+                        "frontend-test/claude@machine": {
+                            "command": str(self.worker),
+                            "model": "frontend-test",
+                            "client": "claude",
+                            "machine": "machine",
+                            "profile": "frontend-test",
+                            "enabled": True,
+                            "disabled_reason": None,
+                            "disabled_at": None,
+                        }
+                    },
+                }
+            ),
+            encoding="utf-8",
+        )
+
+    def run_dispatch(self, *args):
+        return subprocess.run(
+            [
+                sys.executable,
+                str(HELPER),
+                "dispatch",
+                "ao-x",
+                "--ao",
+                str(self.ao),
+                *args,
+            ],
+            cwd=ROOT,
+            env=self.env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+    def test_profile_and_tier_resolve_model_and_forward_tier(self):
+        result = self.run_dispatch("--profile", "frontend-test", "--tier", "high")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        worker_args = self.worker_log.read_text(encoding="utf-8").strip()
+        self.assertIn("--tier high", worker_args)
+        self.assertIn("Task ID: ao-x", worker_args)
+        updates = self.log.read_text(encoding="utf-8")
+        self.assertIn("worker_profile=frontend-test", updates)
+        self.assertIn("worker_tier=high", updates)
+        self.assertIn("worker_model=deepseek-v4.1-flash", updates)
+        comment = self.comment.read_text(encoding="utf-8")
+        self.assertIn("worker_profile: frontend-test", comment)
+        self.assertIn("worker_tier: high", comment)
+        self.assertIn("worker_model: deepseek-v4.1-flash", comment)
+
+    def test_profile_dispatch_requires_tier(self):
+        result = self.run_dispatch("--profile", "frontend-test")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("profile dispatch requires --tier", result.stderr)
+        self.assertFalse(self.worker_log.exists())
+
+    def test_profile_dispatch_requires_claude_worker(self):
+        self.write_config()
+        data = json.loads(self.config.read_text(encoding="utf-8"))
+        data["workers"]["frontend-test/claude@machine"]["client"] = "opencode"
+        self.config.write_text(json.dumps(data), encoding="utf-8")
+        result = self.run_dispatch("--profile", "frontend-test", "--tier", "high")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("must use a Claude client", result.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

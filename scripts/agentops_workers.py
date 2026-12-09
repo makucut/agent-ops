@@ -139,8 +139,13 @@ def load_registry(path=None):
             data = json.load(handle)
     except (OSError, ValueError) as exc:
         raise CommandError("cannot read worker registry %s: %s" % (path, exc)) from exc
-    if not isinstance(data, dict) or not isinstance(data.get("workers"), dict):
+    if not isinstance(data, dict):
         raise CommandError("worker registry must contain a workers object")
+    if not isinstance(data.get("workers"), dict):
+        if isinstance(data.get("tiers"), dict):
+            data["workers"] = {}
+        else:
+            raise CommandError("worker registry must contain a workers object")
     return data
 
 
@@ -336,7 +341,7 @@ def probe_model(tier, model):
     }
 
 
-def check_workers(args):
+def check_workers(args, quiet=False):
     try:
         tiers = load_tiers()
     except TierConfigError as exc:
@@ -387,19 +392,20 @@ def check_workers(args):
         result["ok"] = result["ok"] and tier_ok
         result["tiers"][tier] = {"ok": tier_ok, "models": rows}
 
-    if args.json:
-        print(json.dumps(result, ensure_ascii=False, indent=2))
-    else:
-        for tier in requested:
-            print("%s:" % tier)
-            for row in result["tiers"][tier]["models"]:
-                marker = "✓" if row["ok"] else "✗"
-                suffix = " cached" if row["cached"] else ""
-                print(
-                    "  %s %s  %s%s"
-                    % (marker, row["model"], row["reason"], suffix)
-                )
-        print("workers check: %s" % ("ok" if result["ok"] else "failed"))
+    if not quiet:
+        if args.json:
+            print(json.dumps(result, ensure_ascii=False, indent=2))
+        else:
+            for tier in requested:
+                print("%s:" % tier)
+                for row in result["tiers"][tier]["models"]:
+                    marker = "✓" if row["ok"] else "✗"
+                    suffix = " cached" if row["cached"] else ""
+                    print(
+                        "  %s %s  %s%s"
+                        % (marker, row["model"], row["reason"], suffix)
+                    )
+            print("workers check: %s" % ("ok" if result["ok"] else "failed"))
     return 0 if result["ok"] else 1
 
 
@@ -571,6 +577,57 @@ def get_worker(registry, signature):
     return row
 
 
+def find_profile_worker(registry, profile, machine=""):
+    profile = text(profile)
+    machine = text(machine)
+    matches = []
+    for signature, row in registry["workers"].items():
+        if not isinstance(row, dict) or row.get("profile") != profile:
+            continue
+        if row.get("enabled") is not True:
+            continue
+        if machine and text(row.get("machine")) != machine:
+            continue
+        matches.append((signature, row))
+    if not matches:
+        raise CommandError("profile worker not found: %s" % (profile or "empty"))
+    if len(matches) > 1:
+        names = ", ".join(signature for signature, _ in matches)
+        raise CommandError(
+            "profile has multiple enabled workers: %s (pass --machine)" % names
+        )
+    signature, row = matches[0]
+    client = text(row.get("client")).lower()
+    if client not in ("claude", "claude-code", "claude-profile"):
+        raise CommandError("profile worker must use a Claude client: %s" % signature)
+    return signature, row
+
+
+def ensure_tier_model(tier):
+    try:
+        tiers = load_tiers()
+    except TierConfigError as exc:
+        raise CommandError(str(exc)) from exc
+    try:
+        models = tier_models(tiers, tier)
+    except TierConfigError as exc:
+        raise CommandError(str(exc)) from exc
+    check_args = argparse.Namespace(tier=tier, no_cache=False, json=False)
+    if check_workers(check_args, quiet=True) != 0:
+        raise CommandError("no healthy model for tier: %s" % tier)
+    health = read_health()
+    now = datetime.now(timezone.utc)
+    for model in models:
+        entry = health["entries"].get("%s/%s" % (tier, model))
+        if (
+            isinstance(entry, dict)
+            and entry.get("ok") is True
+            and health_entry_is_fresh(entry, now)
+        ):
+            return model
+    raise CommandError("no healthy model for tier: %s" % tier)
+
+
 def dispatch_task_kind(issue):
     metadata = metadata_of(issue)
     kind = text(metadata.get("kind")).lower()
@@ -591,10 +648,16 @@ def dispatch_task_kind(issue):
     raise CommandError("task kind cannot be auto dispatched: %s" % (kind or "unknown"))
 
 
-def worker_command(argv, session, message):
+def worker_command(argv, session, message, tier="", profile=""):
     parts = shlex.split(argv)
     if not parts:
         raise CommandError("worker command is empty")
+    if tier:
+        replaced = [part.replace("{tier}", tier) for part in parts]
+        if replaced != parts:
+            parts = replaced
+        elif "--tier" not in parts:
+            parts.extend(["--tier", tier])
     if session:
         parts.extend(["--session", session])
     parts.append(message)
@@ -658,7 +721,7 @@ def redact_session(value, session):
     return value
 
 
-def dispatch_comment(issue_id, metadata, worker):
+def dispatch_comment(issue_id, metadata, worker, dispatch_info=None):
     owner = text(metadata.get("owner")) or text(metadata.get("coordinator")) or "unknown"
     coordinator = text(metadata.get("coordinator")) or owner
     lines = [
@@ -668,6 +731,10 @@ def dispatch_comment(issue_id, metadata, worker):
         "coordinator: %s" % coordinator,
         "worker: %s" % worker,
     ]
+    for key in ("profile", "tier", "model"):
+        value = text((dispatch_info or {}).get(key))
+        if value:
+            lines.append("worker_%s: %s" % (key, value))
     optional = (
         "coordinator_actor",
         "project",
@@ -894,8 +961,35 @@ def command_dispatch(args):
         return 0
 
     registry = load_registry()
-    worker = get_worker(registry, args.worker)
-    model, client, machine = parse_worker_signature(args.worker)
+    worker_arg = text(args.worker)
+    profile = text(args.profile)
+    tier = text(args.tier).lower()
+    if worker_arg and profile:
+        raise CommandError("pass --worker or --profile, not both")
+    if not worker_arg and not profile:
+        raise CommandError("pass --worker or --profile")
+    if profile and not tier:
+        raise CommandError("profile dispatch requires --tier")
+
+    if worker_arg:
+        worker_signature = worker_arg
+        worker = get_worker(registry, worker_signature)
+        profile = profile or text(worker.get("profile"))
+    else:
+        worker_signature, worker = find_profile_worker(
+            registry, profile, text(args.machine)
+        )
+    parsed_model, client, machine = parse_worker_signature(worker_signature)
+    client = text(worker.get("client")) or client
+    machine = text(worker.get("machine")) or machine
+    if not client or not machine:
+        raise CommandError("worker route has no client or machine: %s" % worker_signature)
+
+    selected_model = ""
+    if tier:
+        selected_model = ensure_tier_model(tier)
+    else:
+        selected_model = text(worker.get("model")) or parsed_model
 
     coordinator_session = text(
         args.coordinator_session or os.environ.get("AGENTOPS_SESSION")
@@ -924,6 +1018,11 @@ def command_dispatch(args):
         "worker_machine": machine,
         "last_dispatch_at": now_utc(),
     }
+    if profile:
+        metadata_values["worker_profile"] = profile
+    if tier:
+        metadata_values["worker_tier"] = tier
+        metadata_values["worker_model"] = selected_model
     if worker_route_id:
         metadata_values["worker_route_id"] = worker_route_id
         metadata_values["worker_route_fingerprint"] = worker_route_id[:10] + "..."
@@ -940,13 +1039,28 @@ def command_dispatch(args):
         metadata_values,
         unset=["worker_session", "coordinator_session"],
     )
-    add_comment(ao, args.issue, dispatch_comment(args.issue, metadata, args.worker))
+    dispatch_info = {
+        "profile": profile,
+        "tier": tier,
+        "model": selected_model if tier else "",
+    }
+    add_comment(
+        ao,
+        args.issue,
+        dispatch_comment(args.issue, metadata, worker_signature, dispatch_info),
+    )
 
     message = "Task ID: %s. Read the dispatch comment and execute." % args.issue
-    command_args = worker_command(worker["command"], args.session, message)
+    command_args = worker_command(
+        worker["command"],
+        args.session,
+        message,
+        tier=tier,
+        profile=profile,
+    )
     if args.run_async:
         start_worker_async(command_args)
-        print("dispatched %s to %s asynchronously" % (args.issue, args.worker))
+        print("dispatched %s to %s asynchronously" % (args.issue, worker_signature))
         return 0
 
     timeout = (
@@ -960,7 +1074,7 @@ def command_dispatch(args):
     status = "ok" if rc == 0 else "failed"
     result = [
         "dispatch_from: coordinator",
-        "dispatch_to: %s" % args.worker,
+        "dispatch_to: %s" % worker_signature,
         "dispatch_adapter: %s" % (command_args[0] if command_args else "unknown"),
         "dispatch_rc: %d" % rc,
     ]
@@ -977,12 +1091,12 @@ def command_dispatch(args):
     add_comment(ao, args.issue, "\n".join(result) + "\n")
 
     if rc == 0:
-        print("dispatched %s to %s (rc=0)" % (args.issue, args.worker))
+        print("dispatched %s to %s (rc=0)" % (args.issue, worker_signature))
         return 0
     print(
         "dispatch to %s failed (rc=%d): %s"
         % (
-            args.worker,
+            worker_signature,
             rc,
             redact_session(
                 flat_output(stderr) or flat_output(stdout) or "no output",
@@ -1262,7 +1376,10 @@ def build_parser():
 
     dispatch = subparsers.add_parser("dispatch", help="dispatch an existing subtask")
     dispatch.add_argument("issue")
-    dispatch.add_argument("--worker", required=True)
+    dispatch.add_argument("--worker", default="")
+    dispatch.add_argument("--profile", default="")
+    dispatch.add_argument("--tier", choices=TIERS, default="")
+    dispatch.add_argument("--machine", default="")
     dispatch.add_argument("--session", default="")
     dispatch.add_argument("--coordinator-session", default="")
     dispatch.add_argument(
