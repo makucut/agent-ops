@@ -151,10 +151,33 @@ history unchanged.
 ### Three-party session
 
 `开启三方会话` or `共同调试` means a human, a coordinator, and one executor are
-collaborating through one task. The coordinator creates the task and keeps its
-coordinator route; the human sends the task ID to the executor; the executor
-claims and replies. The coordinator may reply again or end the conversation.
-The human may intervene after any round.
+collaborating through one task. The metadata owner stays `human`; the initiator
+is the coordinator.
+
+| Session role | Task fields |
+| --- | --- |
+| Human decider | `metadata.owner: human` |
+| Initiator / coordinator | `coordinator`, `coordinator_actor`, `coordinator_session` |
+| Receiver / executor | `worker`, `worker_actor`, `worker_session` |
+
+Use a resumable client session ID or exact session name in `*_session` when
+direct wake-up is desired. An audit actor label alone cannot wake a session.
+
+The executor must claim. Claim is its acknowledgement and work window, not
+ownership or an exclusive lock. Lease expiry alone never requires release,
+`handoff end`, or closure. Release is for stopping work or changing route.
+
+`ao reply` writes the board record first. If a local adapter and recipient
+session exist, it tries to wake the recipient with the task ID; otherwise the
+audit says why and the recipient polls the task. A human participates with
+ordinary `ao comment`, not `reply`.
+
+`handoff end` ends the conversation and asks the executor to stop replying.
+`ao handoff-close` records the closure decision and closes the task. The human
+or owner decides closure separately.
+
+Set `communication_only: true` for decision-only threads. Maintenance keeps
+them in_progress after lease expiry instead of ordinary stale-claim blocking.
 
 Each side should include a short `BRIEF` block in substantive updates:
 `state`, `issue`, `human`, and `next`. The executor sends it through `reply`;

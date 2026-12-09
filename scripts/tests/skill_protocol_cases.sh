@@ -47,11 +47,23 @@ contains "$BASE_SKILL" 'ao executor inventory refresh' \
   'agent-ops lacks executor inventory'
 contains "$BASE_SKILL" 'fail closed' \
   'agent-ops lacks executor fail-closed boundary'
+contains "$BASE_SKILL" '| Initiator / coordinator |' \
+  'agent-ops lacks three-party role mapping'
+contains "$BASE_SKILL" 'never requires release' \
+  'agent-ops lacks claim lease semantics'
+contains "$BASE_SKILL" '`ao handoff-close` records the closure decision' \
+  'agent-ops lacks end-versus-close semantics'
+contains "$BASE_SKILL" 'ordinary `ao comment`' \
+  'agent-ops lacks human participation rule'
+contains "$BASE_SKILL" 'audit actor label alone cannot wake a session' \
+  'agent-ops lacks session route boundary'
+contains "$BASE_SKILL" 'communication_only: true' \
+  'agent-ops lacks communication-only exemption'
 excludes "$BASE_SKILL" 'For detailed protocol' \
   'agent-ops still delegates to a detailed protocol file'
 excludes "$BASE_SKILL" 'AGENTS.md' \
   'agent-ops references internal project conventions'
-check_size "$BASE_SKILL" 300 'agent-ops SKILL.md'
+check_size "$BASE_SKILL" 340 'agent-ops SKILL.md'
 
 # Coordinator skill owns project and dispatch boundaries without developer rules.
 [ -f "$DISPATCH_SKILL" ] || fail 'agent-dispatch SKILL.md is missing'
@@ -67,6 +79,12 @@ contains "$DISPATCH_SKILL" '## Three-party session' \
   'agent-dispatch lacks the three-party session'
 contains "$DISPATCH_SKILL" 'BRIEF' \
   'agent-dispatch lacks the human briefing convention'
+contains "$DISPATCH_SKILL" '| Initiator / coordinator |' \
+  'agent-dispatch lacks three-party role mapping'
+contains "$DISPATCH_SKILL" 'not ask for release because a lease expired' \
+  'agent-dispatch lacks lease guidance'
+contains "$DISPATCH_SKILL" 'records board evidence first' \
+  'agent-dispatch lacks reply delivery semantics'
 contains "$DISPATCH_SKILL" '## Dispatch flow' 'agent-dispatch lacks dispatch flow'
 contains "$DISPATCH_SKILL" '## Dispatch Strategy' 'agent-dispatch lacks dispatch strategy'
 for strategy in 'Private task' 'External task' 'Urgent execution' 'Awareness-only'; do
@@ -78,7 +96,7 @@ contains "$DISPATCH_SKILL" '## Incorrect examples' \
   'agent-dispatch lacks incorrect examples'
 excludes "$DISPATCH_SKILL" 'AGENTS.md' \
   'agent-dispatch references internal project conventions'
-check_size "$DISPATCH_SKILL" 230 'agent-dispatch SKILL.md'
+check_size "$DISPATCH_SKILL" 260 'agent-dispatch SKILL.md'
 
 # Worker skill owns claim, execution, and reporting boundaries.
 [ -f "$WORKER_SKILL" ] || fail 'agent-worker SKILL.md is missing'
@@ -89,6 +107,10 @@ contains "$WORKER_SKILL" '## Three-party session' \
   'agent-worker lacks the three-party session'
 contains "$WORKER_SKILL" 'BRIEF' \
   'agent-worker lacks the human briefing convention'
+contains "$WORKER_SKILL" 'not ownership of the human' \
+  'agent-worker lacks claim ownership boundary'
+contains "$WORKER_SKILL" 'Do not release only because the lease expired' \
+  'agent-worker lacks lease guidance'
 contains "$WORKER_SKILL" '## Correct examples' \
   'agent-worker lacks correct examples'
 contains "$WORKER_SKILL" '## Incorrect examples' \
@@ -97,7 +119,7 @@ excludes "$WORKER_SKILL" 'AGENTS.md' \
   'agent-worker references internal project conventions'
 excludes "$WORKER_SKILL" 'ao create' \
   'agent-worker contains the coordinator-only command ao create'
-check_size "$WORKER_SKILL" 120 'agent-worker SKILL.md'
+check_size "$WORKER_SKILL" 140 'agent-worker SKILL.md'
 
 # The developer file is not a second external protocol.
 [ -f "$AGENTS" ] || fail 'internal AGENTS.md is missing'

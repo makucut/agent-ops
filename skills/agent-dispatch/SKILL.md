@@ -70,14 +70,33 @@ session between the human, the coordinator, and one executor. This is a soft
 convention built from `create`, `claim`, and `reply`; it is not a new transport
 or a mandatory state machine.
 
+Role mapping on a human-owned task:
+
+| Session role | Task route |
+| --- | --- |
+| Human decider | `metadata.owner: human`; participates with `ao comment` |
+| Initiator / coordinator | `coordinator` route |
+| Receiver / executor | `worker` route |
+
 1. Restate the goal and completion evidence briefly in Chinese.
 2. Create a task with project, allow scope, acceptance evidence, and coordinator
    route metadata.
 3. Send only the task ID to the human. The human passes it to the executor.
 4. Let the executor claim the task. Do not require the coordinator to claim it.
+   For direct wake-up, the executor supplies a resumable session ID or exact
+   session name; an audit actor label is not a Codex/OpenCode session route.
 5. Read each worker reply, then send the human a short briefing.
 6. Continue with `reply` for another round, or write `handoff end` when the
    conversation is finished. Closure remains the owner or human decision.
+
+The executor's claim is required acknowledgement and starts its work window. It
+does not transfer ownership of the human task or become an exclusive lock. Do
+not ask for release because a lease expired. `handoff end` stops this
+conversation; `ao handoff-close` is a separate closure decision.
+
+`reply` records board evidence first. If the target route and local adapter
+exist, it sends the task ID as a wake-up; if routing is missing or unsupported,
+the audit records that and the recipient polls the task.
 
 Both sides should include a short human briefing in each significant update:
 

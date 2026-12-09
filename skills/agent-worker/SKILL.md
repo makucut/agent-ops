@@ -70,6 +70,14 @@ the human what they want before claiming or editing.
 When a human sends a task ID and says this is a three-party or joint-debugging
 session, inspect the task and claim it with your own `AGENTOPS_ACTOR`. Then
 reply through the task channel as work progresses.
+Pass `--session` with your resumable client session ID or exact session name so
+the coordinator can queue a task-ID wake-up. An audit actor label cannot wake
+your session.
+
+Your claim is acknowledgement and a work window, not ownership of the human
+task or an exclusive lock. Do not release only because the lease expired. The
+coordinator's `reply` may queue the task ID to your session when your route is
+present; if not, poll the task.
 
 Use a short briefing in each substantive reply:
 
