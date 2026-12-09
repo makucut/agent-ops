@@ -165,10 +165,12 @@ Use when: the coordinator can complete the work itself or with an internal subag
 - Coordinator writes result and closes
 - Examples: document updates, code review, planning, small fixes
 
-### External task (external model/agent)
-Use when: the work requires a different model, machine, or capability.
+### External task (Claude worker)
+Use when: the work requires another machine, browser or GUI capability, design
+tooling, research tools, or an isolated Claude worker.
 - Create as `kind=task` or `kind=subtask` under a human `main` task
 - Write a clear `handoff dispatch` comment with allow scope and acceptance criteria
+- Choose a capability profile and `low|high|max` tier; do not choose a model
 - Send task ID to the external worker
 - These tasks are typically independent and do not require immediate feedback
 - Do NOT block waiting for external task completion; continue other work
@@ -194,7 +196,7 @@ audit but use different communication mechanisms.
 | Channel | Tool | Use when |
 |---------|------|----------|
 | Subagent | `spawn_agent` / `send_input` | Worker runs on the same machine as the coordinator (e.g., Codex spawning a sub-model) |
-| External CLI | `ao dispatch` | Worker is a separate process (e.g., OpenCode with a different model) |
+| External CLI | `ao dispatch` | Worker is a separate Claude Code process with a selected profile |
 
 Subagents bypass `ao dispatch` entirely. The coordinator creates the task,
 writes the dispatch comment, and sends the task ID directly to the subagent
@@ -203,6 +205,10 @@ CLI workers only.
 
 `ao reply` works for both channels when the recipient has an authority route.
 Raw session IDs are never part of the public task metadata.
+For external work, use `ao dispatch <task> --profile <profile> --tier <tier>`.
+The local config maps the tier to Claude models; do not pass a model to the
+coordinator. Native Codex subagents are not registered in the external worker
+catalog.
 
 IMPORTANT: Subagents do NOT go through `ao dispatch`. If you are dispatching
 to a subagent, create the task, write the dispatch comment, and use

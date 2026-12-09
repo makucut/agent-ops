@@ -36,7 +36,7 @@ owner sends `the end`.
 
 ```sh
 ao --readonly show ao-subtask --json
-ao claim ao-subtask --worker deepseek-flash/codex@client-a.local
+ao claim ao-subtask --worker frontend-test/claude@client-a.local
 ao heartbeat-safe ao-subtask
 ao comment ao-subtask --stdin
 ```
@@ -45,6 +45,11 @@ Use the `handoff result` template in `agent-ops`. At minimum, report `task`,
 `actor`, `status`, `files`, a command containing `rc=`, and concise notes. A
 successful claim or other task-state change acknowledges an agent-to-agent task
 ID; a queued message does not.
+
+Claude executor profiles always include `agent-ops` and `agent-worker`. The
+coordinator chooses the capability profile and `low|high|max` tier; the local
+worker config resolves the actual model. Do not ask the coordinator for a model
+name.
 
 If a task is ambiguous, underscoped, blocked by access, or outside the allow
 scope, do not guess. Write a release or ask the owner before proceeding.

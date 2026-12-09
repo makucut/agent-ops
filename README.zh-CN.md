@@ -171,20 +171,20 @@ adapter。需要人类 gate 时使用 `ao wait-human`；只有人类 actor 可�
 - 小而紧耦合的工作，当前会话直接完成。
 - 可以并行、由父会话统一合并的内部工作，用原生子代理。子代理仍是同一个
   agent 视角，不算独立复核。
-- 需要不同视角时，启动外部会话：另一个模型或客户端、另一台机器、浏览器或
-  GUI 工作、方案对比、安全复核、核心业务修改复核。
+- 需要不同视角时，启动 Claude 外部 worker：另一台机器、浏览器或 GUI 工作、
+  方案对比、安全复核、核心业务修改复核。
 
-从 human 主任务派发之前，先登记 coordinator：
+外部 worker 是 Claude Code 会话。原生 Codex 子代理是另一种执行模式，不进入
+worker 目录。协调者选择能力 profile 和 tier，不选择具体 provider 模型：
 
 ```sh
-ao register-coordinator ao-main \
-  --signature gpt-5/codex@agent-ops-server.local \
-  --session <协调者会话-ID>
-
-ao dispatch ao-subtask \
-  --worker deepseek-flash/opencode@client-a.local \
-  --session <执行者会话-ID> \
+ao create "Fix install layout" \
+  --type task \
   --parent ao-main
+
+ao dispatch ao-main.1 \
+  --profile frontend-test \
+  --tier high
 
 ao notify ao-xxxx --to coordinator
 ao notify ao-xxxx --to worker
@@ -197,6 +197,11 @@ ao stats
 `no-route`、`machine-unreachable`、`client-not-installed`、
 `session-not-found` 或 `queue-rejected`。统计数据只用于软降级，不阻塞任务
 关闭。
+
+本机 worker 配置把 `low`、`high`、`max` 映射到有序模型列表。
+`ao workers check --tier high` 会给每个映射模型发送最小的 `hi` 探测，成功结果
+缓存 10 分钟，并区分限流、provider 错误、无法识别模型和超时。`--worker`
+仍保留为已注册启动器的兼容入口；正常的协调者派发使用 profile。
 
 执行者写完 `handoff result` 后，用这个任务号通知 owner 回报结果。owner 可以
 继续写 `handoff instruction` 评论并再次通知 worker，往返多轮。要结束时，owner
@@ -214,11 +219,12 @@ worker 收到后不回复、不 ACK、不再修改任务，直接静默结束执
 别名。模板见
 [`config/agentops-routes.json.example`](config/agentops-routes.json.example)。
 
-## 执行者 Profile
+## Claude Profile
 
-Executor profile 用于启动只面向一类任务的 Claude Code worker，例如浏览器调试
-或后端实现。它是 `ao` 的一部分，不是独立 skill：协调者先发现本机资源，再选择
-预设，只给任务派发所需的专家上下文。
+Claude profile 用于启动只面向一类任务的 worker，例如后端实现、测试、浏览器
+QA、Penpot 设计或 Open Design 原型。它是 `ao` 的一部分，不是独立 skill。
+每个 profile 都包含 `agent-ops` 和 `agent-worker`；其他 skills 和 MCP 按最小
+原则选择。协调者只选择 profile 和 tier，不选择模型。
 
 创建 profile 前先刷新本机资源清单：
 
@@ -237,8 +243,8 @@ config。
 从预设创建并检查 profile：
 
 ```sh
-ao executor create front-debug --preset front-debug
-ao executor doctor front-debug
+ao executor create frontend-test --preset frontend-test
+ao executor doctor frontend-test
 ```
 
 预设引用的资源必须已经在本机存在，否则创建会失败且不留下半个 profile。
@@ -248,9 +254,10 @@ profile 只包含选中的 skills、MCP servers、plugin 路径和显式工具�
 从中性工作目录启动 profile，需要时显式添加目标目录：
 
 ```sh
-ao executor exec front-debug \
+ao executor exec frontend-test \
   --target-dir /path/to/project \
-  -- --model glm-5 --print "检查页面并返回证据。"
+  --tier high \
+  -- --print "检查页面并返回证据。"
 ```
 
 `--` 后面是转发给 Claude Code 的参数。`exec` 使用隔离的
@@ -261,13 +268,26 @@ settings 桥接；凭据不会复制进 profile，也不会显示出来。
 要把 profile 接入 worker registry，在本机注册它的启动命令：
 
 ```sh
-ao workers add claude/front-debug@<machine> \
-  --command "/path/to/agent-ops/scripts/agentops_bd.sh executor exec front-debug" \
-  --model claude --client claude-profile --machine <machine>
+ao workers add frontend-test/claude@<machine> \
+  --profile frontend-test \
+  --command "/path/to/agent-ops/scripts/agentops_bd.sh executor exec frontend-test" \
+  --model frontend-test --client claude --machine <machine>
 ```
 
-之后就可以像其他启用的 worker 一样派发到
-`claude/front-debug@<machine>`。
+本机 registry 同时保存 tier 映射：
+
+```json
+{
+  "tiers": {
+    "low": ["glm-5"],
+    "high": ["deepseek-v4.1-flash", "glm-5.3-flash", "deepseek-flash"],
+    "max": ["glm-5.4", "deepseek-v4-pro"]
+  }
+}
+```
+
+真实派发前执行 `ao workers check --tier high`。MCP endpoint 健康是另一层检查，
+可能报告暂不可用服务；模型 tier 探测不会阻塞 profile 目录本身。
 
 ## Apple 提醒事项（可选）
 

@@ -101,10 +101,17 @@ ao executor inventory refresh
 ao executor presets list
 ao executor create <name> --preset <preset>
 ao executor doctor <name>
-ao executor exec <name> --target-dir <project> -- --print "<task>"
+ao executor exec <name> --target-dir <project> --tier high -- --print "<task>"
 ```
 
-Preset references fail closed. A profile contains only selected skills, MCP servers, tool permissions, and config; exec starts in a neutral workspace. Inventory display redacts MCP secrets, while a profile can hold machine-local secrets. Never bypass permissions or install resources from a preset.
+Preset references fail closed. Every profile includes `agent-ops` and
+`agent-worker`; role-specific skills, plugins, and MCP servers stay minimal. A
+coordinator selects a profile and a `low|high|max` tier, never a provider model.
+The local worker config maps tiers to ordered models, and `ao workers check`
+uses a minimal `hi` probe with a ten-minute success cache. Exec starts in a
+neutral workspace. Inventory display redacts MCP secrets, while a profile can
+hold machine-local secrets. Never bypass permissions or install resources from a
+preset.
 
 ## Receiving a task ID
 

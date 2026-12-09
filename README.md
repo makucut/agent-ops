@@ -192,21 +192,21 @@ Choose the smallest collaboration mode that adds real confidence:
 - Do small, tightly coupled work in the current session.
 - Use a native subagent for parallel internal work. It is not an independent
   review because it shares the parent agent's perspective.
-- Use an external session for a different model or client, another machine,
-  browser or GUI work, design comparison, security review, or review of a core
-  change.
+- Use a Claude external worker for another machine, browser or GUI work, design
+  comparison, security review, or review of a core change.
 
-Register the coordinator before dispatching from a human main task:
+External workers are Claude Code sessions. Native Codex subagents are a separate
+execution mode and are not registered in the worker catalog. A coordinator
+chooses a capability profile and a tier, not a provider model:
 
 ```sh
-ao register-coordinator ao-main \
-  --signature gpt-5/codex@agent-ops-server.local \
-  --session <coordinator-session-id>
-
-ao dispatch ao-subtask \
-  --worker deepseek-flash/opencode@client-a.local \
-  --session <worker-session-id> \
+ao create "Fix install layout" \
+  --type task \
   --parent ao-main
+
+ao dispatch ao-main.1 \
+  --profile frontend-test \
+  --tier high
 
 ao notify ao-xxxx --to coordinator
 ao notify ao-xxxx --to worker
@@ -220,6 +220,13 @@ or status change is the acknowledgement. Delivery failure is reported as
 `no-route`, `machine-unreachable`, `client-not-installed`,
 `session-not-found`, or `queue-rejected`. Reliability can downrank a node, but
 never blocks task closure.
+
+The local worker config maps `low`, `high`, and `max` to ordered model lists.
+`ao workers check --tier high` sends a minimal `hi` probe to each mapped model,
+caches successful probes for ten minutes, and distinguishes rate limits,
+provider errors, unrecognized models, and timeouts. `--worker` remains a
+compatibility path for an already registered launcher; profile dispatch is the
+normal coordinator path.
 
 After writing a `handoff result`, the executor reports back by notifying the
 owner with that task ID. The owner may add a `handoff instruction` comment and
@@ -240,12 +247,13 @@ The ignored `config/agentops-routes.json` maps display machine names to SSH
 aliases. Start from
 [`config/agentops-routes.json.example`](config/agentops-routes.json.example).
 
-## Executor profiles
+## Claude profiles
 
-Executor profiles launch a narrow Claude Code worker for one kind of task, such
-as browser debugging or backend implementation. They are part of `ao`, not a
-separate skill: the coordinator discovers local resources once, selects a
-curated preset, and dispatches only the specialist context that the task needs.
+Claude profiles launch a narrow worker for one kind of task, such as backend
+implementation, testing, browser QA, Penpot design, or Open Design
+prototyping. They are part of `ao`, not a separate skill. Every profile includes
+both `agent-ops` and `agent-worker`; role-specific skills and MCP servers stay
+minimal. The coordinator selects a profile and tier, not a model.
 
 Refresh the machine-local inventory before creating a profile:
 
@@ -265,8 +273,8 @@ profile's private MCP config.
 Create and verify a profile from a preset:
 
 ```sh
-ao executor create front-debug --preset front-debug
-ao executor doctor front-debug
+ao executor create frontend-test --preset frontend-test
+ao executor doctor frontend-test
 ```
 
 Preset references must exist locally or creation fails without leaving a partial
@@ -278,9 +286,10 @@ Launch the profile from a neutral workspace and add an explicit target only when
 needed:
 
 ```sh
-ao executor exec front-debug \
+ao executor exec frontend-test \
   --target-dir /path/to/project \
-  -- --model glm-5 --print "Inspect the page and return evidence."
+  --tier high \
+  -- --print "Inspect the page and return evidence."
 ```
 
 `--` separates Agent Ops options from Claude Code arguments. `exec` uses an
@@ -294,12 +303,27 @@ To use a profile through the worker registry, register its launcher on this
 machine:
 
 ```sh
-ao workers add claude/front-debug@<machine> \
-  --command "/path/to/agent-ops/scripts/agentops_bd.sh executor exec front-debug" \
-  --model claude --client claude-profile --machine <machine>
+ao workers add frontend-test/claude@<machine> \
+  --profile frontend-test \
+  --command "/path/to/agent-ops/scripts/agentops_bd.sh executor exec frontend-test" \
+  --model frontend-test --client claude --machine <machine>
 ```
 
-Then dispatch to `claude/front-debug@<machine>` like any other enabled worker.
+The local registry also contains the tier map:
+
+```json
+{
+  "tiers": {
+    "low": ["glm-5"],
+    "high": ["deepseek-v4.1-flash", "glm-5.3-flash", "deepseek-flash"],
+    "max": ["glm-5.4", "deepseek-v4-pro"]
+  }
+}
+```
+
+Use `ao workers check --tier high` before a real dispatch. MCP endpoint health
+is a separate check and may report unavailable services until they are repaired;
+the model-tier probe does not block the profile catalog itself.
 
 ## Apple Reminders (optional)
 
