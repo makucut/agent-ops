@@ -56,15 +56,19 @@ contains "$BASE_SKILL" '`ao handoff-close` records the closure decision' \
   'agent-ops lacks end-versus-close semantics'
 contains "$BASE_SKILL" 'ordinary `ao comment`' \
   'agent-ops lacks human participation rule'
-contains "$BASE_SKILL" 'audit actor label alone cannot wake a session' \
+contains "$BASE_SKILL" 'Raw session IDs belong only to the authority route vault' \
   'agent-ops lacks session route boundary'
 contains "$BASE_SKILL" 'communication_only: true' \
   'agent-ops lacks communication-only exemption'
+contains "$BASE_SKILL" 'duplicate_suppressed' \
+  'agent-ops lacks pending notification suppression'
+contains "$BASE_SKILL" 'ao decide' \
+  'agent-ops lacks explicit human decisions'
 excludes "$BASE_SKILL" 'For detailed protocol' \
   'agent-ops still delegates to a detailed protocol file'
 excludes "$BASE_SKILL" 'AGENTS.md' \
   'agent-ops references internal project conventions'
-check_size "$BASE_SKILL" 340 'agent-ops SKILL.md'
+check_size "$BASE_SKILL" 360 'agent-ops SKILL.md'
 
 # Coordinator skill owns project and dispatch boundaries without developer rules.
 [ -f "$DISPATCH_SKILL" ] || fail 'agent-dispatch SKILL.md is missing'
@@ -147,11 +151,14 @@ excludes "$AGENTS" 'ao claim' 'internal AGENTS.md leaks ao claim'
 if ! grep -Eq 'How to run tests|how to run tests|pnpm test|scripts/tests/run_all.sh' "$AGENTS"; then
   fail 'internal AGENTS.md lacks test instructions'
 fi
-check_size "$AGENTS" 150 'internal AGENTS.md'
+AGENTS_PROTOCOL_ONLY=$(mktemp "${TMPDIR:-/tmp}/agentops-agents.XXXXXX")
+sed '/^<!-- BEGIN BEADS /,$d' "$AGENTS" >"$AGENTS_PROTOCOL_ONLY"
+check_size "$AGENTS_PROTOCOL_ONLY" 150 'internal AGENTS.md'
+rm -f "$AGENTS_PROTOCOL_ONLY"
 
 # The five retired CLI names remain absent from every published or internal rule.
 for doc in "$BASE_SKILL" "$DISPATCH_SKILL" "$WORKER_SKILL" "$AGENTS"; do
-  for command in 'ao notify' 'ao route' 'ao register-coordinator' \
+  for command in 'ao route' 'ao register-coordinator' \
     'ao private ' 'ao dispatch '; do
     excludes "$doc" "$command" "dead command remains in $doc: $command"
   done

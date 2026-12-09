@@ -151,12 +151,18 @@ ao handoff-inherit <main-id> --session <新会话-ID>
 命令会替换主任务和活跃子任务的协调者路由。它不会关闭主任务，也不会修改
 worker、reviewer 或已关闭任务的历史。旧协调者不需要在线。
 
-公开交接单只写主任务 ID、旧 actor、可见签名、会话指纹和查询命令。原始会话 ID
-只留在私有任务元数据中。
+公开交接单只写主任务 ID、旧 actor、可见签名、会话指纹和查询命令。原始
+session 只保存在 authority 的 route vault 中；任务元数据只显示不透明 route
+ID，普通 `ao show` 输出不会包含 raw session。
 
 三方会话由协调者创建带协调者路由的任务，把任务号交给人类，由执行者自行 claim；
 双方通过 `reply` 往返，并在每次实质性进展里附一小段面向人类的 `BRIEF` 简报。
 详细约定见协调者和执行者 Skill。
+
+`ao notify` 会写入由 Agent Ops 生成的签名通知评论；同一方向只允许一个 pending
+通知。对方未回复时重复 notify 会返回 `duplicate_suppressed`，不会再次调用
+adapter。需要人类 gate 时使用 `ao wait-human`；只有人类 actor 可以执行
+`ao decide`。任务关闭后会撤销 authority route，并结束频道。
 
 ## 跨会话协作
 

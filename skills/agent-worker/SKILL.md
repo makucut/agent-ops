@@ -70,14 +70,17 @@ the human what they want before claiming or editing.
 When a human sends a task ID and says this is a three-party or joint-debugging
 session, inspect the task and claim it with your own `AGENTOPS_ACTOR`. Then
 reply through the task channel as work progresses.
-Pass `--session` with your resumable client session ID or exact session name so
-the coordinator can queue a task-ID wake-up. An audit actor label cannot wake
-your session.
+Pass `--session` only as a private input to the authority route vault; it
+returns an opaque route ID. Never expose the raw session in a comment, task,
+handoff, or chat. An audit actor label is not a session route.
 
 Your claim is acknowledgement and a work window, not ownership of the human
 task or an exclusive lock. Do not release only because the lease expired. The
 coordinator's `reply` may queue the task ID to your session when your route is
-present; if not, poll the task.
+present; if not, poll the task. A pending notification must be answered only
+once by its recipient. Do not duplicate a notify while a reply is pending. Use
+`ao reply --to-notification <id>` when the coordinator supplies an ID; otherwise
+the pending ID is inferred.
 
 Use a short briefing in each substantive reply:
 

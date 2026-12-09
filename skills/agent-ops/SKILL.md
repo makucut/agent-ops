@@ -66,7 +66,7 @@ Record hierarchy in metadata:
 | `owner` / `owner_actor` | Visible owner and audit actor where one exists |
 | `coordinator` / `coordinator_actor` | Registered coordinator signature and dispatch actor |
 | `parent` | Parent main-task ID for a subtask |
-| `worker` / `worker_session` | Current worker signature and internal session route |
+| `worker` / `worker_route_id` | Current worker signature and opaque authority route |
 
 An explicit `kind` wins; `parent` displays as `subtask`. Hierarchy organizes responsibility, not closure. Subtask ID is auto-assigned when using `--parent`; do not pass `--id` with `--parent`.
 
@@ -157,24 +157,38 @@ is the coordinator.
 | Session role | Task fields |
 | --- | --- |
 | Human decider | `metadata.owner: human` |
-| Initiator / coordinator | `coordinator`, `coordinator_actor`, `coordinator_session` |
-| Receiver / executor | `worker`, `worker_actor`, `worker_session` |
+| Initiator / coordinator | `coordinator`, `coordinator_actor`, `coordinator_route_id` |
+| Receiver / executor | `worker`, `worker_actor`, `worker_route_id` |
 
-Use a resumable client session ID or exact session name in `*_session` when
-direct wake-up is desired. An audit actor label alone cannot wake a session.
+Raw session IDs belong only to the authority route vault. Claim and route
+commands accept `--session`, store it in the vault, and publish only an opaque
+`*_route_id` fingerprint. Never ask another agent for a raw session or put one
+in a comment, task, handoff, or public output.
 
 The executor must claim. Claim is its acknowledgement and work window, not
 ownership or an exclusive lock. Lease expiry alone never requires release,
 `handoff end`, or closure. Release is for stopping work or changing route.
 
-`ao reply` writes the board record first. If a local adapter and recipient
-session exist, it tries to wake the recipient with the task ID; otherwise the
+`ao reply` writes the board record first. If the authority has a route and a
+local adapter, it tries to wake the recipient with the task ID; otherwise the
 audit says why and the recipient polls the task. A human participates with
-ordinary `ao comment`, not `reply`.
+ordinary `ao comment` or `ao decide`, not `reply`.
+
+`ao notify` creates an authority-generated notification envelope with a
+notification ID, sender and recipient roles, `human-decision: false`, and a
+signature. Each direction may have only one pending notification. A duplicate
+notify is idempotent and returns `duplicate_suppressed`; it must not invoke the
+adapter again. A pending notification can be answered only by its recipient,
+using `ao reply --to-notification <id>` or the inferred pending ID.
+
+When a human gate is needed, the coordinator runs `ao wait-human <id> --gate
+<name>`. While `communication_state: waiting_human`, agent `notify` and `reply`
+are rejected. The human records the result with `ao decide <id> --decision
+approve|reject|pause --scope <name>`; agent actors cannot use `ao decide`.
 
 `handoff end` ends the conversation and asks the executor to stop replying.
-`ao handoff-close` records the closure decision and closes the task. The human
-or owner decides closure separately.
+`ao handoff-close` records the closure decision, revokes authority routes, closes
+the task, and closes the channel. The human or owner decides closure separately.
 
 Set `communication_only: true` for decision-only threads. Maintenance keeps
 them in_progress after lease expiry instead of ordinary stale-claim blocking.
@@ -274,9 +288,9 @@ signature: <model/client@machine>
 subtasks: <comma-separated-ids-or-none>
 ```
 
-Raw session IDs stay in task metadata and are never copied into a public
-handoff document. A project may provide `SOUL.md` for its non-technical
-communication and decision conventions.
+Raw session IDs stay only in the authority route vault and are never copied
+into a public handoff document or task metadata. A project may provide
+`SOUL.md` for its non-technical communication and decision conventions.
 
 ### owner instruction
 
@@ -289,6 +303,23 @@ instruction: Review the failing assertion and report a revised result.
 
 The owner writes this comment and then sends the worker the task ID. Each new
 instruction replaces the previous one for the current worker turn.
+
+### notification
+
+```handoff notification
+task: <issue-id>
+notification-id: nt_<id>
+from: agent-ops <issue-id> coordinator
+to: worker
+sender-role: coordinator
+recipient-role: worker
+source-comment: agent-ops
+sent-at: <timestamp>
+signature-v1: <hmac>
+human-decision: false
+requires-reply: true
+message: Inspect <issue-id> in the Agent Ops task channel.
+```
 
 ### end
 

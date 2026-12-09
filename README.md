@@ -172,12 +172,18 @@ history. The old coordinator does not need to be online.
 
 Public handoff documents include the main task ID, old actor, visible
 signature, session fingerprint, and lookup command. Raw session IDs stay in
-private task metadata.
+the authority route vault; issue metadata contains only an opaque route ID.
 
 For a manual three-party session, the coordinator creates a task with its
 coordinator route, gives the task ID to the human, and lets the executor claim
 it. The two agents use `reply` for rounds and include a short `BRIEF` block for
 the human. The protocol is described in the coordinator and worker Skills.
+
+`ao notify` writes a signed Agent Ops notification comment and permits one
+pending notification per direction. Repeating it while the recipient has not
+replied returns `duplicate_suppressed` without a second adapter call. A human
+gate uses `ao wait-human`; only a human actor can record `ao decide`. Closing
+the task revokes its authority routes and ends the channel.
 
 ## Cross-session work
 
@@ -222,8 +228,9 @@ notify the worker again as many times as useful. To stop, the owner writes a
 worker does not acknowledge, reply, or edit again; it ends silently. The owner
 then decides whether to close the task.
 
-`dispatch` sends to an existing or resumable client session. It deliberately
-does not guess how to start an arbitrary client process; process creation
+`dispatch` sends to an existing or resumable client session held by the
+authority route vault. It deliberately does not guess how to start an arbitrary
+client process; process creation
 semantics differ between Codex, OpenCode, Claude Code, and Antigravity.
 Only the registered coordinator actor can dispatch, and `--parent` must name a
 fully registered human main task. The new task is always a coordinator-owned

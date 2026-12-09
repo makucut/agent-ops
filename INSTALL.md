@@ -179,6 +179,10 @@ protocol copy.
   delegation level.
 - External review is optional, and the checker is diagnostic only.
 - A message between sessions contains only the task ID.
+- Raw session routes live in the authority route vault; task metadata and
+  normal `ao show` output expose only opaque route IDs.
+- `ao notify` is single-pending per direction and `ao decide` is human-only.
+- Closing a task revokes its routes and closes the notification channel.
 - An executor reports a completed `handoff result` to the owner. The owner may
   send further instructions until writing `handoff end` with
   `status: the end`; the executor then stops silently without acknowledgement.
