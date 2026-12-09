@@ -780,6 +780,7 @@ def command_wait_human(args):
         return 1
     values = {
         "communication_state": "waiting_human",
+        "notification_state": "waiting_human",
         "human_gate": text(args.gate) or "task",
         "human_waiting_since": now_utc(),
     }
@@ -840,6 +841,7 @@ def command_decide(args):
         args.issue,
         {
             "communication_state": "human_decision_recorded",
+            "notification_state": "idle",
             "human_decision": decision,
             "human_decision_scope": scope,
             "human_decision_at": now_utc(),

@@ -268,6 +268,7 @@ class NotifyCases(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("communication_state=waiting_human", self.ao_log.read_text(encoding="utf-8"))
+        self.assertIn("notification_state=waiting_human", self.ao_log.read_text(encoding="utf-8"))
         self.assertIn("human_gate=merge", self.ao_log.read_text(encoding="utf-8"))
 
     def test_human_decision_is_explicit_and_agent_decision_is_rejected(self):
@@ -291,6 +292,7 @@ class NotifyCases(unittest.TestCase):
         self.assertEqual(approved.returncode, 0, approved.stderr)
         self.assertIn("human: true", self.comment_file.read_text(encoding="utf-8"))
         self.assertIn("human_decision=approve", self.ao_log.read_text(encoding="utf-8"))
+        self.assertIn("notification_state=idle", self.ao_log.read_text(encoding="utf-8"))
 
         self.comment_file.unlink(missing_ok=True)
         env = self.env.copy()
