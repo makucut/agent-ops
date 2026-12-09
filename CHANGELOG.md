@@ -2,6 +2,49 @@
 
 All notable changes to `@viqun/agent-ops` are documented here.
 
+## Unreleased
+
+### Added
+
+- Claude worker profiles for `backend-dev`, `qa`, `frontend-dev`,
+  `frontend-test`, `design-penpot`, `prototype-open-design`, and
+  `research`, with `front-debug` retained as a compatibility alias.
+- Every curated executor profile now includes both `agent-ops` and
+  `agent-worker`; role-specific skills, plugins, and MCP servers remain
+  opt-in.
+- `ao workers check` probes mapped models with a minimal `hi` request, caches
+  successful probes for ten minutes, and classifies model, rate-limit,
+  provider, MCP, and timeout failures.
+- `ao dispatch --profile <profile> --tier low|high|max` resolves a healthy
+  model locally and records `worker_profile`, `worker_tier`, and
+  `worker_model`.
+- `ao executor exec --tier <tier>` passes the resolved model and matching
+  `--effort` value to Claude.
+
+### Upgrade and verification
+
+1. Update the worker registry from
+   [`config/agentops-workers.json.example`](config/agentops-workers.json.example).
+2. Refresh the Claude inventory:
+
+   ```sh
+   ao executor inventory refresh
+   ao executor presets list
+   ```
+
+3. Check the requested tier:
+
+   ```sh
+   ao workers check --tier high
+   ```
+
+4. Create and dispatch a profile worker:
+
+   ```sh
+   ao executor create frontend-test --preset frontend-test
+   ao dispatch <subtask-id> --profile frontend-test --tier high
+   ```
+
 ## 0.2.0 - 2026-12-09
 
 ### Changed

@@ -82,6 +82,8 @@ class WorkerCheckCases(unittest.TestCase):
         self.assertIn("--model deepseek-v4.1-flash", lines[0])
         self.assertIn("--effort high", lines[0])
         self.assertIn("--output-format json", lines[0])
+        self.assertIn("--mcp-config", lines[0])
+        self.assertIn("--strict-mcp-config", lines[0])
 
         second = self.run_check("--tier", "high", "--json")
         self.assertEqual(second.returncode, 0, second.stderr)

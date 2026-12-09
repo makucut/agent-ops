@@ -316,19 +316,30 @@ def claude_command_parts():
 
 def probe_model(tier, model):
     started = time.monotonic()
-    command = claude_command_parts() + [
-        "-p",
-        "hi",
-        "--model",
-        model,
-        "--effort",
-        tier,
-        "--output-format",
-        "json",
-        "--no-session-persistence",
-    ]
     timeout = seconds_from_env("AGENTOPS_WORKER_CHECK_TIMEOUT", DEFAULT_CHECK_TIMEOUT)
-    rc, stdout, stderr = execute_worker(command, timeout)
+    with tempfile.NamedTemporaryFile(
+        mode="w",
+        encoding="utf-8",
+        suffix=".json",
+        delete=True,
+    ) as mcp_config:
+        json.dump({"mcpServers": {}}, mcp_config)
+        mcp_config.flush()
+        command = claude_command_parts() + [
+            "-p",
+            "hi",
+            "--model",
+            model,
+            "--effort",
+            tier,
+            "--output-format",
+            "json",
+            "--no-session-persistence",
+            "--mcp-config",
+            mcp_config.name,
+            "--strict-mcp-config",
+        ]
+        rc, stdout, stderr = execute_worker(command, timeout)
     reason = classify_probe(rc, stdout, stderr)
     return {
         "ok": reason == "ok",

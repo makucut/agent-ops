@@ -17,7 +17,7 @@ fail() {
 }
 
 contains() { # file phrase label
-  grep -Fq "$2" "$1" || fail "$3"
+  grep -Fq -- "$2" "$1" || fail "$3"
 }
 
 excludes() { # file phrase label
@@ -92,6 +92,8 @@ contains "$DISPATCH_SKILL" 'records board evidence first' \
   'agent-dispatch lacks reply delivery semantics'
 contains "$DISPATCH_SKILL" '## Dispatch flow' 'agent-dispatch lacks dispatch flow'
 contains "$DISPATCH_SKILL" '## Dispatch Strategy' 'agent-dispatch lacks dispatch strategy'
+contains "$DISPATCH_SKILL" '--profile <profile> --tier <tier>' \
+  'agent-dispatch lacks profile dispatch guidance'
 for strategy in 'Private task' 'External task' 'Urgent execution' 'Awareness-only'; do
   contains "$DISPATCH_SKILL" "$strategy" "agent-dispatch lacks strategy: $strategy"
 done
@@ -156,10 +158,11 @@ sed '/^<!-- BEGIN BEADS /,$d' "$AGENTS" >"$AGENTS_PROTOCOL_ONLY"
 check_size "$AGENTS_PROTOCOL_ONLY" 150 'internal AGENTS.md'
 rm -f "$AGENTS_PROTOCOL_ONLY"
 
-# The five retired CLI names remain absent from every published or internal rule.
+# Retired route-management commands remain absent from public rules. `ao
+# dispatch` is intentionally active again as the profile/tier worker command.
 for doc in "$BASE_SKILL" "$DISPATCH_SKILL" "$WORKER_SKILL" "$AGENTS"; do
   for command in 'ao route' 'ao register-coordinator' \
-    'ao private ' 'ao dispatch '; do
+    'ao private '; do
     excludes "$doc" "$command" "dead command remains in $doc: $command"
   done
 done
