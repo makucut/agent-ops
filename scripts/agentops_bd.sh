@@ -217,6 +217,11 @@ case "$1" in
         exec "$python_cmd" "$repo_root/scripts/agentops_workers.py" reply \
             --ao "$script_path" "$@"
         ;;
+    notify)
+        shift
+        exec "$python_cmd" "$repo_root/scripts/agentops_notify.py" notify \
+            --ao "$script_path" "$@"
+        ;;
     dispatch)
         if ! dispatch_has_parent "$@"; then
             shift
@@ -271,7 +276,7 @@ if [ "$role" = authority ] || [ "$role" = worker ]; then
             shift
             exec "$python_cmd" scripts/agentops_route_vault.py "$@"
             ;;
-        route|register-coordinator|dispatch|private|notify|migrate-routes)
+        route|register-coordinator|dispatch|private|migrate-routes)
             command=$1
             shift
             exec "$python_cmd" "$repo_root/scripts/agentops_notify.py" "$command" \

@@ -141,7 +141,7 @@ def parse_signature(signature, client="", machine=""):
     return signature, client, machine
 
 
-def route_for(issue, role, overrides=None):
+def route_for(issue, role, overrides=None, ao=None):
     overrides = overrides or {}
     metadata = metadata_of(issue)
     prefix = role
@@ -162,6 +162,16 @@ def route_for(issue, role, overrides=None):
         except route_vault.VaultError as exc:
             print("route vault unavailable: %s" % exc, file=sys.stderr)
             row = None
+        if not row and ao:
+            process = run_ao(
+                ao,
+                ["route-vault", "get", "--route-id", route_id_value],
+            )
+            if process.returncode == 0:
+                try:
+                    row = json.loads(process.stdout)
+                except ValueError:
+                    row = None
         if not row:
             route_id_value = ""
         else:
@@ -269,8 +279,8 @@ def remote_command(command, repo):
     return rendered
 
 
-def build_delivery(issue, role, config, overrides=None):
-    route = route_for(issue, role, overrides)
+def build_delivery(issue, role, config, overrides=None, ao=None):
+    route = route_for(issue, role, overrides, ao=ao)
     issue_id = str(issue.get("external_ref") or issue.get("id") or "").strip()
     adapter = adapter_command(route, issue_id)
     if not route.session or not adapter:
@@ -661,7 +671,7 @@ def command_notify(args):
     pending = pending_notification(metadata)
     if pending and pending["from"] == sender and pending["to"] == args.to:
         try:
-            suppressed_route = route_for(issue, args.to)
+            suppressed_route = route_for(issue, args.to, ao=args.ao)
         except RuntimeError:
             suppressed_route = Route(args.to, "", "", "", "")
         delivery = Delivery(
@@ -676,7 +686,7 @@ def command_notify(args):
         )
         print_delivery(delivery, args.json)
         return 0
-    delivery = build_delivery(issue, args.to, config)
+    delivery = build_delivery(issue, args.to, config, ao=args.ao)
     if args.dry_run:
         print_delivery(delivery, args.json)
         return 0 if delivery.ok else delivery.rc
@@ -1312,7 +1322,7 @@ def command_dispatch(args):
         "client": worker_client,
         "machine": worker_machine,
     }
-    delivery = build_delivery(issue, "worker", config, overrides)
+    delivery = build_delivery(issue, "worker", config, overrides, ao=args.ao)
     if args.dry_run:
         print_delivery(delivery, args.json)
         return 0 if delivery.ok else delivery.rc
