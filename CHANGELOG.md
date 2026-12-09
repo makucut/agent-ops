@@ -2,7 +2,7 @@
 
 All notable changes to `@viqun/agent-ops` are documented here.
 
-## Unreleased
+## 0.3.0 - 2026-12-09
 
 ### Added
 

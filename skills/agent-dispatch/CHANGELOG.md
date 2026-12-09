@@ -3,6 +3,15 @@
 Skill versions align with the `@viqun/agent-ops` CLI package release that last
 changed this skill.
 
+## 0.3.0 - 2026-12-09
+
+### Changed
+
+- External dispatch guidance now selects a Claude capability profile and a
+  `low|high|max` tier instead of choosing a provider model.
+- Native Codex subagents are documented as a separate execution mode, not part
+  of the external worker catalog.
+
 ## 0.2.0 - 2026-12-09
 
 ### Changed

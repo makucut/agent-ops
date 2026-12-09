@@ -1,6 +1,6 @@
 {
   "name": "@viqun/agent-ops",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Agent Ops task coordination CLI",
   "bin": {
     "ao": "bin/ao.js"
@@ -16,6 +16,7 @@
     "deploy/install.sh",
     "AGENTS.md",
     "CHANGELOG.md",
+    "ROADMAP.md",
     "SOUL.md"
   ],
   "license": "MIT",
