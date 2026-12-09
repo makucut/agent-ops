@@ -6,6 +6,7 @@ ROOT=$(CDPATH='' cd -- "$(dirname "$0")/../.." && pwd)
 AGENTS="$ROOT/AGENTS.md"
 BASE_SKILL="$ROOT/skills/agent-ops/SKILL.md"
 DISPATCH_SKILL="$ROOT/skills/agent-dispatch/SKILL.md"
+DISPATCH_CHANGELOG="$ROOT/skills/agent-dispatch/CHANGELOG.md"
 WORKER_SKILL="$ROOT/skills/agent-worker/SKILL.md"
 SOUL="$ROOT/SOUL.md"
 INSTALLER="$ROOT/deploy/install.sh"
@@ -94,6 +95,15 @@ contains "$DISPATCH_SKILL" '## Correct examples' \
   'agent-dispatch lacks correct examples'
 contains "$DISPATCH_SKILL" '## Incorrect examples' \
   'agent-dispatch lacks incorrect examples'
+PACKAGE_VERSION=$(node -p "require('./package.json').version")
+contains "$DISPATCH_SKILL" "version: \"$PACKAGE_VERSION\"" \
+  'agent-dispatch lacks package-aligned version metadata'
+if [ -f "$DISPATCH_CHANGELOG" ]; then
+  contains "$DISPATCH_CHANGELOG" "## $PACKAGE_VERSION" \
+    'agent-dispatch changelog lacks the package release version'
+else
+  fail 'agent-dispatch CHANGELOG.md is missing'
+fi
 excludes "$DISPATCH_SKILL" 'AGENTS.md' \
   'agent-dispatch references internal project conventions'
 check_size "$DISPATCH_SKILL" 260 'agent-dispatch SKILL.md'

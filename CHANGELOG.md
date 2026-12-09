@@ -8,6 +8,7 @@ All notable changes to `@viqun/agent-ops` are documented here.
 
 - Reply adapters for local Codex, OpenCode, Claude Code, and Antigravity sessions.
 - Explicit reply audit when a recipient session route is missing or unsupported.
+- Version metadata and a changelog for the `agent-dispatch` skill.
 
 ### Changed
 

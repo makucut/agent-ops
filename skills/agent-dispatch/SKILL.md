@@ -4,6 +4,8 @@ description: >
   Coordinate and dispatch Agent Ops tasks as the human's operational delegate.
   Use for project-scoped planning, task creation, dispatch comments, worker
   follow-up, review, and closure.
+metadata:
+  version: "0.1.5"
 ---
 
 # Agent Dispatch
