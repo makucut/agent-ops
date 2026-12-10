@@ -3,6 +3,13 @@
 Skill versions align with the `@viqun/agent-ops` CLI package release that last
 changed this skill.
 
+## 0.5.2 - 2026-12-10
+
+### Changed
+
+- Dispatch guidance now allows an explicit model override alongside a tier and
+  documents task-ID-only reply delivery with multiline `--stdin` content.
+
 ## 0.5.1 - 2026-12-10
 
 ### Changed

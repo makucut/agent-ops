@@ -2,7 +2,7 @@
 
 All notable changes to `@viqun/agent-ops` are documented here.
 
-## Unreleased
+## 0.5.2 - 2026-12-10
 
 ### Added
 
@@ -15,6 +15,23 @@ All notable changes to `@viqun/agent-ops` are documented here.
 
 - Synchronous dispatch failures now return worker error output on stderr and in
   the task comment, including structured rc=0 responses marked `is_error`.
+
+### Upgrade and verification
+
+1. Refresh the skills:
+
+   ```sh
+   npx skills update agent-ops agent-dispatch agent-worker -g
+   ```
+
+2. Verify the CLI package:
+
+   ```sh
+   npx --yes @viqun/agent-ops@0.5.2 --help
+   ```
+
+3. Confirm `ao reply --help` lists `--stdin` and `ao dispatch --help` lists
+   `--model`.
 
 ## 0.5.1 - 2026-12-10
 
