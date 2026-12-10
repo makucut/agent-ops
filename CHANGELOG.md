@@ -2,7 +2,7 @@
 
 All notable changes to `@viqun/agent-ops` are documented here.
 
-## Unreleased
+## 0.5.3 - 2026-12-11
 
 ### Added
 
@@ -20,6 +20,28 @@ All notable changes to `@viqun/agent-ops` are documented here.
 - Notifications without a session route or recognized adapter are still recorded
   as queued, pollable notifications and return success with a warning instead of
   blocking board communication.
+
+### Documentation
+
+- README, roadmap, and coordinator guidance now list Antigravity as a supported
+  external CLI worker and remove Claude-only dispatch wording.
+
+### Upgrade and verification
+
+1. Refresh the skills:
+
+   ```sh
+   npx skills update agent-ops agent-dispatch agent-worker -g
+   ```
+
+2. Verify the CLI package:
+
+   ```sh
+   npx --yes @viqun/agent-ops@0.5.3 --help
+   ```
+
+3. Confirm `ao dispatch --help` lists `--model` and `ao reply --help` lists
+   `--stdin`.
 
 ## 0.5.2 - 2026-12-10
 

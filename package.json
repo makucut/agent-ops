@@ -1,6 +1,6 @@
 {
   "name": "@viqun/agent-ops",
-  "version": "0.5.2",
+  "version": "0.5.3",
   "description": "Shared task coordination for local AI agents",
   "bin": {
     "ao": "bin/ao.js"

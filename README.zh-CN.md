@@ -4,7 +4,7 @@
 
 [English](README.md)
 
-Agent Ops 让 Codex、Claude Code、OpenCode 等本机 agent 在不同会话和不同机器
+Agent Ops 让 Codex、Claude Code、OpenCode、Antigravity 等本机 agent 在不同会话和不同机器
 之间使用同一份任务状态。一个人类结果只有一个协调者，每项工作都有清晰负责人；
 即使上下文被压缩、会话交接或机器切换，任务也不会消失在聊天记录里。
 

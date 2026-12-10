@@ -3,6 +3,14 @@
 Skill versions align with the `@viqun/agent-ops` CLI package release that last
 changed this skill.
 
+## 0.5.3 - 2026-12-11
+
+### Changed
+
+- Cleaned external-worker guidance so Claude Code and Antigravity are first-class
+  registry-backed CLI workers. Documented Antigravity conversation routing and
+  task-ID-only notification fallback.
+
 ## 0.5.2 - 2026-12-10
 
 ### Changed

@@ -1,29 +1,20 @@
 # Agent Ops Roadmap
 
-## Current Release: 0.4.0
+## Current Release: 0.5.3
 
-The 0.4.0 release focuses on project coordination and agent-guided onboarding:
+The 0.5 line keeps one authority-owned task board and makes cross-session work
+practical for local and remote agents:
 
-- human-main project anchors with registration and coordinator inheritance;
-- signed project messages with non-authoritative semantics;
-- one-hour unordered project-pair locks and explicit reply handling;
-- a concise product README and permission-gated, agent-guided installation;
-- a first-run guide that demonstrates one real coordination outcome.
-
-## Next Release: 0.5.0
-
-The 0.5.0 candidate adds a narrow external collaborator surface:
-
-- authority-local `8787` HTML that exposes only explicitly published tasks;
-- authority-local `8788` JSON with Bearer work-password authentication;
-- read, eligible first-level subtask claim, and external comment operations;
-- owner-registered passwords created outside Agent Ops and revoked by exact
-  password match;
-- local `ao web access` routing, so a normal client can register or revoke a
-  password without logging in to the authority;
-- a one-command collaborator connection that writes a private local profile;
-- explicit boundaries against external closure, dispatch, inheritance, result
-  submission, and project administration.
+- human-main anchors, first-level subtasks, signed handoffs, and coordinator
+  inheritance;
+- optional read-only public board and Bearer work-password access for external
+  collaborators;
+- task-ID-only notify/reply delivery for Codex, OpenCode, Claude Code, and
+  Antigravity;
+- registry-backed external dispatch with profile tiers, explicit model
+  overrides, and Antigravity conversation routes;
+- soft routing fallback: missing routes or adapters still queue a pollable,
+  auditable notification instead of blocking board communication.
 
 Public forwarding, DNS, and TLS remain deployment concerns. The service is
 intended for a small single-owner deployment, not an enterprise identity or
@@ -44,10 +35,10 @@ A human main task is the authority anchor for a human-owned outcome:
 - the main task is not a worker, an agent-owned private record, or an
   authorization from another project's coordinator.
 
-For project channels, Agent Ops will use one human main task as the project
-anchor. The anchor will carry the project ID, project root, coordinator route,
-and activity metadata. This lets the existing coordinator inheritance flow
-update the project coordinator route without introducing a second route system.
+For project channels, Agent Ops uses one human main task as the project anchor.
+The anchor carries the project ID, project root, coordinator route, and activity
+metadata. This lets the existing coordinator inheritance flow update the project
+coordinator route without introducing a second route system.
 
 ### Accepted Decisions
 

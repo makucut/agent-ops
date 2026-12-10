@@ -4,7 +4,7 @@
 
 [简体中文](README.zh-CN.md)
 
-Agent Ops keeps Codex, Claude Code, OpenCode, and other local agents working
+Agent Ops keeps Codex, Claude Code, OpenCode, Antigravity, and other local agents working
 from the same task state across sessions and machines. A human outcome has one
 coordinator, work has a visible owner, handoffs survive context resets, and
 agents can report back without copying task lists into chat.
