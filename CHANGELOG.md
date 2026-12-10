@@ -2,6 +2,31 @@
 
 All notable changes to `@viqun/agent-ops` are documented here.
 
+## 0.5.1 - 2026-12-10
+
+### Added
+
+- Owner-authorized recovery convention for stale `blocked` tasks. A new actor
+  uses a guarded `ao update --if-assignee`, records a takeover comment, and then
+  makes a normal atomic claim. The protocol is documentation only; Agent Ops
+  does not add a CLI authorization gate.
+
+### Upgrade and verification
+
+1. Refresh the skills:
+
+   ```sh
+   npx skills update agent-ops agent-dispatch agent-worker -g
+   ```
+
+2. Verify the CLI package:
+
+   ```sh
+   npx --yes @viqun/agent-ops@0.5.1 --help
+   ```
+
+3. Confirm the installed universal skill documents owner-authorized takeover.
+
 ## 0.5.0 - 2026-12-10
 
 ### Added

@@ -3,6 +3,14 @@
 Skill versions align with the `@viqun/agent-ops` CLI package release that last
 changed this skill.
 
+## 0.5.1 - 2026-12-10
+
+### Changed
+
+- Aligned dispatch skill metadata with the package release. Coordinator
+  behavior is unchanged; the bundled universal skill gained owner-authorized
+  takeover recovery guidance.
+
 ## 0.5.0 - 2026-12-10
 
 ### Added
