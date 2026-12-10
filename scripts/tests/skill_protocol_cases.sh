@@ -108,6 +108,10 @@ contains "$BASE_SKILL" 'never requires release' \
   'agent-ops lacks claim lease semantics'
 contains "$BASE_SKILL" '`ao handoff-close` records the closure decision' \
   'agent-ops lacks end-versus-close semantics'
+contains "$BASE_SKILL" 'Multiline content uses `--stdin`' \
+  'agent-ops lacks multiline reply input guidance'
+contains "$BASE_SKILL" 'receives only the task ID, never the full content' \
+  'agent-ops lacks the reply task-ID-only boundary'
 contains "$BASE_SKILL" 'Owner-authorized takeover' \
   'agent-ops lacks the blocked-task takeover protocol'
 contains "$BASE_SKILL" '--if-assignee' \
@@ -164,6 +168,8 @@ contains "$DISPATCH_SKILL" 'not ask for release because a lease expired' \
   'agent-dispatch lacks lease guidance'
 contains "$DISPATCH_SKILL" 'records board evidence first' \
   'agent-dispatch lacks reply delivery semantics'
+contains "$DISPATCH_SKILL" 'multiline content use `--stdin`' \
+  'agent-dispatch lacks multiline reply guidance'
 contains "$DISPATCH_SKILL" '## Dispatch flow' 'agent-dispatch lacks dispatch flow'
 contains "$DISPATCH_SKILL" '## Dispatch Strategy' 'agent-dispatch lacks dispatch strategy'
 contains "$DISPATCH_SKILL" '--profile <profile> --tier <tier>' \

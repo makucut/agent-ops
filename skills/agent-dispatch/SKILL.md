@@ -99,8 +99,8 @@ does not transfer ownership of the human task or become an exclusive lock. Do
 not ask for release because a lease expired. `handoff end` stops this
 conversation; `ao handoff-close` is a separate closure decision.
 
-`ao reply` records board evidence first. Notification delivery, human gates, and
-pending-notification rules follow `agent-ops`.
+`ao reply` records board evidence first; multiline content use `--stdin`.
+Notification delivery, human gates, and pending-notification rules follow `agent-ops`.
 
 Both sides should include a short human briefing in each significant update:
 

@@ -1155,12 +1155,17 @@ def reply_comment(
     detail,
     notification_id="",
 ):
+    message_lines = text(message).splitlines()
+    if len(message_lines) <= 1:
+        message_lines = ["%s" % " ".join(text(message).split())]
+    else:
+        message_lines = ["|"] + ["  %s" % line for line in message_lines]
     return "\n".join(
         [
             "reply_from: %s" % sender,
             "reply_to: %s" % recipient,
             "reply_to_notification_id: %s" % (notification_id or "none"),
-            "message: %s" % " ".join(text(message).split()),
+            "message: %s" % "\n".join(message_lines),
             "human-decision: false",
             "delivered: %s" % ("yes" if delivered else "no"),
             "delivery_rc: %s" % ("none" if delivery_rc is None else str(delivery_rc)),
@@ -1221,6 +1226,12 @@ def reply_command(client, session, issue_id):
 def command_reply(args):
     ao = args.ao
     actor = text(os.environ.get("AGENTOPS_ACTOR"))
+    if args.stdin:
+        args.message = sys.stdin.read()
+        if not text(args.message):
+            print("reply: --stdin requires content", file=sys.stderr)
+            return 2
+
     issue = checked_issue(ao, args.issue, "channel closed (task closed)")
     sender, metadata = reply_role(issue, actor)
     if sender is None:
@@ -1425,7 +1436,13 @@ def build_parser():
 
     reply = subparsers.add_parser("reply", help="send a reply through a task channel")
     reply.add_argument("issue")
-    reply.add_argument("--message", required=True)
+    message_group = reply.add_mutually_exclusive_group(required=True)
+    message_group.add_argument("--message", help="single-line reply content")
+    message_group.add_argument(
+        "--stdin",
+        action="store_true",
+        help="read multiline reply content from stdin",
+    )
     reply.add_argument("--session", default="")
     reply.add_argument("--client", default="")
     reply.add_argument("--machine", default="")
