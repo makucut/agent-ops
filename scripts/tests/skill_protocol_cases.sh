@@ -108,6 +108,12 @@ contains "$BASE_SKILL" 'never requires release' \
   'agent-ops lacks claim lease semantics'
 contains "$BASE_SKILL" '`ao handoff-close` records the closure decision' \
   'agent-ops lacks end-versus-close semantics'
+contains "$BASE_SKILL" 'Owner-authorized takeover' \
+  'agent-ops lacks the blocked-task takeover protocol'
+contains "$BASE_SKILL" '--if-assignee' \
+  'agent-ops takeover lacks the guarded assignee update'
+contains "$BASE_SKILL" 'not a CLI gate' \
+  'agent-ops takeover incorrectly adds a hard CLI gate'
 contains "$BASE_SKILL" 'ordinary `ao comment`' \
   'agent-ops lacks human participation rule'
 contains "$BASE_SKILL" 'Raw session IDs belong only to the authority route vault' \

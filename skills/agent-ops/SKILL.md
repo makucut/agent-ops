@@ -155,8 +155,8 @@ is ambiguous. A state change acknowledges work; a queued message does not.
    the recorded scope.
 3. On completion, write a `handoff result`, then send only the task ID to the
    owner. When blocked, write `handoff release` with the reason and next step.
-4. A claim without result or release after one hour becomes `blocked` with the
-   assignee retained. Maintenance never reassigns or dispatches automatically.
+4. A claim without result or release becomes `blocked` with the assignee retained. Owner-authorized takeover uses a guarded `ao update --if-assignee`, takeover comment, and normal claim.
+   This exceptional recovery is a convention, not a CLI gate or permission system.
 5. The owner may request revision or end the loop. Review is optional.
 6. Close only after the owner or human decision and a complete `handoff close`
    record. A verified-close job requires a final `result status: ok` and a
