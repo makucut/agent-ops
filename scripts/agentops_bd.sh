@@ -83,7 +83,7 @@ Usage:
   agentops_bd.sh route <issue-id> --role <role> --signature <model/client@host> --session <id>
   agentops_bd.sh register-coordinator <main-id> --signature <model/client@host> --session <id>
   agentops_bd.sh dispatch <issue-id> --worker <model/client@host> --session <id> --parent <main-id>
-  agentops_bd.sh dispatch <issue-id> --worker <model/client@host> [--session <id>] [--timeout <seconds>] [--async]
+  agentops_bd.sh dispatch <issue-id> [--worker <model/client@host>|--profile <name>] [--tier low|high|max] [--model <name>] [--session <id>] [--timeout <seconds>] [--async]
   agentops_bd.sh reply <issue-id> --message <text>|--stdin [--session <id>]
   agentops_bd.sh config [--role coordinator|worker] [...]
   agentops_bd.sh workers list|add|enable|disable [...]

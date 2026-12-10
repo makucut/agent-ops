@@ -166,6 +166,10 @@ contains "$DISPATCH_SKILL" '| Initiator / coordinator |' \
   'agent-dispatch lacks three-party role mapping'
 contains "$DISPATCH_SKILL" 'not ask for release because a lease expired' \
   'agent-dispatch lacks lease guidance'
+contains "$DISPATCH_SKILL" '`--model` is an explicit override' \
+  'agent-dispatch lacks explicit model override guidance'
+contains "$DISPATCH_SKILL" "overrides the tier's model priority list" \
+  'agent-dispatch lacks model-over-tier guidance'
 contains "$DISPATCH_SKILL" 'records board evidence first' \
   'agent-dispatch lacks reply delivery semantics'
 contains "$DISPATCH_SKILL" 'multiline content use `--stdin`' \

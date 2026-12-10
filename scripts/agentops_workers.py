@@ -646,6 +646,36 @@ def ensure_tier_model(tier):
     raise CommandError("no healthy model for tier: %s" % tier)
 
 
+def require_tier_model(tier, model):
+    try:
+        tiers = load_tiers()
+        tier_models(tiers, tier)
+    except TierConfigError as exc:
+        raise CommandError(str(exc)) from exc
+    if model not in tier_models(tiers, tier):
+        raise CommandError("model %s is not configured for tier %s" % (model, tier))
+    return model
+
+
+def execution_error(rc, stdout, stderr):
+    """Return the user-facing error for a worker response, or an empty string."""
+    if rc != 0:
+        return flat_output(stderr) or flat_output(stdout) or "no error output"
+    try:
+        payload = json.loads(stdout)
+    except ValueError:
+        payload = None
+    if isinstance(payload, dict) and (
+        payload.get("is_error") is True
+        or text(payload.get("subtype")).lower() == "error"
+    ):
+        return flat_output(payload.get("result") or stdout or stderr or "error response")
+    combined = flat_output(stdout).lower()
+    if combined.startswith("api error:") or combined.startswith("error:"):
+        return flat_output(stdout) or flat_output(stderr)
+    return ""
+
+
 def dispatch_task_kind(issue):
     metadata = metadata_of(issue)
     kind = text(metadata.get("kind")).lower()
@@ -1007,8 +1037,13 @@ def command_dispatch(args):
     if not client or not machine:
         raise CommandError("worker route has no client or machine: %s" % worker_signature)
 
+    requested_model = text(args.model)
     selected_model = ""
-    if tier:
+    if requested_model and tier:
+        selected_model = require_tier_model(tier, requested_model)
+    elif requested_model:
+        selected_model = requested_model
+    elif tier:
         selected_model = ensure_tier_model(tier)
     else:
         selected_model = text(worker.get("model")) or parsed_model
@@ -1045,6 +1080,8 @@ def command_dispatch(args):
     if tier:
         metadata_values["worker_tier"] = tier
         metadata_values["worker_model"] = selected_model
+    elif selected_model:
+        metadata_values["worker_model"] = selected_model
     if worker_route_id:
         metadata_values["worker_route_id"] = worker_route_id
         metadata_values["worker_route_fingerprint"] = worker_route_id[:10] + "..."
@@ -1064,7 +1101,7 @@ def command_dispatch(args):
     dispatch_info = {
         "profile": profile,
         "tier": tier,
-        "model": selected_model if tier else "",
+        "model": selected_model,
     }
     add_comment(
         ao,
@@ -1094,7 +1131,8 @@ def command_dispatch(args):
         )
     )
     rc, stdout, stderr = execute_worker(command_args, timeout)
-    status = "ok" if rc == 0 else "failed"
+    response_error = execution_error(rc, stdout, stderr)
+    status = "ok" if rc == 0 and not response_error else "failed"
     result = [
         "dispatch_from: coordinator",
         "dispatch_to: %s" % worker_signature,
@@ -1107,13 +1145,16 @@ def command_dispatch(args):
         result.append(
             "dispatch_error: %s"
             % redact_session(
-                flat_output(stderr) or "no error output",
+                response_error
+                or flat_output(stderr)
+                or flat_output(stdout)
+                or "no error output",
                 args.session,
             )
         )
     add_comment(ao, args.issue, "\n".join(result) + "\n")
 
-    if rc == 0:
+    if status == "ok":
         print("dispatched %s to %s (rc=0)" % (args.issue, worker_signature))
         return 0
     print(
@@ -1122,7 +1163,10 @@ def command_dispatch(args):
             worker_signature,
             rc,
             redact_session(
-                flat_output(stderr) or flat_output(stdout) or "no output",
+                response_error
+                or flat_output(stderr)
+                or flat_output(stdout)
+                or "no error output",
                 args.session,
             ),
         ),
@@ -1413,6 +1457,7 @@ def build_parser():
     dispatch.add_argument("--worker", default="")
     dispatch.add_argument("--profile", default="")
     dispatch.add_argument("--tier", choices=TIERS, default="")
+    dispatch.add_argument("--model", default="")
     dispatch.add_argument("--machine", default="")
     dispatch.add_argument("--session", default="")
     dispatch.add_argument("--coordinator-session", default="")

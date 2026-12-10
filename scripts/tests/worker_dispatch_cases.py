@@ -44,7 +44,11 @@ class WorkerDispatchCases(unittest.TestCase):
         self.claude.chmod(0o700)
         self.worker = self.root / "worker"
         self.worker.write_text(
-            "#!/bin/sh\nprintf '%s\\n' \"$*\" >>\"$FAKE_WORKER_LOG\"\n",
+            "#!/bin/sh\n"
+            "printf '%s\\n' \"$*\" >>\"$FAKE_WORKER_LOG\"\n"
+            "if [ -n \"${FAKE_WORKER_OUTPUT-}\" ]; then "
+            "printf '%s\\n' \"$FAKE_WORKER_OUTPUT\"; fi\n"
+            "exit \"${FAKE_WORKER_RC:-0}\"\n",
             encoding="utf-8",
         )
         self.worker.chmod(0o700)
@@ -167,6 +171,65 @@ class WorkerDispatchCases(unittest.TestCase):
         self.assertEqual(result.returncode, 1)
         self.assertIn("profile dispatch requires --tier", result.stderr)
         self.assertFalse(self.worker_log.exists())
+
+    def test_dispatch_explicit_model_with_tier(self):
+        result = self.run_dispatch(
+            "--profile",
+            "frontend-test",
+            "--tier",
+            "high",
+            "--model",
+            "glm-5.3-flash",
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("--tier high", self.worker_log.read_text(encoding="utf-8"))
+        self.assertIn("--model glm-5.3-flash", self.worker_log.read_text(encoding="utf-8"))
+        updates = self.log.read_text(encoding="utf-8")
+        self.assertIn("worker_tier=high", updates)
+        self.assertIn("worker_model=glm-5.3-flash", updates)
+        self.assertIn("worker_model: glm-5.3-flash", self.comment.read_text(encoding="utf-8"))
+
+    def test_dispatch_model_without_tier(self):
+        result = self.run_dispatch(
+            "--worker",
+            "frontend-test/claude@machine",
+            "--model",
+            "glm-5.3-flash",
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("--model glm-5.3-flash", self.worker_log.read_text(encoding="utf-8"))
+        self.assertIn("worker_model=glm-5.3-flash", self.log.read_text(encoding="utf-8"))
+
+    def test_dispatch_model_must_belong_to_tier(self):
+        result = self.run_dispatch(
+            "--profile",
+            "frontend-test",
+            "--tier",
+            "high",
+            "--model",
+            "glm-5",
+        )
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("model glm-5 is not configured for tier high", result.stderr)
+        self.assertFalse(self.worker_log.exists())
+
+    def test_dispatch_returns_structured_worker_error(self):
+        self.env["FAKE_WORKER_OUTPUT"] = json.dumps(
+            {"is_error": True, "result": "provider quota exhausted"}
+        )
+        result = self.run_dispatch("--profile", "frontend-test", "--tier", "high")
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn("provider quota exhausted", result.stderr)
+        comment = self.comment.read_text(encoding="utf-8")
+        self.assertIn("dispatch_error: provider quota exhausted", comment)
+
+    def test_dispatch_returns_nonzero_stdout_error(self):
+        self.env["FAKE_WORKER_OUTPUT"] = "stdout transport failed"
+        self.env["FAKE_WORKER_RC"] = "3"
+        result = self.run_dispatch("--profile", "frontend-test", "--tier", "high")
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn("stdout transport failed", result.stderr)
+        self.assertIn("dispatch_error: stdout transport failed", self.comment.read_text(encoding="utf-8"))
 
     def test_profile_dispatch_requires_claude_worker(self):
         self.write_config()

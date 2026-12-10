@@ -2,6 +2,20 @@
 
 All notable changes to `@viqun/agent-ops` are documented here.
 
+## Unreleased
+
+### Added
+
+- `ao reply --stdin` accepts multiline content, records it in the task comment,
+  adds the machine envelope, and wakes the recipient with only the task ID.
+- `ao dispatch --model` can override a tier's model priority list; explicit
+  model and tier combinations are validated against the local tier config.
+
+### Changed
+
+- Synchronous dispatch failures now return worker error output on stderr and in
+  the task comment, including structured rc=0 responses marked `is_error`.
+
 ## 0.5.1 - 2026-12-10
 
 ### Added
