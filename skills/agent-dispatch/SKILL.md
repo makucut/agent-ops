@@ -166,7 +166,8 @@ Use when: the work requires another machine, browser or GUI capability, design
 tooling, research tools, or an isolated Claude worker.
 - Create as `kind=task` or `kind=subtask` under a human `main` task
 - Write a clear `handoff dispatch` comment with allow scope and acceptance criteria
-- Choose a capability profile and `low|high|max` tier; `--model` is an explicit override
+- Choose a capability profile and `low|high|max` tier; `--model` is an explicit override.
+- AO warns on model/tier or health mismatches, still dispatches, and supports `{session}` in worker commands.
 - Send task ID to the external worker
 - These tasks are typically independent and do not require immediate feedback
 - Do NOT block waiting for external task completion; continue other work
@@ -201,9 +202,9 @@ CLI workers only.
 
 `ao reply` works for both channels when the recipient has an authority route.
 Raw session IDs are never part of the public task metadata.
-For external work, use `ao dispatch <task> --profile <profile> --tier <tier>`;
-`--model` overrides the tier's model priority list. Native Codex subagents are
-not registered in the external worker catalog.
+For external work, use `ao dispatch <task> --profile <profile> --tier <tier>`; `--model`
+overrides the tier priority list. Antigravity dispatch uses `--conversation`. Native Codex
+subagents are not registered in the external worker catalog.
 
 IMPORTANT: Subagents do NOT go through `ao dispatch`. If you are dispatching
 to a subagent, create the task, write the dispatch comment, and use

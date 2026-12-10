@@ -477,6 +477,14 @@ contains "$COMMENTS" "codex reply records the adapter" \
 contains "$COMMENTS" "codex reply is marked delivered" "delivered: yes"
 
 reset_fixtures open "worker-actor" \
+  '{"kind":"subtask","coordinator":"coordinator-session-20261211-makucut","coordinator_actor":"coord-actor","coordinator_session":"coord-session","coordinator_client":"codex","worker":"antigravity/creative-engine@this-machine","worker_actor":"worker-actor","worker_client":"creative-engine","worker_session":"agy-session"}'
+RC=$(run_rc auth_env AGENTOPS_ACTOR=worker-actor \
+  "$AUTH_WRAPPER" reply ao-x --message "legacy antigravity signature")
+expect_rc 0 "$RC" "antigravity reply infers model adapter"
+contains "$CODEX_LOG" "legacy antigravity signature wakes coordinator" \
+  "queue --thread coord-session --message ao-x --resume"
+
+reset_fixtures open "worker-actor" \
   '{"kind":"subtask","coordinator":"coord/deepseek-flash@test.local","coordinator_actor":"coord-actor","coordinator_session":"coord-session","coordinator_client":"codex","worker":"worker/deepseek-flash@test.local","worker_actor":"worker-actor","worker_session":"worker-thread","worker_client":"codex"}'
 printf 'state: running\nissue: CI is queued\n\nnext: verify after CI\n' |
   run_rc auth_env AGENTOPS_ACTOR=worker-actor \

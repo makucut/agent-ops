@@ -33,6 +33,25 @@ EXIT_REJECTED = 73
 EXIT_BOOKKEEPING = 74
 
 
+def adapter_family(client="", signature=""):
+    client = str(client or "").strip().lower()
+    aliases = {
+        "claude-code": "claude",
+        "agy": "antigravity",
+        "antigravity-cli": "antigravity",
+    }
+    family = aliases.get(client, client)
+    if family not in ("codex", "opencode", "claude", "antigravity"):
+        identity = str(signature or "").partition("@")[0]
+        model, separator, signature_client = identity.rpartition("/")
+        candidates = [model, signature_client] if separator else [model]
+        for candidate in candidates:
+            normalized = aliases.get(candidate.strip().lower(), candidate.strip().lower())
+            if normalized in ("codex", "opencode", "claude", "antigravity"):
+                return normalized
+    return family
+
+
 @dataclass(frozen=True)
 class Route:
     role: str
@@ -241,7 +260,7 @@ def machine_transport(machine, config):
 
 
 def adapter_command(route, issue_id):
-    client = route.client.lower()
+    client = adapter_family(route.client, route.signature)
     session = route.session
     if not session:
         return None
@@ -260,7 +279,8 @@ def adapter_command(route, issue_id):
     if client in ("claude", "claude-code"):
         return ["claude", "--resume", session, "-p", issue_id, "--background"]
     if client in ("agy", "antigravity", "antigravity-cli"):
-        return ["agy", "--conversation", session, "--print", issue_id]
+        binary = os.environ.get("AGENTOPS_AGY_BIN", "agy")
+        return [binary, "--conversation", session, "--print", issue_id]
     return None
 
 
@@ -284,24 +304,34 @@ def build_delivery(issue, role, config, overrides=None, ao=None):
     issue_id = str(issue.get("external_ref") or issue.get("id") or "").strip()
     adapter = adapter_command(route, issue_id)
     if not route.session or not adapter:
+        detail = (
+            "no adapter for client %s" % (route.client or "unknown")
+            if not adapter
+            else "no %s session route" % route.role
+        )
         return Delivery(
-            False,
-            EXIT_NO_ROUTE,
+            True,
+            0,
             "no-route",
             route,
             [],
             message=issue_id,
+            detail="warning: %s; recipient will poll the task" % detail,
         )
 
     transport = machine_transport(route.machine, config)
     if not transport:
         return Delivery(
-            False,
-            EXIT_NO_ROUTE,
+            True,
+            0,
             "no-route",
             route,
             [],
             message=issue_id,
+            detail=(
+                "warning: no transport for machine %s; recipient will poll the task"
+                % (route.machine or "unknown")
+            ),
         )
     if transport["kind"] == "local":
         command = adapter
@@ -352,7 +382,7 @@ def classify_failure(rc, stderr, transport):
 
 
 def execute(delivery, timeout):
-    if not delivery.ok:
+    if not delivery.ok or not delivery.command:
         return delivery
     try:
         stdout_file = tempfile.TemporaryFile(mode="w+", encoding="utf-8")
@@ -576,6 +606,11 @@ def print_delivery(delivery, as_json):
                 delivery.transport,
             )
         )
+        if delivery.reason == "no-route" or "warning:" in delivery.detail:
+            detail = delivery.detail
+            if delivery.route.session:
+                detail = detail.replace(delivery.route.session, "[redacted]")
+            print(detail, file=sys.stderr)
     else:
         print(
             "failed %s to %s: %s"

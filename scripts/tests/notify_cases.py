@@ -38,6 +38,7 @@ class NotifyCases(unittest.TestCase):
         self.ao_log = self.root / "ao.log"
         self.comment_file = self.root / "comment.txt"
         self.codex_log = self.root / "codex.log"
+        self.agy_log = self.root / "agy.log"
         self.ssh_log = self.root / "ssh.log"
         self.ao = self.root / "ao"
         self.config = self.root / "routes.json"
@@ -78,6 +79,14 @@ class NotifyCases(unittest.TestCase):
             """,
         )
         write_executable(
+            self.bin / "agy",
+            """
+            #!/bin/sh
+            printf '%s\\n' "$@" >"$AGY_LOG"
+            exit "${AGY_RC:-0}"
+            """,
+        )
+        write_executable(
             self.bin / "ssh",
             """
             #!/bin/sh
@@ -112,10 +121,12 @@ class NotifyCases(unittest.TestCase):
                 "ISSUE_DIR": str(self.issue_dir),
                 "LIST_FILE": str(self.list_file),
                 "CODEX_LOG": str(self.codex_log),
+                "AGY_LOG": str(self.agy_log),
                 "SSH_LOG": str(self.ssh_log),
                 "PATH": "%s:%s" % (self.bin, self.env.get("PATH", "")),
                 "AGENTOPS_MACHINE": "this-machine",
                 "AGENTOPS_ACTOR": "coordinator-actor",
+                "AGENTOPS_AGY_BIN": str(self.bin / "agy"),
                 "AGENTOPS_ROUTE_VAULT": str(self.root / "route-vault.json"),
             }
         )
@@ -366,7 +377,7 @@ class NotifyCases(unittest.TestCase):
         self.assertIn('cd "$HOME"/workspace', args)
         self.assertIn("opencode run --session session-remote ao-n1", args)
 
-    def test_missing_route_fails_without_starting_adapter(self):
+    def test_missing_route_queues_pollable_notification(self):
         issue = json.loads(
             (self.issue_dir / "ao-n1.json").read_text(encoding="utf-8")
         )
@@ -382,9 +393,69 @@ class NotifyCases(unittest.TestCase):
             "--config",
             str(self.config),
         )
-        self.assertEqual(result.returncode, MODULE.EXIT_NO_ROUTE)
-        self.assertIn("no-route", result.stderr)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("recipient will poll", result.stderr)
         self.assertFalse(self.codex_log.exists())
+        comment = self.comment_file.read_text(encoding="utf-8")
+        self.assertIn("```handoff notification", comment)
+        self.assertIn("delivery-state: queued", comment)
+        self.assertIn("pending_notification_id=nt_", self.ao_log.read_text(encoding="utf-8"))
+
+    def test_antigravity_client_inferred_from_model_segment(self):
+        issue = json.loads(
+            (self.issue_dir / "ao-n1.json").read_text(encoding="utf-8")
+        )
+        issue["metadata"].update(
+            {
+                "worker": "creative-engine/antigravity@this-machine",
+                "worker_client": "creative-engine",
+                "worker_session": "agy-session",
+            }
+        )
+        self.write_issue(issue)
+        result = self.run_helper(
+            "notify",
+            "ao-n1",
+            "--to",
+            "worker",
+            "--ao",
+            str(self.ao),
+            "--config",
+            str(self.config),
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(
+            self.agy_log.read_text(encoding="utf-8"),
+            "--conversation\nagy-session\n--print\nao-n1\n",
+        )
+
+    def test_antigravity_adapter_falls_back_to_signature_model(self):
+        issue = json.loads(
+            (self.issue_dir / "ao-n1.json").read_text(encoding="utf-8")
+        )
+        issue["metadata"].update(
+            {
+                "worker": "antigravity/creative-engine@this-machine",
+                "worker_client": "creative-engine",
+                "worker_session": "agy-session",
+            }
+        )
+        self.write_issue(issue)
+        result = self.run_helper(
+            "notify",
+            "ao-n1",
+            "--to",
+            "worker",
+            "--ao",
+            str(self.ao),
+            "--config",
+            str(self.config),
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(
+            self.agy_log.read_text(encoding="utf-8"),
+            "--conversation\nagy-session\n--print\nao-n1\n",
+        )
 
     def test_register_coordinator_records_main_task_identity(self):
         self.write_issue(

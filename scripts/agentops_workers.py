@@ -646,15 +646,34 @@ def ensure_tier_model(tier):
     raise CommandError("no healthy model for tier: %s" % tier)
 
 
-def require_tier_model(tier, model):
+def tier_model_warning(tier, model):
     try:
         tiers = load_tiers()
         tier_models(tiers, tier)
     except TierConfigError as exc:
-        raise CommandError(str(exc)) from exc
+        return str(exc)
     if model not in tier_models(tiers, tier):
-        raise CommandError("model %s is not configured for tier %s" % (model, tier))
-    return model
+        return "model %s is not configured for tier %s" % (model, tier)
+    return ""
+
+
+def adapter_family(client="", signature=""):
+    client = text(client).lower()
+    aliases = {
+        "claude-code": "claude",
+        "agy": "antigravity",
+        "antigravity-cli": "antigravity",
+    }
+    family = aliases.get(client, client)
+    if family not in ("codex", "opencode", "claude", "antigravity"):
+        identity = text(signature).partition("@")[0]
+        model, separator, signature_client = identity.rpartition("/")
+        candidates = [model, signature_client] if separator else [model]
+        for candidate in candidates:
+            normalized = aliases.get(text(candidate).lower(), text(candidate).lower())
+            if normalized in ("codex", "opencode", "claude", "antigravity"):
+                return normalized
+    return family
 
 
 def execution_error(rc, stdout, stderr):
@@ -696,13 +715,28 @@ def dispatch_task_kind(issue):
     raise CommandError("task kind cannot be auto dispatched: %s" % (kind or "unknown"))
 
 
-def worker_command(argv, session, message, tier="", profile="", model=""):
+def worker_command(
+    argv, session, message, tier="", profile="", model="", client=""
+):
     parts = shlex.split(argv)
     if not parts:
         raise CommandError("worker command is empty")
     marker = parts.index("--") if "--" in parts else len(parts)
     prefix = parts[:marker]
     suffix = parts[marker:]
+    placeholders = [index for index, part in enumerate(prefix) if part == "{session}"]
+    if placeholders:
+        if session:
+            for index in placeholders:
+                prefix[index] = session
+        else:
+            for index in reversed(placeholders):
+                prefix.pop(index)
+    elif session:
+        family = adapter_family(client)
+        session_flag = "--conversation" if family == "antigravity" else "--session"
+        if session_flag not in prefix and "--session" not in prefix and "--conversation" not in prefix:
+            prefix.extend([session_flag, session])
     if tier:
         replaced = [part.replace("{tier}", tier) for part in prefix]
         if replaced != prefix:
@@ -711,8 +745,6 @@ def worker_command(argv, session, message, tier="", profile="", model=""):
             prefix.extend(["--tier", tier])
     if model and "--model" not in prefix:
         prefix.extend(["--model", model])
-    if session:
-        prefix.extend(["--session", session])
     return prefix + suffix + [message]
 
 
@@ -787,6 +819,9 @@ def dispatch_comment(issue_id, metadata, worker, dispatch_info=None):
         value = text((dispatch_info or {}).get(key))
         if value:
             lines.append("worker_%s: %s" % (key, value))
+    warning = text((dispatch_info or {}).get("warning"))
+    if warning:
+        lines.append("warning: %s" % warning)
     optional = (
         "coordinator_actor",
         "project",
@@ -1039,12 +1074,25 @@ def command_dispatch(args):
 
     requested_model = text(args.model)
     selected_model = ""
+    warnings = []
     if requested_model and tier:
-        selected_model = require_tier_model(tier, requested_model)
+        selected_model = requested_model
+        model_warning = tier_model_warning(tier, requested_model)
+        if model_warning:
+            warnings.append(model_warning)
     elif requested_model:
         selected_model = requested_model
     elif tier:
-        selected_model = ensure_tier_model(tier)
+        try:
+            selected_model = ensure_tier_model(tier)
+        except CommandError as exc:
+            try:
+                selected_model = tier_models(load_tiers(), tier)[0]
+            except TierConfigError as fallback_exc:
+                raise CommandError(str(fallback_exc)) from fallback_exc
+            warnings.append(
+                "%s; using first configured model %s" % (exc, selected_model)
+            )
     else:
         selected_model = text(worker.get("model")) or parsed_model
 
@@ -1103,6 +1151,13 @@ def command_dispatch(args):
         "tier": tier,
         "model": selected_model,
     }
+    if warnings:
+        dispatch_info["warning"] = "; ".join(warnings)
+    if not args.session:
+        session_warning = "session route missing; worker will start without a resume route"
+        warnings.append(session_warning)
+        dispatch_info["warning"] = "; ".join(warnings)
+        metadata_values["worker_dispatch_warning"] = "; ".join(warnings)
     add_comment(
         ao,
         args.issue,
@@ -1117,6 +1172,7 @@ def command_dispatch(args):
         tier=tier,
         profile=profile,
         model=selected_model,
+        client=adapter_family(client, worker_signature),
     )
     if args.run_async:
         start_worker_async(command_args)
@@ -1246,7 +1302,13 @@ def delivery_target(ao, metadata, sender):
     signature = text(metadata.get(recipient))
     if not client and signature:
         _, client, _ = parse_worker_signature(signature)
-    return recipient, session, client.lower(), machine, route_id_value
+    return (
+        recipient,
+        session,
+        adapter_family(client, metadata.get(recipient)),
+        machine,
+        route_id_value,
+    )
 
 
 def reply_command(client, session, issue_id):

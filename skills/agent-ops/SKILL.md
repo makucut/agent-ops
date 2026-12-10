@@ -187,14 +187,14 @@ The executor must claim. Claim is its acknowledgement and work window, not
 ownership or an exclusive lock. Lease expiry alone never requires release,
 `handoff end`, or closure. Release is for stopping work or changing route.
 
-`ao reply` records board evidence first, then wakes the recipient when its route
-and adapter are available. Pass only the content; the wrapper adds role, audit,
-and delivery metadata. Multiline content uses `--stdin`; the recipient session receives only the task ID, never the full content.
+`ao reply` records board evidence first, then wakes the recipient when its route and adapter are
+available. Pass only the content; the wrapper adds role, audit, and delivery metadata. Multiline
+content uses `--stdin`; the recipient session receives only the task ID, never the full content.
 
-`ao notify` creates a signed notification envelope with an ID and sender and
-recipient roles; `human-decision` is false. Each direction allows one pending
-notification. A duplicate returns `duplicate_suppressed` without another adapter
-call. Only the recipient can answer with `ao reply --to-notification --stdin`.
+`ao notify` creates a signed notification envelope with an ID and sender and recipient roles;
+`human-decision` is false. Each direction allows one pending notification. A duplicate returns
+`duplicate_suppressed` without another adapter call. Only the recipient can answer with `ao reply
+--to-notification --stdin`. Without a route or adapter, AO still records a queued, pollable notification and warns.
 
 Use `ao wait-human` for a human gate. The human uses ordinary `ao comment` or
 `ao decide`; agents cannot use `ao decide` or notify/reply while waiting.

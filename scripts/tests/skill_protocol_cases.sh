@@ -108,10 +108,12 @@ contains "$BASE_SKILL" 'never requires release' \
   'agent-ops lacks claim lease semantics'
 contains "$BASE_SKILL" '`ao handoff-close` records the closure decision' \
   'agent-ops lacks end-versus-close semantics'
-contains "$BASE_SKILL" 'Multiline content uses `--stdin`' \
+contains "$BASE_SKILL" 'content uses `--stdin`' \
   'agent-ops lacks multiline reply input guidance'
 contains "$BASE_SKILL" 'receives only the task ID, never the full content' \
   'agent-ops lacks the reply task-ID-only boundary'
+contains "$BASE_SKILL" 'pollable notification and warns' \
+  'agent-ops lacks soft no-route notification guidance'
 contains "$BASE_SKILL" 'Owner-authorized takeover' \
   'agent-ops lacks the blocked-task takeover protocol'
 contains "$BASE_SKILL" '--if-assignee' \
@@ -168,8 +170,10 @@ contains "$DISPATCH_SKILL" 'not ask for release because a lease expired' \
   'agent-dispatch lacks lease guidance'
 contains "$DISPATCH_SKILL" '`--model` is an explicit override' \
   'agent-dispatch lacks explicit model override guidance'
-contains "$DISPATCH_SKILL" "overrides the tier's model priority list" \
+contains "$DISPATCH_SKILL" 'overrides the tier priority list' \
   'agent-dispatch lacks model-over-tier guidance'
+contains "$DISPATCH_SKILL" 'supports `{session}` in worker commands' \
+  'agent-dispatch lacks worker command session guidance'
 contains "$DISPATCH_SKILL" 'records board evidence first' \
   'agent-dispatch lacks reply delivery semantics'
 contains "$DISPATCH_SKILL" 'multiline content use `--stdin`' \

@@ -2,6 +2,25 @@
 
 All notable changes to `@viqun/agent-ops` are documented here.
 
+## Unreleased
+
+### Added
+
+- Antigravity delivery now infers the adapter from either the `client` or the
+  model segment of the worker signature, supports `AGENTOPS_AGY_BIN`, and uses
+  `--conversation` for dispatch routes.
+- Dispatch worker commands accept a `{session}` placeholder for clients whose
+  session flag differs.
+
+### Changed
+
+- Synchronous dispatch continues when a requested model is outside the tier or
+  no model health check passes, using the requested/first configured model and
+  recording a warning.
+- Notifications without a session route or recognized adapter are still recorded
+  as queued, pollable notifications and return success with a warning instead of
+  blocking board communication.
+
 ## 0.5.2 - 2026-12-10
 
 ### Added

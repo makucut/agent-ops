@@ -33,6 +33,10 @@ class WorkerDispatchCases(unittest.TestCase):
             "  printf '%s\\n' \"$FAKE_ISSUE\"\n"
             "  exit 0\n"
             "fi\n"
+            "if [ \"$1\" = route-vault ] && [ \"$2\" = store ]; then\n"
+            "  printf '%s\\n' '{\"route_id\":\"rt_offline\"}'\n"
+            "  exit 0\n"
+            "fi\n"
             "printf '%s\\n' \"$*\" >>\"$FAKE_AO_LOG\"\n"
             "if [ \"$1\" = comment ]; then "
             "{ printf '%s\\n' '---COMMENT---'; cat; } >>\"$FAKE_COMMENT\"; fi\n"
@@ -209,9 +213,85 @@ class WorkerDispatchCases(unittest.TestCase):
             "--model",
             "glm-5",
         )
-        self.assertEqual(result.returncode, 1)
-        self.assertIn("model glm-5 is not configured for tier high", result.stderr)
-        self.assertFalse(self.worker_log.exists())
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("--model glm-5", self.worker_log.read_text(encoding="utf-8"))
+        self.assertIn(
+            "warning: model glm-5 is not configured for tier high",
+            self.comment.read_text(encoding="utf-8"),
+        )
+
+    def test_dispatch_tier_fallback_warns_when_no_healthy_model(self):
+        self.health.write_text(json.dumps({"version": 1, "entries": {}}))
+        result = self.run_dispatch("--profile", "frontend-test", "--tier", "high")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("--model deepseek-v4.1-flash", self.worker_log.read_text(encoding="utf-8"))
+        self.assertIn(
+            "warning: no healthy model for tier: high",
+            self.comment.read_text(encoding="utf-8"),
+        )
+
+    def test_dispatch_without_session_warns_but_runs(self):
+        result = self.run_dispatch("--worker", "frontend-test/claude@machine")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("Task ID: ao-x", self.worker_log.read_text(encoding="utf-8"))
+        self.assertIn(
+            "warning: session route missing",
+            self.comment.read_text(encoding="utf-8"),
+        )
+
+    def test_antigravity_dispatch_uses_conversation_flag(self):
+        self.write_config()
+        data = json.loads(self.config.read_text(encoding="utf-8"))
+        data["workers"]["creative-engine/antigravity@machine"] = {
+            "command": "%s -- --print" % self.worker,
+            "model": "creative-engine",
+            "client": "antigravity",
+            "machine": "machine",
+            "profile": "",
+            "enabled": True,
+            "disabled_reason": None,
+            "disabled_at": None,
+        }
+        self.config.write_text(json.dumps(data, indent=2), encoding="utf-8")
+        result = self.run_dispatch(
+            "--worker",
+            "creative-engine/antigravity@machine",
+            "--session",
+            "agy-session",
+            "--model",
+            "creative-engine",
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        worker_args = self.worker_log.read_text(encoding="utf-8")
+        self.assertIn("--conversation agy-session", worker_args)
+        self.assertNotIn("--session agy-session", worker_args)
+
+    def test_dispatch_supports_session_placeholder(self):
+        self.write_config()
+        data = json.loads(self.config.read_text(encoding="utf-8"))
+        data["workers"]["creative-engine/antigravity@machine"] = {
+            "command": "%s --conversation {session} -- --print" % self.worker,
+            "model": "creative-engine",
+            "client": "antigravity",
+            "machine": "machine",
+            "profile": "",
+            "enabled": True,
+            "disabled_reason": None,
+            "disabled_at": None,
+        }
+        self.config.write_text(json.dumps(data, indent=2), encoding="utf-8")
+        result = self.run_dispatch(
+            "--worker",
+            "creative-engine/antigravity@machine",
+            "--session",
+            "agy-session",
+            "--model",
+            "creative-engine",
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        worker_args = self.worker_log.read_text(encoding="utf-8")
+        self.assertIn("--conversation agy-session", worker_args)
+        self.assertNotIn("--session agy-session", worker_args)
 
     def test_dispatch_returns_structured_worker_error(self):
         self.env["FAKE_WORKER_OUTPUT"] = json.dumps(
