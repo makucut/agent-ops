@@ -1,0 +1,14 @@
+{
+  "name": "makucut-agent-ops",
+  "owner": {
+    "name": "Makucut"
+  },
+  "description": "Agent Ops plugins for local AI agent coordination",
+  "plugins": [
+    {
+      "name": "agent-ops",
+      "source": "./",
+      "description": "Shared task coordination skills for local AI agents"
+    }
+  ]
+}
