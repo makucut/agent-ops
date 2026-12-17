@@ -6,6 +6,7 @@
     "ao": "bin/ao.js"
   },
   "files": [
+    ".claude-plugin/",
     "bin/ao.js",
     "scripts/",
     "config/executor-presets.json",
