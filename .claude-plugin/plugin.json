@@ -3,5 +3,8 @@
   "description": "Shared task coordination skills for local AI agents",
   "version": "0.5.3",
   "license": "MIT",
-  "repository": "https://github.com/makucut/agent-ops"
+  "repository": "https://github.com/makucut/agent-ops",
+  "author": {
+    "name": "Makucut"
+  }
 }
