@@ -3,6 +3,17 @@
 Skill versions align with the `@viqun/agent-ops` CLI package release that last
 changed this skill.
 
+## 0.5.4 - 2026-12-17
+
+### Changed
+
+- Coordinator guidance now treats project and coordinator registration as
+  optional descriptions, supports multiple coordinators per project, and
+  separates coordinator lookup and duty updates from main-task inheritance.
+- Task-ID delivery is owner-initiated and one-way by default. Workers report
+  through `ao comment` without a return wake, and handoff result formatting
+  diagnostics remain advisory.
+
 ## 0.5.3 - 2026-12-11
 
 ### Changed

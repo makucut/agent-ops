@@ -2,6 +2,52 @@
 
 All notable changes to `@viqun/agent-ops` are documented here.
 
+## 0.5.4 - 2026-12-17
+
+### Added
+
+- Coordinator directory commands: `ao coordinators list`, `find`, and `parent`
+  are read-only, while `ao coordinators duty` updates optional duty metadata.
+  Multiple coordinators may share a project, and missing labels or coordinator
+  registrations do not block ordinary board work.
+- Bounded coordinator briefs through `ao brief`, covering task pages, recent
+  indexes, result and handoff summaries, incremental conversation summaries,
+  and authority-backed reads with explicit byte and item limits.
+- `ao authority-route <ssh-alias>` updates only the configured client
+  `ssh_host` and requires no audit actor.
+
+### Changed
+
+- Task-ID delivery is one-way by default. Only the task owner wakes the
+  assigned worker once; workers report through `ao comment` and stop without a
+  return wake.
+- `ao comment --stdin` prints advisory diagnostics for malformed
+  `handoff result` blocks and still submits the comment unchanged. Stale-task
+  maintenance ignores bare, prose-only, or other-role results and accepts only
+  structured result or release evidence from the current assignee.
+- Apple Reminders previews use five lines, bind owners to registered
+  coordinator duties, refresh open-task briefs from the newest standard result,
+  and match existing reminders by stable title prefix.
+- The npm package now includes `deploy/reminders/` and all `deploy/launchd/`
+  templates required by the authority installer.
+
+### Upgrade and verification
+
+1. Refresh the skills:
+
+   ```sh
+   npx skills update agent-ops agent-dispatch agent-worker -g
+   ```
+
+2. Verify the CLI package:
+
+   ```sh
+   npx --yes @viqun/agent-ops@0.5.4 --help
+   ```
+
+3. Confirm `ao coordinators --help` lists `list`, `find`, `parent`, and `duty`,
+   and `ao brief --help` lists the bounded read modes.
+
 ## 0.5.3 - 2026-12-11
 
 ### Added

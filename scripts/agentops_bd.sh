@@ -76,6 +76,8 @@ Usage:
   agentops_bd.sh --help
   agentops_bd.sh board
   agentops_bd.sh --readonly <bd-command ...>
+  agentops_bd.sh brief <read|detail|events|result|index|handoff|conversation|source|authority-index> [...]
+  agentops_bd.sh coordinators list|find|parent [...]
   agentops_bd.sh <bd-command ...>
   agentops_bd.sh create|new [--id <issue-id>] [...]
   agentops_bd.sh claim <issue-id> --worker <model/client@host>
@@ -86,6 +88,7 @@ Usage:
   agentops_bd.sh dispatch <issue-id> [--worker <model/client@host>|--profile <name>] [--tier low|high|max] [--model <name>] [--session <id>] [--timeout <seconds>] [--async]
   agentops_bd.sh reply <issue-id> --message <text>|--stdin [--session <id>]
   agentops_bd.sh config [--role coordinator|worker] [...]
+  agentops_bd.sh authority-route <ssh-alias>
   agentops_bd.sh workers list|add|enable|disable [...]
   agentops_bd.sh executor inventory refresh|show
   agentops_bd.sh executor presets list
@@ -183,7 +186,12 @@ esac
 
 needs_actor=true
 case "$1" in
-    --readonly|board|role|stats|workers|config|executor|route-vault) needs_actor=false ;;
+    --readonly|board|brief|role|stats|workers|config|executor|route-vault|authority-route) needs_actor=false ;;
+    coordinators)
+        case "${2:-}" in
+            list|find|parent|-h|--help|help) needs_actor=false ;;
+        esac
+        ;;
     project)
         case "${2:-}" in
             current|list|-h|--help|help) needs_actor=false ;;
@@ -281,6 +289,19 @@ dispatch_has_parent() {
 # Worker registry and direct reply commands are machine-local. Registry dispatch
 # reuses the dispatch name, while the legacy --parent form remains a route command.
 case "$1" in
+    brief)
+        shift
+        exec "$python_cmd" "$repo_root/scripts/agentops_brief.py" "$@"
+        ;;
+    coordinators)
+        shift
+        exec "$python_cmd" "$repo_root/scripts/agentops_coordinators.py" "$@"
+        ;;
+    authority-route)
+        shift
+        exec "$python_cmd" "$repo_root/scripts/agentops_workers.py" authority-route \
+            --config "${conf:-$HOME/.config/agent-ops/agentops.conf}" "$@"
+        ;;
     executor)
         shift
         exec "$python_cmd" "$repo_root/scripts/agentops_executor.py" "$@"
@@ -353,6 +374,16 @@ if [ "$role" = authority ] || [ "$role" = worker ]; then
     export BEADS_ACTOR="$actor"
     bd_cmd=${AGENTOPS_BD_BIN:-bd}
     export AGENTOPS_BD_BIN="$bd_cmd"
+    if [ "$1" = comment ] && printf '%s\n' "$@" | grep -qx -- '--stdin'; then
+        comment_input=$(cat)
+        if ! printf '%s\n' "$comment_input" |
+            "$python_cmd" "$repo_root/scripts/handoff_submit_check.py" >&2; then
+            exit 2
+        fi
+        printf '%s\n' "$comment_input" |
+            "$bd_cmd" --actor "$actor" "$@"
+        exit $?
+    fi
     case "$1" in
         web)
             shift
