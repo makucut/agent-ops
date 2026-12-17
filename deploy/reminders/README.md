@@ -15,19 +15,38 @@ sh deploy/install.sh --authority --with-reminders
 The list name defaults to `Agent Ops · 近期`. Set
 `AGENTOPS_REMINDERS_LIST` before building the app to use another list name.
 
-Apple Reminders exposes a flat list, not nested agent folders. To keep the
-recent board scannable, every title starts with the visible
-`model/client@machine` signature, such as
-`⏳ [deepseek-flash/codex@client-a.local] ao-123 Task title`. Rows for the same
-agent are sorted next to each other, active agents come first, and each group
-is ordered by status and recent activity. Private tasks use the owner signature
-as their visible group.
+Apple Reminders exposes a flat list, not nested agent folders. Each reminder
+uses the human five-line preview format:
+
+```text
+ao-123 : project | Task title
+状态: doing
+owner: registered duty@machine.local
+worker: worker/codex@machine.local
+brief: latest standard result or owner close reason
+```
+
+The owner is resolved from the registered duty on the parent human main task and
+is shown as a short duty name plus the registered machine. The owner duty reads
+`metadata.coordinator_duty` first, then legacy `metadata.duty`, then the task
+title prefix. Two coordinators on the same machine remain separate duty
+identities. An unclaimed task says `待认领`, and an identity that cannot be
+resolved from a trusted registration says `待核实`. Session IDs and route
+secrets are never rendered. The worker comes from the registered claim
+metadata, and rows for the same visible worker stay grouped by status and
+recent activity.
+
+The preview does not call a model. Closed rows use `issue.close_reason`; open
+rows refresh `row.brief` from the newest standard fenced `handoff result`,
+matching `task` and reading `status`, `notes`, and `evidence`.
 
 ## Safety invariant
 
-The sync is incremental. It uses the stable body marker
-`agentops-id: <issue-id>` to find an existing reminder and updates only the
-visible title, body, or completion state when they change.
+The sync is incremental. The stable key is the visible ID at the start of the
+new title, such as `ao-123 : project |`. The legacy body marker
+`agentops-id: <issue-id>` is still accepted so an existing reminder can be
+upgraded once in place. The sync updates only the visible title, body, or
+completion state when it changes.
 
 It never deletes reminders, clears a list, or rebuilds a list. Tasks that leave
 the recent-board window are left in place. This is intentional: rebuilding a
@@ -63,6 +82,13 @@ python3 deploy/reminders/sync_tasks_to_reminders.py --dry-run
 python3 deploy/reminders/sync_tasks_to_reminders.py --fingerprint
 python3 deploy/reminders/sync_tasks_to_reminders.py
 ```
+
+`--dry-run` renders the five-line preview only and never sends an Apple Event.
+It refreshes briefs only for the selected recent rows. Closed tasks prefer the
+owner close reason; open tasks prefer the latest standard fenced
+`handoff result`. A missing installed app or LaunchAgent is a deployment gap,
+not a Reminders failure. An AppleScript permission or timeout error is a
+runtime failure and should be handled with the troubleshooting table.
 
 Check the installed app process:
 

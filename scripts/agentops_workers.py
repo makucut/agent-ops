@@ -1471,9 +1471,42 @@ def command_reply(args):
     return 0
 
 
+def command_authority_route(args):
+    if not args.ssh_host or any(ch.isspace() for ch in args.ssh_host):
+        raise CommandError("SSH alias must be a non-empty single token")
+    try:
+        with open(args.config, encoding="utf-8") as handle:
+            lines = handle.read().splitlines()
+    except OSError as exc:
+        raise CommandError("cannot read config %s: %s" % (args.config, exc))
+    if not any(line.startswith("ssh_host=") for line in lines):
+        raise CommandError("config has no ssh_host entry: %s" % args.config)
+    updated = []
+    for line in lines:
+        updated.append("ssh_host=" + args.ssh_host if line.startswith("ssh_host=") else line)
+    temporary = args.config + ".tmp.%s" % os.getpid()
+    try:
+        with open(temporary, "w", encoding="utf-8") as handle:
+            handle.write("\n".join(updated) + "\n")
+        os.chmod(temporary, 0o600)
+        os.replace(temporary, args.config)
+    finally:
+        if os.path.exists(temporary):
+            os.unlink(temporary)
+    print("Authority SSH host set to %s" % args.ssh_host)
+    return 0
+
+
 def build_parser():
     parser = argparse.ArgumentParser(prog="agentops-workers")
     subparsers = parser.add_subparsers(dest="command", required=True)
+
+    authority_route = subparsers.add_parser(
+        "authority-route", help="set the SSH alias for the authority"
+    )
+    authority_route.add_argument("ssh_host")
+    authority_route.add_argument("--config", default=DEFAULT_XDG_CONFIG)
+    authority_route.set_defaults(handler=command_authority_route, command="authority-route")
 
     workers = subparsers.add_parser("workers", help="manage the local worker registry")
     workers_sub = workers.add_subparsers(dest="workers_command", required=True)

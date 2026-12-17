@@ -49,8 +49,8 @@ Explain the product in four short statements:
 1. A human `main` task is an outcome owned by the human and represented by one
    coordinator.
 2. The coordinator can do the work or create first-level subtasks for workers.
-3. Workers claim their own subtask, record evidence, and send the subtask ID
-   back to the coordinator.
+3. Workers claim the assigned task, record evidence with `ao comment` and stop.
+   A result does not trigger a return notification.
 4. Agents on another machine reach the same authority through `ao`; they do not
    maintain another task board.
 
@@ -106,15 +106,15 @@ real task ID and knows how to ask an agent to pick it up.
 
 ### Option C: Hand work to another agent
 
-Confirm that the target machine is reachable and its worker route is registered.
-If no route exists, stop and report the missing prerequisite instead of inventing
-another session or using a raw session ID.
+Project and coordinator labels are optional. Check the intended recipient
+before direct notification. If a route is missing, keep the task usable and
+offer human relay of its ID. Do not invent a session or expose a route.
 
 Ask for approval, then:
 
 1. Create the coordinator-owned first-level subtask.
 2. Record the dispatch scope and acceptance evidence.
-3. Send only the subtask ID to the registered worker.
+3. Pass the subtask ID once by the approved route or human relay.
 4. Wait for a task-state change or a result. A queued message is not acceptance.
 5. Explain the result to the human and leave closure to the accountable owner or
    human.
@@ -123,6 +123,9 @@ This option is complete when the human sees one task move from the coordinator
 to a worker with an auditable result.
 
 ### Option D: Connect project coordinators
+
+This optional introduction is independent of task handoff and inheritance.
+A successor can take over the selected duty without contacting the predecessor.
 
 Use this only when both projects already have active human-main anchors and
 registered coordinator routes. Confirm the target project with

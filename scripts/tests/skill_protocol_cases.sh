@@ -134,6 +134,8 @@ excludes "$BASE_SKILL" 'For detailed protocol' \
   'agent-ops still delegates to a detailed protocol file'
 excludes "$BASE_SKILL" 'AGENTS.md' \
   'agent-ops references internal project conventions'
+excludes "$BASE_SKILL" 'then send only the task ID to the' 'lifecycle requests a reverse wake'
+contains "$BASE_SKILL" 'stop without waking the owner' 'missing passive result handling'
 check_size "$BASE_SKILL" 355 'agent-ops SKILL.md'
 
 # Coordinator skill owns project and dispatch boundaries without developer rules.
@@ -229,6 +231,14 @@ excludes "$WORKER_SKILL" 'AGENTS.md' \
   'agent-worker references internal project conventions'
 excludes "$WORKER_SKILL" 'ao create' \
   'agent-worker contains the coordinator-only command ao create'
+for skill in "$BASE_SKILL" "$DISPATCH_SKILL"; do
+  contains "$skill" 'Only the task owner may wake the assigned worker' 'missing owner-only wake rule'
+  contains "$skill" 'authorized direct delivery' 'missing authorized delivery boundary'
+done
+contains "$WORKER_SKILL" 'Never wake the owner, coordinator, or peers' 'missing one-way report rule'
+contains "$WORKER_SKILL" 'Never use `ao reply`, `ao notify`' 'missing wake-capable command boundary'
+excludes "$WORKER_SKILL" 'Send only the task ID to the owner' 'worker sends reverse wake'
+excludes "$WORKER_SKILL" 'answer a pending notification once' 'worker replies to wake request'
 check_size "$WORKER_SKILL" 115 'agent-worker SKILL.md'
 
 # The developer file is not a second external protocol.

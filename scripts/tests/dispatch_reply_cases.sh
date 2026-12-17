@@ -58,6 +58,7 @@ cp "$HELPER" "$AUTH/scripts/agentops_workers.py"
 cp "$ROOT/scripts/agentops_worker_tiers.py" "$AUTH/scripts/agentops_worker_tiers.py"
 cp "$ROOT/scripts/agentops_route_vault.py" "$AUTH/scripts/agentops_route_vault.py"
 cp "$ROOT/scripts/agentops_show.py" "$AUTH/scripts/agentops_show.py"
+cp "$ROOT/scripts/handoff_submit_check.py" "$AUTH/scripts/handoff_submit_check.py"
 chmod +x "$AUTH/scripts/agentops_bd.sh" "$AUTH/scripts/agentops_workers.py"
 
 cat >"$AUTH/config/agentops.conf" <<'EOF'

@@ -54,6 +54,10 @@ cp "$ROOT/scripts/agentops_message.py" "$CLIENT/scripts/agentops_message.py"
 cp "$ROOT/scripts/agentops_inherit.py" "$AUTH/scripts/agentops_inherit.py"
 cp "$ROOT/scripts/agentops_project.py" "$AUTH/scripts/agentops_project.py"
 cp "$ROOT/scripts/agentops_project.py" "$CLIENT/scripts/agentops_project.py"
+cp "$ROOT/scripts/agentops_workers.py" "$AUTH/scripts/agentops_workers.py"
+cp "$ROOT/scripts/agentops_workers.py" "$CLIENT/scripts/agentops_workers.py"
+cp "$ROOT/scripts/agentops_worker_tiers.py" "$AUTH/scripts/agentops_worker_tiers.py"
+cp "$ROOT/scripts/agentops_worker_tiers.py" "$CLIENT/scripts/agentops_worker_tiers.py"
 cp "$ROOT/scripts/agentops_route_vault.py" "$AUTH/scripts/agentops_route_vault.py"
 cp "$ROOT/scripts/agentops_route_vault.py" "$CLIENT/scripts/agentops_route_vault.py"
 cp "$ROOT/scripts/agentops_web.py" "$AUTH/scripts/agentops_web.py"
@@ -699,6 +703,17 @@ else
 fi
 
 echo "== D: XDG and fallback config resolution =="
+RC=$(run_rc client_env -u AGENTOPS_ACTOR "$CLIENT_WRAPPER" \
+  authority-route authority.example)
+expect_rc 0 "$RC" "authority-route works without actor"
+if [ "$(sed -n 's/^ssh_host=//p' "$CLIENT/config/agentops.conf")" = authority.example ] &&
+   grep -Fq 'role=client' "$CLIENT/config/agentops.conf" &&
+   grep -Fq 'remote_repo=/srv/agent-ops' "$CLIENT/config/agentops.conf"; then
+  ok "authority-route changes only ssh_host"
+else
+  fail "authority-route did not update only ssh_host"
+fi
+
 XDG_HOME="$TMP/xdg-home"
 mkdir -p "$XDG_HOME/scripts" "$XDG_HOME/.config/agent-ops"
 cp "$WRAPPER" "$XDG_HOME/scripts/agentops_bd.sh"

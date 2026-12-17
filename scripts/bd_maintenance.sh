@@ -151,8 +151,11 @@ block_re = re.compile(
 lifecycle_events = []
 for comment in comments:
     text = comment.get("text") or ""
+    author = str(comment.get("author") or "").strip()
     at = parse_time(comment.get("created_at"))
     for kind, body in block_re.findall(text):
+        if author != str(issue.get("assignee") or "").strip():
+            continue
         fields = {}
         for line in body.splitlines():
             line = line.strip()

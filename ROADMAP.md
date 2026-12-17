@@ -1,6 +1,6 @@
 # Agent Ops Roadmap
 
-## Current Release: 0.5.3
+## Current Release: 0.5.4
 
 The 0.5 line keeps one authority-owned task board and makes cross-session work
 practical for local and remote agents:
@@ -15,12 +15,33 @@ practical for local and remote agents:
   overrides, and Antigravity conversation routes;
 - soft routing fallback: missing routes or adapters still queue a pollable,
   auditable notification instead of blocking board communication.
+- bounded coordinator briefs and a read-only coordinator directory with
+  optional duty metadata;
+- five-line Apple Reminders previews with registered-duty owners and
+  incremental result briefs.
 
 Public forwarding, DNS, and TLS remain deployment concerns. The service is
 intended for a small single-owner deployment, not an enterprise identity or
 permissions system.
 
+## Coordination model
+
+Prefer native Beads operations. Labels describe roles and projects without
+granting authority. Handoff result diagnostics are advisory: malformed reports
+are submitted unchanged and do not count as lifecycle evidence. Current writes
+use an audit actor. Ordinary board access needs no coordinator registration or
+live route.
+
+A coordinator name and duty identify the intended handoff. Use the read-only
+coordinator directory to find candidates and optional duty metadata, then
+resolve ambiguity before updating a route with the main task ID. A scoped token
+for sessionless assistants remains a design goal. The web collaborator
+password does not confer notification rights.
+
 ## Project Coordinator Channels
+
+The following describes the optional project-message implementation. Its
+anchor and pair lock do not limit coordinator count or govern succession.
 
 Phase 0 and Phase 1 ship in 0.4.0. Phase 2 remains planned.
 
@@ -40,7 +61,7 @@ The anchor carries the project ID, project root, coordinator route, and activity
 metadata. This lets the existing coordinator inheritance flow update the project
 coordinator route without introducing a second route system.
 
-### Accepted Decisions
+### Phase 0 and 1 project-message decisions
 
 1. A project will be registered against an existing human `main` task.
 2. A project pair will have one bidirectional message lock.
