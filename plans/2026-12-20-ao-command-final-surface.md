@@ -116,9 +116,9 @@ ao handoff inherit <main-id> --session <session>
 在 Agent Ops checkout 中运行：
 
 ```sh
-cd /Users/jacobcy/agent-ops
+cd ~/agent-ops
 export AGENTOPS_ACTOR=qa-command-test
-export AO_DEV=/Users/jacobcy/agent-ops/scripts/agentops_bd.sh
+export AO_DEV=~/agent-ops/scripts/agentops_bd.sh
 ```
 
 开发版命令写成：
@@ -136,7 +136,7 @@ export AO_DEV=/Users/jacobcy/agent-ops/scripts/agentops_bd.sh
 ```sh
 ao-dev() {
   AGENTOPS_ACTOR=qa-command-test \
-    /Users/jacobcy/agent-ops/scripts/agentops_bd.sh "$@"
+    ~/agent-ops/scripts/agentops_bd.sh "$@"
 }
 
 ao-dev task list
