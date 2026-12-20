@@ -3,6 +3,12 @@
 Skill versions align with the `@viqun/agent-ops` CLI package release that last
 changed this skill.
 
+## 0.5.6 - 2026-12-20
+
+### Changed
+
+- Read-only grouped task and role commands no longer require an audit actor.
+
 ## 0.5.5 - 2026-12-20
 
 ### Changed
