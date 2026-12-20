@@ -17,7 +17,8 @@ import agentops_web
 
 
 ACTOR_RE = re.compile(r"[A-Za-z0-9._-]+")
-CAPABILITIES = ["read", "claim", "comment"]
+CAPABILITIES = ["read", "comment", "claim", "notify", "create", "admin"]
+DEFAULT_CAPABILITIES = ["read", "claim", "comment"]
 
 
 class AccessError(Exception):
@@ -143,7 +144,7 @@ def public_access(row):
         "access_id": text(row.get("access_id")),
         "name": text(row.get("name")),
         "projects": list(row.get("projects") or []),
-        "capabilities": list(row.get("capabilities") or CAPABILITIES),
+        "capabilities": list(row.get("capabilities") or DEFAULT_CAPABILITIES),
         "created_at": text(row.get("created_at")),
         "expires_at": text(row.get("expires_at")) or None,
         "last_used_at": text(row.get("last_used_at")) or None,
@@ -195,10 +196,25 @@ def normalize_name(value):
     return name
 
 
-def register(name, projects, expires, password, actor):
+def normalize_capabilities(values):
+    values = list(values or DEFAULT_CAPABILITIES)
+    normalized = []
+    for value in values:
+        capability = text(value).lower()
+        if capability not in CAPABILITIES:
+            raise AccessError("unknown capability: %s" % value)
+        if capability not in normalized:
+            normalized.append(capability)
+    if not normalized:
+        raise AccessError("at least one capability is required")
+    return normalized
+
+
+def register(name, projects, expires, password, actor, capabilities=None):
     password = normalize_password(password)
     name = normalize_name(name)
     projects = normalize_projects(projects)
+    capabilities = normalize_capabilities(capabilities)
     expires_at = parse_expiry(expires)
 
     def update(state):
@@ -218,7 +234,7 @@ def register(name, projects, expires, password, actor):
             "access_id": access_id,
             "name": name,
             "projects": projects,
-            "capabilities": list(CAPABILITIES),
+            "capabilities": capabilities,
             "digest": password_digest,
             "created_at": vault.now_utc(),
             "created_by": actor,
@@ -295,14 +311,24 @@ def authenticate(password, touch=True):
     candidate = digest(password, key_hex)
     current = now_datetime()
     match_id = None
+    inactive_match_id = None
     for access_id, row in state["work_accesses"].items():
-        if not isinstance(row, dict) or not is_active(row, current=current):
+        if not isinstance(row, dict):
             continue
         existing = text(row.get("digest"))
         if existing and hmac.compare_digest(existing, candidate):
-            match_id = text(row.get("access_id")) or text(access_id)
+            resolved_id = text(row.get("access_id")) or text(access_id)
+            if is_active(row, current=current):
+                match_id = resolved_id
+            else:
+                inactive_match_id = resolved_id
             break
     if not match_id:
+        if inactive_match_id:
+            audit(
+                inactive_match_id, "authenticate", "denied",
+                "token_revoked_or_expired",
+            )
         return None
     if touch:
         def update(value):
@@ -318,6 +344,31 @@ def authenticate(password, touch=True):
     result = public_access(row)
     result["authorization"] = "Bearer"
     return result
+
+
+def allows(access, capability):
+    capabilities = set(access.get("capabilities") or DEFAULT_CAPABILITIES)
+    return capability in capabilities or "admin" in capabilities
+
+
+def audit(access_id, action, outcome, reason, project="", task_id=""):
+    entry = {
+        "access_id": text(access_id) or "unknown",
+        "action": text(action),
+        "outcome": text(outcome),
+        "reason": text(reason),
+        "project": text(project),
+        "task_id": text(task_id),
+        "at": vault.now_utc(),
+    }
+
+    def update(state):
+        rows = state.setdefault("web_audit", [])
+        rows.append(entry)
+        del rows[:-1000]
+        return entry
+
+    return vault.mutate_state(update)
 
 
 def project_allowed(access, project):
@@ -343,6 +394,7 @@ def command_register(args):
         args.expires,
         read_password(stdin=args.stdin),
         actor,
+        capabilities=args.capability,
     )
     if args.json:
         print(json.dumps(row, indent=2, sort_keys=True))
@@ -385,6 +437,10 @@ def build_parser():
     register_parser.add_argument("--name", required=True)
     register_parser.add_argument("--project", action="append", required=True)
     register_parser.add_argument("--expires")
+    register_parser.add_argument(
+        "--capability", action="append", choices=CAPABILITIES,
+        help="grant one capability; repeat for multiple grants",
+    )
     register_parser.add_argument("--stdin", action="store_true")
     register_parser.add_argument("--json", action="store_true")
     register_parser.set_defaults(handler=command_register)

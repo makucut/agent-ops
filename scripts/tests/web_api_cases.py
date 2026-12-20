@@ -12,6 +12,42 @@ import agentops_web_access
 
 
 class WebApiCases(ApiTestCase):
+    def test_missing_capability_denies_write_and_records_audit(self):
+        password = "read-only password"
+        self.register_access("read-only", password, ["read"])
+        headers = {"Authorization": "Bearer %s" % password}
+        status, _, body = self.request(
+            "POST",
+            "/api/v1/projects/demo/tasks/ao-main.1/comments",
+            headers={**headers, "Idempotency-Key": "read-denied"},
+            body={"text": "must be denied"},
+        )
+        self.assertEqual(status, 403)
+        self.assertEqual(json.loads(body)["error"]["code"], "insufficient_scope")
+        with open(os.environ["AGENTOPS_ROUTE_VAULT"], encoding="utf-8") as handle:
+            audit = json.load(handle)["web_audit"]
+        self.assertEqual(audit[-1]["reason"], "missing_scope:comment")
+
+    def test_comment_scope_cannot_claim_and_actions_are_filtered(self):
+        password = "comment-only password"
+        self.register_access("comment-only", password, ["read", "comment"])
+        headers = {"Authorization": "Bearer %s" % password}
+        status, _, _ = self.request(
+            "POST", "/api/v1/projects/demo/tasks/ao-main.1/claim", headers=headers
+        )
+        self.assertEqual(status, 403)
+        status, _, body = self.request(
+            "GET", "/api/v1/projects/demo/tasks/ao-main.1", headers=headers
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(
+            [action["name"] for action in json.loads(body)["actions"]], ["comment"]
+        )
+
+    def test_capability_registration_rejects_unknown_scope(self):
+        with self.assertRaises(agentops_web_access.AccessError):
+            self.register_access("bad", "bad scope password", ["publish"])
+
     def test_missing_cookie_and_query_credentials_fail_closed(self):
         for headers, path in (
             ({}, "/api/v1/me"),
@@ -105,6 +141,9 @@ class WebApiCases(ApiTestCase):
             "GET", "/api/v1/me", headers=self.auth_headers()
         )
         self.assertEqual(status, 401)
+        with open(os.environ["AGENTOPS_ROUTE_VAULT"], encoding="utf-8") as handle:
+            audit = json.load(handle)["web_audit"]
+        self.assertEqual(audit[-1]["reason"], "token_revoked_or_expired")
         self.assertEqual(json.loads(body)["error"]["code"], "unauthorized")
 
         password = "expiring password"

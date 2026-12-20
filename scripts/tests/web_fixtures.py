@@ -280,3 +280,9 @@ class ApiTestCase(unittest.TestCase):
         headers = {"Authorization": "Bearer %s" % self.password}
         headers.update(extra)
         return headers
+
+    def register_access(self, name, password, capabilities):
+        return agentops_web_access.register(
+            name, ["demo"], None, password, "test-actor",
+            capabilities=capabilities,
+        )

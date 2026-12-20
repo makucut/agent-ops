@@ -28,6 +28,19 @@ def text(value):
     return str(value or "").strip()
 
 
+def require_capability(access, capability, action, project="", task_id=""):
+    if agentops_web_access.allows(access, capability):
+        return
+    agentops_web_access.audit(
+        access.get("access_id"), action, "denied",
+        "missing_scope:%s" % capability, project=project, task_id=task_id,
+    )
+    raise ApiProblem(
+        403, "insufficient_scope",
+        "The token lacks the %s capability." % capability,
+    )
+
+
 def json_response(status, value, headers=None):
     result_headers = {
         "Cache-Control": "no-store",
@@ -65,7 +78,9 @@ def bearer_password(headers):
 
 def actions_for(project, issue, access):
     row = []
-    if agentops_web.task_claimable(project, issue, access_id=access["access_id"]):
+    if agentops_web_access.allows(access, "claim") and agentops_web.task_claimable(
+        project, issue, access_id=access["access_id"]
+    ):
         row.append(
             {
                 "name": "claim",
@@ -74,14 +89,15 @@ def actions_for(project, issue, access):
                 % (quote(project["project"]), quote(text(issue.get("id")))),
             }
         )
-    row.append(
-        {
-            "name": "comment",
-            "method": "POST",
-            "href": "/api/v1/projects/%s/tasks/%s/comments"
-            % (quote(project["project"]), quote(text(issue.get("id")))),
-        }
-    )
+    if agentops_web_access.allows(access, "comment"):
+        row.append(
+            {
+                "name": "comment",
+                "method": "POST",
+                "href": "/api/v1/projects/%s/tasks/%s/comments"
+                % (quote(project["project"]), quote(text(issue.get("id")))),
+            }
+        )
     return row
 
 
@@ -134,6 +150,7 @@ class WriteApplication:
             )
         if route == ["health"]:
             self._require_method(method, "GET")
+            require_capability(access, "read", "health")
             return json_response(
                 200,
                 {
@@ -143,12 +160,15 @@ class WriteApplication:
             )
         if route == ["me"]:
             self._require_method(method, "GET")
+            require_capability(access, "read", "me")
             return json_response(200, {"access": access})
         if route == ["openapi.json"]:
             self._require_method(method, "GET")
+            require_capability(access, "read", "openapi")
             return json_response(200, self.openapi())
         if route == ["projects"]:
             self._require_method(method, "GET")
+            require_capability(access, "read", "projects")
             return self.projects_response(access)
         if len(route) >= 2 and route[0] == "projects":
             return self.project_route(
@@ -164,6 +184,10 @@ class WriteApplication:
         projects = agentops_web.load_projects(self.client)
         project = agentops_web.find_project(projects, key)
         if project is None or project["project"] not in access["projects"]:
+            agentops_web_access.audit(
+                access.get("access_id"), "project_read", "denied",
+                "project_not_allowed", project=key,
+            )
             raise ApiProblem(
                 404, "not_found", "The requested resource does not exist."
             )
@@ -194,6 +218,7 @@ class WriteApplication:
         if not route:
             raise ApiProblem(404, "not_found", "The requested resource does not exist.")
         project_key = route[0]
+        require_capability(access, "read", "project_read", project=project_key)
         if len(route) == 1:
             self._require_method(method, "GET")
             project = self._published_project(access, project_key)
@@ -220,9 +245,15 @@ class WriteApplication:
                 )
             if action == "claim":
                 self._require_method(method, "POST")
+                require_capability(
+                    access, "claim", "claim", project=project_key, task_id=task_id
+                )
                 return self.claim_response(access, project_key, task_id)
             if action == "comments":
                 self._require_method(method, "POST")
+                require_capability(
+                    access, "comment", "comment", project=project_key, task_id=task_id
+                )
                 return self.comment_response(
                     access, project_key, task_id, headers, body
                 )
