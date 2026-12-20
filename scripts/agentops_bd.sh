@@ -794,6 +794,9 @@ print(data.get("status") or "")
                 handoff-inherit)
                     exec "$python_cmd" "$repo_root/scripts/agentops_inherit.py" "$@" ;;
             esac ;;
+        close)
+            shift
+            exec "$bd_cmd" --actor "$actor" close "$@" --force ;;
         create|new)
             if [ "$CREATE_HAS_PARENT" -eq 1 ] && [ "$CREATE_HAS_ID" -ne 1 ]; then
                 set +e
