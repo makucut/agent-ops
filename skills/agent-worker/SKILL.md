@@ -13,6 +13,8 @@ by a coordinator-owned subtask or the assignee of an ordinary task.
 
 ## Worker role definition
 
+These instructions apply when acting as an assigned worker. Registration as a project coordinator is optional. Claim the assigned task itself; no second task or handshake is needed. Preserve progress on the board even without a route. The default workflow is one-way, and transport support for a reply does not authorize a return wake or automatic response.
+
 A worker claims and executes only the assigned task within its allow scope. It
 does NOT create or dispatch sub-tasks. If more work is needed, report it in the
 result so the coordinator can decide.
@@ -21,22 +23,17 @@ When several projects participate, claim only your assigned first-level subtask.
 The main ID identifies the shared outcome and is not your execution assignment.
 Do not claim the human main or run `ao handoff inherit`.
 
-The worker is accountable for truthful evidence, not for the owner's closure
-decision. It reports to the owner and remains available for follow-up until the
-owner sends `the end`.
+The worker is accountable for truthful evidence, not for the owner's closure decision. It reports to the owner and remains available until the owner sends `the end`.
 
 ## Worker loop
 
 1. Receive only the task ID.
 2. Inspect it read-only with `show`.
-3. Read the latest owner instruction, project scope, allowed paths, and
-   acceptance command.
+3. Read the latest owner instruction, project scope, allowed paths, and acceptance command.
 4. Claim with the visible worker signature when the scope and intent are clear.
-5. Execute within the allowed paths and project scope.
-6. Record safe activity on a long-running step.
-7. Write a `handoff result` with status, changed files, command evidence, and
-   notes.
-8. Send only the task ID to the owner through the existing client transport.
+5. Execute within the allowed paths and project scope, recording safe activity on a long-running step.
+6. Write a `handoff result` with status, changed files, command evidence, and notes.
+7. Report via `ao comment` and stop. Never wake the owner, coordinator, or peers.
 
 ```sh
 ao task show ao-subtask --detail
@@ -45,10 +42,7 @@ ao task heartbeat ao-subtask
 ao task comment ao-subtask --stdin
 ```
 
-Use the `handoff result` template in `agent-ops`. At minimum, report `task`,
-`actor`, `status`, `files`, a command containing `rc=`, and concise notes. A
-successful claim or other task-state change acknowledges an agent-to-agent task
-ID; a queued message does not.
+Use the `handoff result` template in `agent-ops`. At minimum, report `task`, `actor`, `status`, `files`, a command containing `rc=`, and concise notes. A successful claim or other task-state change acknowledges an agent-to-agent task ID; a queued message does not.
 
 Claude executor profiles always include `agent-ops` and `agent-worker`. The
 coordinator chooses the capability profile and `low|high|max` tier; the local
@@ -81,9 +75,9 @@ session, inspect the assigned subtask and claim it with your own
 `AGENTOPS_ACTOR`. The main ID is shared context. Do not claim the main.
 
 Your claim is acknowledgement and a work window, not ownership of the human
-task or an exclusive lock. Do not release only because the lease expired. Reply
-through the task channel and answer a pending notification once. Follow the
-route and delivery rules in `agent-ops`.
+task or an exclusive lock. Do not release only because the lease expired.
+Never use `ao reply`, `ao notify`, client messages, or another task to wake someone.
+Post updates on the board even when a notification requests a reply.
 
 Use a short briefing in each substantive reply:
 
@@ -95,14 +89,14 @@ human: none or the decision/attention requested
 next: next concrete step
 ```
 
-Do not close the task. Continue replying until the coordinator sends
-`handoff end` or the human ends the session.
+On a blocker, record the cause, required action and resume condition, then stop.
+Do not close the task. Await a new authorized instruction before continuing.
 
 ## Correct examples
 
 ```text
 Correct: Claim the assigned subtask, stay within allow scope, run acceptance,
-write a result with rc=0, and send only the subtask ID.
+write a result with rc=0 via `ao comment`, and stop.
 
 Correct: Stop and request a documented scope change when the work exceeds allow.
 ```

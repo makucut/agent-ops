@@ -193,6 +193,55 @@ else
   fail "missing metadata fallback was not warned and enforced"
 fi
 
+# Ordinary progress does not count as a lifecycle result.
+write_case ao-ordinary \
+  '{"id":"ao-ordinary","status":"in_progress","assignee":"worker-1","updated_at":"2026-12-07T09:00:00Z","metadata":{"work_started_at":"2026-12-07T08:00:00Z"}}' \
+  '[{"text":"ordinary progress update","created_at":"2026-12-07T10:00:00Z","author":"worker-1"}]'
+run_case ao-ordinary 2026-12-07T12:00:00Z
+if grep -Fxq 'update ao-ordinary --status blocked --force' "$CALLS"; then
+  pass "ordinary message does not reset the timeout"
+else
+  fail "ordinary message prevented stale blocking"
+fi
+
+# A bare result with status done and command instead of cmd is not a valid
+# lifecycle result. This reproduces a bare result report.
+# shellcheck disable=SC2016
+write_case ao-nonstandard-structured \
+  '{"id":"ao-nonstandard-structured","status":"in_progress","assignee":"worker-1","updated_at":"2026-12-07T09:00:00Z","metadata":{"work_started_at":"2026-12-07T08:00:00Z"}}' \
+  '[{"text":"handoff result\ntask: ao-nonstandard-structured\nactor: worker-1\nstatus: done\nsha: 4109679\nfiles: scripts/x.sh (+)\ncommand: true | rc=0\nnotes: done","created_at":"2026-12-07T10:00:00Z","author":"worker-1"}]'
+run_case ao-nonstandard-structured 2026-12-07T12:00:00Z
+if grep -Fxq 'update ao-nonstandard-structured --status blocked --force' "$CALLS" &&
+   grep -q 'no result/release after' "$DATA/ao-nonstandard-structured.close-comment"; then
+  pass "bare nonstandard result remains timeout evidence"
+else
+  fail "bare nonstandard result was accepted as lifecycle activity"
+fi
+
+# Prose that merely names handoff result is not structured evidence. This reproduces a prose-only report.
+write_case ao-nonstandard-prose \
+  '{"id":"ao-nonstandard-prose","status":"in_progress","assignee":"worker-1","updated_at":"2026-12-07T09:00:00Z","metadata":{"work_started_at":"2026-12-07T08:00:00Z"}}' \
+  '[{"text":"handoff result: work completed with tests and no push.\nbaseline and commands are recorded in artifacts.","created_at":"2026-12-07T10:00:00Z","author":"worker-1"}]'
+run_case ao-nonstandard-prose 2026-12-07T12:00:00Z
+if grep -Fxq 'update ao-nonstandard-prose --status blocked --force' "$CALLS" &&
+   grep -q 'no result/release after' "$DATA/ao-nonstandard-prose.close-comment"; then
+  pass "prose-only result remains timeout evidence"
+else
+  fail "prose-only result was accepted as lifecycle activity"
+fi
+
+# A structurally valid result from a different role must not suppress timeout.
+# shellcheck disable=SC2016
+write_case ao-wrong-role \
+  '{"id":"ao-wrong-role","status":"in_progress","assignee":"worker-1","updated_at":"2026-12-07T09:00:00Z","metadata":{"work_started_at":"2026-12-07T08:00:00Z"}}' \
+  '[{"text":"```handoff result\ntask: ao-wrong-role\nactor: other-worker\nstatus: ok\nfiles: scripts/x.sh (+)\ncmd: true | rc=0\nnotes: forged\n```","created_at":"2026-12-07T10:00:00Z","author":"other-worker"}]'
+run_case ao-wrong-role 2026-12-07T12:00:00Z
+if grep -Fxq 'update ao-wrong-role --status blocked --force' "$CALLS"; then
+  pass "result from another role does not reset timeout"
+else
+  fail "forged role result prevented stale blocking"
+fi
+
 LOG="$HOME_DIR/Library/Logs/agentops-bd-maintenance.log"
 LINE=$(sed -n '1p' "$LOG" 2>/dev/null)
 STAMP=$(printf '%s\n' "$LINE" | awk '{print $2}')

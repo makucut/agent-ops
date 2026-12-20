@@ -27,9 +27,12 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
 LIST_NAME = os.environ.get("AGENTOPS_REMINDERS_LIST", "Agent Ops · 近期")
-PREFIX = {"todo": "⬜", "doing": "⏳", "review": "👀", "blocked": "⛔", "done": "✅"}
 STATUS_ORDER = {"doing": 0, "review": 1, "blocked": 2, "todo": 3, "done": 4}
 ID_MARKER = "agentops-id:"
+UNCLAIMED_WORKER = "待认领"
+UNVERIFIED_OWNER = "待核实"
+NO_PROGRESS = "暂无进展"
+MAX_BRIEF_CHARS = 240
 RECENT_TODO = 8
 RECENT_CLOSED = 5
 BD = os.environ.get("AGENTOPS_BD_BIN", "bd")
@@ -52,44 +55,154 @@ def metadata_of(issue):
     return {}
 
 
-def parse_bd():
-    """从 beads 读任务。id 用 external_ref（T0xx）保持与历史一致。"""
-    process = subprocess.run(
-        [BD, "list", "--all", "--json", "--limit", "0"],
-        cwd=ROOT,
-        capture_output=True,
-        text=True,
+def coordinator_registry(issues):
+    """Return registered coordinator duty identities keyed by human main ID."""
+    registry = {}
+    for issue in issues:
+        metadata = metadata_of(issue)
+        if str(metadata.get("kind", "")).lower() != "main":
+            continue
+        if str(metadata.get("owner", "")).lower() != "human":
+            continue
+        coordinator = str(metadata.get("coordinator") or "").strip()
+        machine = str(metadata.get("coordinator_machine") or "").strip()
+        if not coordinator:
+            continue
+        duty = coordinator_duty_name(metadata, issue.get("title"))
+        registry[str(issue.get("id") or "")] = {
+            "identity": identity_with_machine(duty, machine),
+            "duty": duty,
+        }
+    return registry
+
+
+def coordinator_duty_name(metadata, title):
+    """Use a registered duty short name, never a model or machine inference."""
+    raw = str(
+        metadata.get("coordinator_duty") or metadata.get("duty") or title or ""
+    ).strip()
+    for separator in ("｜", "|"):
+        if separator in raw:
+            candidate = raw.split(separator, 1)[0].strip()
+            if candidate:
+                raw = candidate
+                break
+    return clip_text(raw, 80)
+
+
+def display_task_title(project, title):
+    """Remove a matching full- or half-width project title prefix."""
+    title = str(title or "").strip()
+    project = str(project or "").strip()
+    if project and title.startswith(project):
+        remainder = title[len(project):].lstrip(" \u3000")
+        for separator in ("｜", "|"):
+            if remainder.startswith(separator):
+                return remainder[len(separator):].strip()
+    return title
+
+
+def identity_with_machine(signature, machine):
+    """Use the registered identity without inferring a person from a machine."""
+    signature = str(signature or "").strip()
+    machine = str(machine or "").strip()
+    if not signature:
+        return UNVERIFIED_OWNER
+    if "@" in signature:
+        return signature
+    if not machine:
+        return UNVERIFIED_OWNER
+    return "%s@%s" % (signature, machine)
+
+
+def registered_owner(issue_id, metadata, registry):
+    parent = str(metadata.get("parent") or "").strip()
+    if parent in registry:
+        return registry[parent]["identity"]
+    if str(metadata.get("kind", "")).lower() == "main":
+        if str(issue_id or "").strip() in registry:
+            return registry[str(issue_id)]["identity"]
+    return UNVERIFIED_OWNER
+
+
+def worker_identity(issue, metadata):
+    if not str(issue.get("assignee") or "").strip():
+        return UNCLAIMED_WORKER
+    signature = str(metadata.get("worker") or "").strip()
+    machine = str(metadata.get("worker_machine") or "").strip()
+    if signature:
+        return identity_with_machine(signature, machine)
+    model = str(metadata.get("worker_model") or metadata.get("model") or "").strip()
+    client = str(metadata.get("worker_client") or "").strip()
+    if model and client and machine:
+        return "%s/%s@%s" % (model, client, machine)
+    return UNVERIFIED_OWNER
+
+
+def clip_text(value, limit=MAX_BRIEF_CHARS):
+    return " ".join(str(value or "").split())[:limit]
+
+
+def deduplicate_rows(rows):
+    """Keep one latest row for each project and visible issue ID."""
+    latest = {}
+    for row in rows:
+        key = (str(row.get("project") or "unknown"), str(row.get("id") or "unknown"))
+        previous = latest.get(key)
+        if previous is None or row_time(row) >= row_time(previous):
+            latest[key] = row
+    return sorted(
+        latest.values(),
+        key=lambda row: (str(row.get("project") or ""), str(row.get("id") or "")),
     )
-    if process.returncode != 0:
-        raise RuntimeError("bd list failed: %s" % (process.stderr or process.stdout)[:300])
+
+
+def parse_bd(issues=None):
+    """Read the current board into safe reminder rows.
+
+    ``issues`` is injectable for offline tests. Visible IDs come from the issue
+    ID, while owner identity is resolved from the parent coordinator
+    registration rather than from a machine or historical worker.
+    """
+    if issues is None:
+        process = subprocess.run(
+            [BD, "list", "--all", "--json", "--limit", "0"],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+        )
+        if process.returncode != 0:
+            raise RuntimeError(
+                "bd list failed: %s" % (process.stderr or process.stdout)[:300]
+            )
+        issues = json.loads(process.stdout)
+    registry = coordinator_registry(issues)
     rows = []
-    for i in json.loads(process.stdout):
-        status = BD_STATUS.get(i.get("status"), i.get("status") or "todo")
-        labels = [str(x).lower() for x in (i.get("labels") or [])]
-        metadata = metadata_of(i)
+    for issue in issues:
+        metadata = metadata_of(issue)
+        status = BD_STATUS.get(issue.get("status"), issue.get("status") or "todo")
+        labels = [str(label).lower() for label in (issue.get("labels") or [])]
         if status == "doing" and "review" in labels:
             status = "review"
-        ev = (i.get("description") or "").replace("\n", " ").strip()
-        for pref in ("TASKS.md 证据：", "TASKS.md 证据:"):
-            if ev.startswith(pref):
-                ev = ev[len(pref):]
-                break
+        closed_reason = str(issue.get("close_reason") or "").strip()
+        brief = clip_text(closed_reason) if status == "done" else ""
         rows.append({
-            "id": i.get("external_ref") or i.get("id"),
-            "task": i.get("title") or "",
+            "id": issue.get("id"),
+            "project": str(metadata.get("project") or "unknown"),
+            "task": display_task_title(
+                metadata.get("project"), issue.get("title")
+            ),
             "kind": metadata.get("kind") or (
                 "subtask" if metadata.get("parent") else "task"
             ),
             "status": status,
-            "evidence": ev or "—",
-            "owner": metadata.get("owner") or "legacy",
-            "worker": (metadata.get("worker") or "—") if i.get("assignee") else "—",
-            "updated_at": i.get("updated_at") or "",
-            "closed_at": i.get("closed_at") or "",
+            "brief": brief,
+            "owner": registered_owner(issue.get("id"), metadata, registry),
+            "worker": worker_identity(issue, metadata),
+            "updated_at": issue.get("updated_at") or "",
+            "closed_at": issue.get("closed_at") or "",
         })
-    rows.sort(key=lambda r: r["id"])
-    return rows
-
+    return deduplicate_rows(rows)
 
 def select_recent_rows(rows):
     """选择看板需要展示的近期任务，避免同步整库。"""
@@ -106,11 +219,12 @@ def select_recent_rows(rows):
 
 
 def visible_signature(row):
-    """Return the agent the user can see doing the work."""
+    """Return the visible worker, falling back to the registered owner."""
     worker = str(row.get("worker") or "").strip()
-    if worker and worker != "—":
+    if worker and worker not in (UNCLAIMED_WORKER, UNVERIFIED_OWNER):
         return worker
-    return str(row.get("owner") or "legacy").strip() or "legacy"
+    owner = str(row.get("owner") or "").strip()
+    return owner or UNVERIFIED_OWNER
 
 
 def row_time(row):
@@ -166,23 +280,24 @@ def _account_pick():
 
 
 def reminder_title(row):
-    return "%s [%s] %s %s" % (
-        PREFIX.get(row["status"], "•"),
-        visible_signature(row),
+    return "%s : %s | %s" % (
         row["id"],
-        row["task"],
+        row.get("project", "unknown"),
+        display_task_title(row.get("project"), row.get("task")),
     )
 
 
 def reminder_body(row):
     return "\n".join([
-        "%s %s" % (ID_MARKER, row["id"]),
         "状态: %s" % row["status"],
-        "类型: %s" % row.get("kind", "task"),
-        "owner: %s" % row.get("owner", "legacy"),
-        "worker: %s" % row.get("worker", "—"),
-        "证据: %s" % row["evidence"],
+        "owner: %s" % row.get("owner", UNVERIFIED_OWNER),
+        "worker: %s" % row.get("worker", UNCLAIMED_WORKER),
+        "brief: %s" % clip_text(row.get("brief") or NO_PROGRESS),
     ])
+
+
+def render_preview(row):
+    return "\n".join([reminder_title(row), *reminder_body(row).splitlines()])
 
 
 def visible_fingerprint(rows):
@@ -196,6 +311,79 @@ def visible_fingerprint(rows):
         })
     raw = json.dumps(visible, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
+def latest_progress_brief(comments, closed_reason="", issue_id=None):
+    """Return the newest standard result, or the owner close reason when closed."""
+    closed_reason = clip_text(closed_reason)
+    if closed_reason:
+        return closed_reason
+    for comment in reversed(comments):
+        text = str(comment.get("text") or comment.get("body") or "")
+        fields = parse_standard_result(text)
+        if not fields:
+            continue
+        result_task = str(fields.get("task") or "").strip()
+        if issue_id and result_task and result_task != str(issue_id):
+            continue
+        status = str(fields.get("status") or "").strip().lower()
+        value = str(fields.get("notes") or fields.get("evidence") or "").strip()
+        if status == "blocked":
+            value = "阻塞: %s" % (value or NO_PROGRESS)
+        return clip_text(value or NO_PROGRESS)
+    return NO_PROGRESS
+
+
+def parse_standard_result(text):
+    """Parse only a fenced ``handoff result`` block."""
+    lines = str(text or "").splitlines()
+    fields = {}
+    active = False
+    for line in lines:
+        stripped = line.strip()
+        if stripped == "```handoff result":
+            if active:
+                return {}
+            active = True
+            fields = {}
+            continue
+        if active and stripped == "```":
+            return fields
+        if not active or ":" not in line:
+            continue
+        key, value = line.split(":", 1)
+        key = key.strip().lower().replace(" ", "_")
+        if key in {"task", "status", "notes", "evidence"}:
+            fields[key] = value.strip()
+    return {}
+
+
+def read_comments(issue_id):
+    process = subprocess.run(
+        [BD, "comments", str(issue_id), "--json"],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+    )
+    if process.returncode != 0:
+        raise RuntimeError(
+            "bd comments failed: %s" % (process.stderr or process.stdout)[:300]
+        )
+    comments = json.loads(process.stdout or "[]")
+    return comments if isinstance(comments, list) else []
+
+
+def refresh_briefs(rows, comments_loader=None):
+    """Refresh only the selected rows from current result evidence."""
+    loader = comments_loader or read_comments
+    for row in rows:
+        if row["status"] == "done" and row.get("brief"):
+            continue
+        closed_reason = row.get("brief", "") if row["status"] == "done" else ""
+        row["brief"] = latest_progress_brief(
+            loader(row["id"]), closed_reason, row["id"]
+        )
+    return rows
 
 
 def build_applescript(rows):
@@ -222,6 +410,11 @@ def build_applescript(rows):
         done = "true" if r["status"] == "done" else "false"
         lines.append('  set taskTitle to "%s"' % title)
         lines.append('  set taskMarker to "%s"' % marker)
+        lines.append(
+            '  set taskTitleKey to "%s : %s |"' % (
+                esc(r["id"]), esc(r.get("project", "unknown"))
+            )
+        )
         lines.append('  set taskBody to %s' % body)
         lines.append('  set taskDone to %s' % done)
         lines.append('  set matchedIndex to 0')
@@ -230,7 +423,7 @@ def build_applescript(rows):
         lines.append('    set candidateBody to item i of candidateBodies')
         lines.append(
             '    if candidateBody contains taskMarker or '
-            'candidateName contains (" " & "%s" & " ") then' % esc(r["id"])
+            'candidateName starts with taskTitleKey then'
         )
         lines.append('      set matchedIndex to i')
         lines.append('      exit repeat')
@@ -288,6 +481,7 @@ def main():
 
     rows = parse_bd()
     rows = select_recent_rows(rows)
+    refresh_briefs(rows)
     if args.fingerprint:
         print(visible_fingerprint(rows))
         return 0
@@ -298,9 +492,11 @@ def main():
     print("近期看板 %d 条，状态分布: %s" % (len(rows), counts), flush=True)
 
     if args.dry_run:
-        for r in rows[:6]:
-            print("  %s %s %s" % (PREFIX.get(r["status"], "•"), r["id"], r["task"]))
-        print("(dry-run，未写入提醒事项)")
+        for index, row in enumerate(rows):
+            if index:
+                print()
+            print(render_preview(row))
+        print("\n(dry-run，未写入提醒事项)")
         return 0
 
     script = build_applescript(rows)

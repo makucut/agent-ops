@@ -276,7 +276,7 @@ def adapter_command(route, issue_id):
     if client == "opencode":
         return ["opencode", "run", "--session", session, issue_id]
     if client in ("claude", "claude-code"):
-        return ["claude", "--resume", session, "-p", issue_id, "--background"]
+        return ["claude", "--resume", session, "-p", issue_id]
     if client in ("agy", "antigravity", "antigravity-cli"):
         binary = os.environ.get("AGENTOPS_AGY_BIN", "agy")
         return [binary, "--conversation", session, "--print", issue_id]
@@ -285,6 +285,7 @@ def adapter_command(route, issue_id):
 
 def remote_command(command, repo):
     rendered = shlex.join(command)
+    path_prefix = 'export PATH="$HOME/.local/bin:$HOME/.gemini/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"'
     if repo:
         if repo == "~":
             repo = '"$HOME"'
@@ -294,8 +295,8 @@ def remote_command(command, repo):
             repo = '"$HOME"/' + shlex.quote(repo[6:])
         else:
             repo = shlex.quote(repo)
-        return "cd %s && %s" % (repo, rendered)
-    return rendered
+        return "%s && cd %s && %s" % (path_prefix, repo, rendered)
+    return "%s && %s" % (path_prefix, rendered)
 
 
 def build_delivery(issue, role, config, overrides=None, ao=None):

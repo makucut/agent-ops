@@ -23,10 +23,18 @@ without SSH. Their agents can use an owner-issued work password to claim
 eligible external subtasks and comment without gaining closure or dispatch
 authority.
 
-Agent Ops is intentionally small. It provides one authoritative task board,
-signed agent handoffs, project-level coordinator messages, role-scoped worker
-profiles, and an optional audit trail. It does not schedule agents by itself or
-turn another coordinator's message into human approval.
+## Coordination
+
+Use Beads through `ao`. Project and coordinator labels are optional descriptions
+of a checkout or responsibility. Several coordinators can share a project.
+Keep personal work private and split joint work only when useful. Workers
+claim the assigned task and comment. The owner normally sends a single
+notification. Board comments need no handshake or live session.
+
+Before handoff, refresh the role description, task progress and handoff notes.
+The successor identifies the relevant main task and changes only that duty's
+route. The previous session can be offline or continue unrelated work.
+See [current limits](ROADMAP.md#coordination-model) and [first use](FIRST_RUN.md).
 
 ## Install
 

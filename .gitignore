@@ -41,7 +41,8 @@ logs/
 .claude/
 
 # Local-only operational reports
-/reports/2026-12-09-external-worker-routing-observations.md
+artifacts/
+handoffs/
 
 # Beads / Dolt files (added by bd init)
 .dolt/
