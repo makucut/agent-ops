@@ -48,6 +48,12 @@ All notable changes to `@viqun/agent-ops` are documented here.
 3. Confirm `ao coordinators --help` lists `list`, `find`, `parent`, and `duty`,
    and `ao brief --help` lists the bounded read modes.
 
+## 0.5.10 - 2026-12-20
+
+### Fixed
+
+- Updated the Claude adapter for current CLI background syntax (`--resume <session> --bg <task>`).
+
 ## 0.5.9 - 2026-12-20
 
 ### Fixed
