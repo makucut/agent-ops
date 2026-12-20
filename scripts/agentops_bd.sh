@@ -682,7 +682,12 @@ print(data.get("status") or "")
                 fi
                 exit 0
             fi
-            exec "$bd_cmd" --actor "$actor" "$@" ;;
+            case " $* " in
+                *' --owner-role '*|*' --worker-role '*)
+                    AGENTOPS_BD_BIN="$bd_cmd" exec "$python_cmd" "$repo_root/scripts/agentops_create.py" "$@" ;;
+                *)
+                    exec "$bd_cmd" --actor "$actor" "$@" ;;
+            esac ;;
         *)
             if [ "$needs_actor" = true ]; then
                 exec "$bd_cmd" --actor "$actor" "$@"
