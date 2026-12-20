@@ -75,7 +75,6 @@ def load():
             "web_idempotency": {},
             "web_audit": [],
             "role_routes": {},
-            "role_tasks": {},
         }
     try:
         with open(path, encoding="utf-8") as handle:
@@ -91,7 +90,8 @@ def load():
     value.setdefault("web_idempotency", {})
     value.setdefault("web_audit", [])
     value.setdefault("role_routes", {})
-    value.setdefault("role_tasks", {})
+    # Older candidates stored role task state here. Beads is the sole task source.
+    value.pop("role_tasks", None)
     if not isinstance(value["project_messages"], dict):
         raise VaultError("route vault project_messages must be an object")
     if not isinstance(value["project_pair_locks"], dict):
@@ -104,8 +104,6 @@ def load():
         raise VaultError("route vault web_audit must be an array")
     if not isinstance(value["role_routes"], dict):
         raise VaultError("route vault role_routes must be an object")
-    if not isinstance(value["role_tasks"], dict):
-        raise VaultError("route vault role_tasks must be an object")
     return value
 
 
@@ -290,73 +288,6 @@ def get_role_history(role):
     record = load()["role_routes"].get(role) or {}
     history = record.get("history") if isinstance(record, dict) else []
     return [dict(item) for item in history if isinstance(item, dict)]
-
-
-def save_role_task(task_id, owner_role, worker_role):
-    task_id = text(task_id)
-    if not task_id:
-        raise VaultError("task ID is required")
-    owner_role = normalize_role(owner_role)
-    worker_role = normalize_role(worker_role)
-
-    def update(data):
-        record = data["role_tasks"].setdefault(
-            task_id,
-            {"task_id": task_id, "messages": [], "history": []},
-        )
-        previous = {
-            "owner_role": record.get("owner_role"),
-            "worker_role": record.get("worker_role"),
-            "at": now_utc(),
-        }
-        if previous["owner_role"] or previous["worker_role"]:
-            record["history"].append(previous)
-        record["owner_role"] = owner_role
-        record["worker_role"] = worker_role
-        record["private"] = owner_role == worker_role
-        record["updated_at"] = now_utc()
-        return dict(record)
-
-    return mutate_state(update)
-
-
-def get_role_task(task_id):
-    task_id = text(task_id)
-    record = load()["role_tasks"].get(task_id)
-    return dict(record) if isinstance(record, dict) else None
-
-
-def send_role_task(task_id, sender, message):
-    task_id = text(task_id)
-    sender = text(sender).lower()
-    if sender not in ("owner", "worker"):
-        raise VaultError("sender must be owner or worker")
-    message = text(message)
-    if not message:
-        raise VaultError("message is required")
-
-    def update(data):
-        record = data["role_tasks"].get(task_id)
-        if not isinstance(record, dict):
-            raise VaultError("role task not found: %s" % task_id)
-        recipient_role = record.get("worker_role") if sender == "owner" else record.get("owner_role")
-        route = get_role_route(recipient_role)
-        delivery = {
-            "message_id": "rm_" + secrets.token_hex(8),
-            "task_id": task_id,
-            "from": sender,
-            "to_role": recipient_role,
-            "text": message,
-            "created_at": now_utc(),
-            "status": "delivered" if route else "undelivered",
-        }
-        if route:
-            delivery["route_id"] = route.get("route_id", "")
-            delivery["route_fingerprint"] = fingerprint(route.get("route_id", ""))
-        record.setdefault("messages", []).append(delivery)
-        return dict(delivery)
-
-    return mutate_state(update)
 
 
 def find(task, role):

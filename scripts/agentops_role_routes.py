@@ -1,14 +1,18 @@
 #!/usr/bin/env python3
-"""Unvalidated role declarations and role-targeted task messages."""
+"""Unvalidated role declarations with Beads-backed task and comment routing."""
 
 from __future__ import annotations
 
 import argparse
 import json
 import os
+import subprocess
 import sys
 
 import agentops_route_vault as vault
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+BD = os.environ.get("AGENTOPS_BD_BIN", "bd")
 
 
 def actor() -> str:
@@ -36,29 +40,131 @@ def public_route(route):
     }
 
 
+def bd_run(arguments, input_text=""):
+    try:
+        process = subprocess.run(
+            [BD, *arguments], cwd=ROOT, input=input_text,
+            capture_output=True, text=True, check=False,
+        )
+    except OSError as exc:
+        raise vault.VaultError("could not run Beads") from exc
+    if process.returncode != 0:
+        raise vault.VaultError(
+            (process.stderr or process.stdout or "Beads command failed").strip()[:500]
+        )
+    return process
+
+
+def bd_json(arguments):
+    process = bd_run([*arguments, "--json"])
+    try:
+        value = json.loads(process.stdout)
+    except ValueError as exc:
+        raise vault.VaultError("Beads returned invalid JSON") from exc
+    if isinstance(value, list):
+        value = value[0] if value else None
+    if not isinstance(value, dict):
+        raise vault.VaultError("Beads returned no task")
+    return value
+
+
+def task_metadata(task):
+    value = task.get("metadata") or {}
+    if isinstance(value, dict):
+        return value
+    if isinstance(value, str):
+        try:
+            value = json.loads(value)
+        except ValueError:
+            return {}
+    return value if isinstance(value, dict) else {}
+
+
 def command_declare(args):
     emit(public_route(vault.declare_role(
         args.role, args.session, args.client, args.machine, actor()
     )))
 
 
+def metadata_values(owner_role, worker_role):
+    owner_role = vault.normalize_role(owner_role)
+    worker_role = vault.normalize_role(worker_role)
+    return owner_role, worker_role, {
+        "ownerRole": owner_role,
+        "workerRole": worker_role,
+        "private": "true" if owner_role == worker_role else "false",
+    }
+
+
+def create_beads_task(title, owner_role, worker_role, description, acceptance):
+    owner_role, worker_role, metadata = metadata_values(owner_role, worker_role)
+    arguments = [
+        "create", title, "--type", "task",
+        "--metadata", json.dumps(metadata, separators=(",", ":")),
+        "--actor", actor(), "--json",
+    ]
+    if description:
+        arguments.extend(("--description", description))
+    if acceptance:
+        arguments.extend(("--acceptance", acceptance))
+    task = bd_json(arguments)
+    task["ownerRole"] = owner_role
+    task["workerRole"] = worker_role
+    return task
+
+
 def command_create(args):
-    emit(vault.save_role_task(args.task, args.owner_role, args.worker_role))
+    emit(create_beads_task(
+        args.title, args.owner_role, args.worker_role,
+        args.description, args.acceptance,
+    ))
 
 
 def command_bind(args):
-    emit(vault.save_role_task(args.task, args.owner_role, args.worker_role))
+    owner_role, worker_role, metadata = metadata_values(args.owner_role, args.worker_role)
+    arguments = ["update", args.task, "--actor", actor()]
+    for key, value in metadata.items():
+        arguments.extend(("--set-metadata", "%s=%s" % (key, value)))
+    task = bd_json(arguments)
+    task["ownerRole"] = owner_role
+    task["workerRole"] = worker_role
+    emit(task)
 
 
 def command_send(args):
-    emit(vault.send_role_task(args.task, args.sender, args.text))
+    task = bd_json(["show", args.task])
+    metadata = task_metadata(task)
+    owner_role = str(metadata.get("ownerRole") or "").strip()
+    worker_role = str(metadata.get("workerRole") or "").strip()
+    recipient_role = worker_role if args.sender == "owner" else owner_role
+    if not recipient_role:
+        recipient_role = "unbound"
+    route = None
+    if recipient_role != "unbound":
+        try:
+            route = vault.get_role_route(recipient_role)
+        except vault.VaultError:
+            route = None
+    delivery_status = "delivered" if route else "undelivered"
+    comment = "role-route from=%s to=%s status=%s\n%s" % (
+        args.sender, recipient_role, delivery_status, args.text.strip()
+    )
+    bd_run(["comment", args.task, "--actor", actor(), "--stdin"], comment + "\n")
+    result = {
+        "task": args.task,
+        "from": args.sender,
+        "to_role": recipient_role,
+        "status": delivery_status,
+    }
+    if route:
+        result["route_id"] = route.get("route_id", "")
+        result["route_fingerprint"] = vault.fingerprint(route.get("route_id", ""))
+        result["session_available"] = bool(route.get("session"))
+    emit(result)
 
 
 def command_show(args):
-    task = vault.get_role_task(args.task)
-    if task is None:
-        raise vault.VaultError("role task not found: %s" % args.task)
-    emit(task)
+    emit(bd_json(["show", args.task]))
 
 
 def command_history(args):
@@ -79,14 +185,21 @@ def parser():
     declare.add_argument("--machine", required=True)
     declare.set_defaults(handler=command_declare)
 
-    for name, handler in (("create", command_create), ("bind", command_bind)):
-        command = commands.add_parser(name)
-        command.add_argument("task")
-        command.add_argument("--owner-role", required=True)
-        command.add_argument("--worker-role", required=True)
-        command.set_defaults(handler=handler)
+    create = commands.add_parser("create", help="create a Beads task with role metadata")
+    create.add_argument("title")
+    create.add_argument("--owner-role", required=True)
+    create.add_argument("--worker-role", required=True)
+    create.add_argument("--description", default="")
+    create.add_argument("--acceptance", default="")
+    create.set_defaults(handler=command_create)
 
-    send = commands.add_parser("send")
+    bind = commands.add_parser("bind", help="set role metadata on an existing Beads task")
+    bind.add_argument("task")
+    bind.add_argument("--owner-role", required=True)
+    bind.add_argument("--worker-role", required=True)
+    bind.set_defaults(handler=command_bind)
+
+    send = commands.add_parser("send", help="comment on a Beads task and resolve a role route")
     send.add_argument("task")
     send.add_argument("--from", dest="sender", choices=("owner", "worker"), required=True)
     send.add_argument("--text", required=True)
