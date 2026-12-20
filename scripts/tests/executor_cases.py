@@ -2,6 +2,7 @@
 """Offline tests for isolated Claude executor profiles."""
 
 import json
+import importlib.util
 import os
 import shutil
 import stat
@@ -13,9 +14,13 @@ import unittest
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 EXECUTOR = os.path.join(ROOT, "scripts", "agentops_executor.py")
 WRAPPER = os.path.join(ROOT, "scripts", "agentops_bd.sh")
+sys.path.insert(0, os.path.join(ROOT, "scripts"))
 PLAN = os.path.join(
     ROOT, "docs", "plans", "2026-12-08-claude-executor-profiles.md"
 )
+_spec = importlib.util.spec_from_file_location("agentops_executor_under_test", EXECUTOR)
+MODULE = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(MODULE)
 
 
 def write(path, content, mode=0o600):
@@ -151,7 +156,7 @@ class ExecutorCases(unittest.TestCase):
                     "remote:\n"
                     "  Scope: User config\n"
                     "  Type: http\n"
-                    "  URL: https://example.invalid/mcp?token=eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ0ZXN0In0.signature123\n"
+                    "  URL: https://example.invalid/mcp?userToken=eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ0ZXN0In0.signature123.extraSegment.tagValue\n"
                     "  Headers:\n"
                     "    Authorization: Bearer placeholder\n"
                 ),
@@ -393,6 +398,23 @@ raise SystemExit(int(os.environ.get("FAKE_CLAUDE_EXEC_RC", "0")))
         self.assertNotIn("placeholder", shown.stdout)
         self.assertNotIn("eyJhbGciOiJIUzI1NiJ9", shown.stdout)
         self.assertNotIn("signature123", shown.stdout)
+        self.assertNotIn("extraSegment", shown.stdout)
+        self.assertNotIn("tagValue", shown.stdout)
+        self.assertIn("userToken=[redacted]", shown.stdout)
+
+    def test_inventory_redactor_replaces_jwt_jwe_and_token_queries(self):
+        value = {
+            "jwt": "aaaabbbb.ccccdddd.eeeeffff",
+            "jwe": "aaaabbbb.ccccdddd.eeeeffff.gggghhhh.iiiijjjj",
+            "url": "https://example.invalid/?access_token=secret-value&userToken=other-value",
+            "safe": "keep this field",
+        }
+        shown = json.dumps(MODULE.redact_inventory_value(value))
+        self.assertNotIn("aaaabbbb", shown)
+        self.assertNotIn("iiiijjjj", shown)
+        self.assertNotIn("secret-value", shown)
+        self.assertNotIn("other-value", shown)
+        self.assertIn("keep this field", shown)
 
     def test_inventory_refresh_failure_preserves_existing_file(self):
         self.refresh()

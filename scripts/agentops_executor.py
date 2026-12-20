@@ -36,9 +36,11 @@ AUTH_ENV_KEYS = (
 INVENTORY_VERSION = 1
 PROFILE_VERSION = 1
 
-JWT_RE = re.compile(r"(?<![A-Za-z0-9_-])[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}(?![A-Za-z0-9_-])")
+JWT_RE = re.compile(
+    r"(?<![A-Za-z0-9_-])[A-Za-z0-9_-]{8,}(?:\.[A-Za-z0-9_-]{8,}){2,4}(?![A-Za-z0-9_.-])"
+)
 URL_SECRET_RE = re.compile(
-    r"([?&](?:token|access_token|auth|authorization|api[_-]?key|secret|password)=)[^&#\s]+",
+    r"([?&](?:user[_-]?token|access[_-]?token|token|auth|authorization|api[_-]?key|secret|password)=)[^&#\s]+",
     re.IGNORECASE,
 )
 
