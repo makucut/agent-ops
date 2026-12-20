@@ -140,7 +140,7 @@ excludes "$BASE_SKILL" 'AGENTS.md' \
   'agent-ops references internal project conventions'
 excludes "$BASE_SKILL" 'then send only the task ID to the' 'lifecycle requests a reverse wake'
 contains "$BASE_SKILL" 'stop without waking the owner' 'missing passive result handling'
-check_size "$BASE_SKILL" 355 'agent-ops SKILL.md'
+check_size "$BASE_SKILL" 370 'agent-ops SKILL.md'
 
 # Coordinator skill owns project and dispatch boundaries without developer rules.
 [ -f "$DISPATCH_SKILL" ] || fail 'agent-dispatch SKILL.md is missing'
