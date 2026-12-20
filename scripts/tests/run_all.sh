@@ -8,6 +8,7 @@ cd "$ROOT"
 export PYTHONDONTWRITEBYTECODE=1
 
 bash scripts/tests/install_layout_cases.sh
+python3 scripts/tests/install_command_cases.py
 bash scripts/tests/cli_cases.sh
 python3 scripts/tests/executor_cases.py
 python3 scripts/tests/worker_tiers_cases.py

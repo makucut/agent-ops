@@ -74,6 +74,7 @@ print_usage() {
     cat <<'EOF'
 Usage:
   agentops_bd.sh --help
+  agentops_bd.sh install [--bin-dir <path>] [--force]
   agentops_bd.sh help [task|role|handoff|project|web|executor|admin]
   agentops_bd.sh task create|list|show|claim|comment|reply|send|bind|close|heartbeat [...]
   agentops_bd.sh role declare|show|history [...]
