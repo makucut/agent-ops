@@ -3,6 +3,13 @@
 Skill versions align with the `@viqun/agent-ops` CLI package release that last
 changed this skill.
 
+## 0.5.15 - 2026-12-21
+
+### Changed
+
+- Skill metadata version aligned with the 0.5.15 package release; no dispatch
+  behavior changes in this release.
+
 ## 0.5.14 - 2026-12-21
 
 ### Changed

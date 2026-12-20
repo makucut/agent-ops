@@ -2,6 +2,27 @@
 
 All notable changes to `@viqun/agent-ops` are documented here.
 
+## 0.5.15 - 2026-12-21
+
+### Fixed
+
+- Derive the command-layer actor from the configured role, with an
+  `agent@machine` fallback when no role is available (f7a0681).
+- Accept the derived actor charset in authority web access validation
+  (0c65bbf).
+- Separate the Codex desktop delivery route from the remaining clients
+  (784ceff).
+
+## 0.5.14 - 2026-12-21
+
+### Fixed
+
+- Claude delivery keeps messages in the active session instead of opening a
+  new headless conversation (keep-claude-delivery-in-active-session).
+- Project message command surface aligned across clients.
+- Handoff submit check, notify, and offline digest test expectations updated
+  for the new role routing surface.
+
 ## 0.5.13 - 2026-12-20
 
 ### Added
