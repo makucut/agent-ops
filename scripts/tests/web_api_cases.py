@@ -28,14 +28,32 @@ class WebApiCases(ApiTestCase):
                 "POST",
                 "/api/v1/projects/demo/tasks/ao-main.1/notify",
                 headers=headers,
+                body={
+                    "task_id": "ao-main.1",
+                    "target_role": "coordinator",
+                    "text": "ao-main.1",
+                },
             )
         result = json.loads(body)
         self.assertEqual(status, 202)
         self.assertEqual(result["states"], ["comment_written"])
         self.assertTrue(result["comment_written"])
         self.assertFalse(result["route_resolved"])
+        self.assertFalse(result["session_available"])
         self.assertEqual(result["adapter_status"], "undelivered")
         self.assertEqual(result["target_session_receipt"], "unverified")
+
+    def test_notify_requires_task_send_shape(self):
+        password = "notify shape password"
+        self.register_access("notify-shape", password, ["read", "notify"])
+        status, _, body = self.request(
+            "POST",
+            "/api/v1/projects/demo/tasks/ao-main.1/notify",
+            headers={"Authorization": "Bearer %s" % password},
+            body={"task_id": "ao-main.1", "target_role": "worker", "text": "wake"},
+        )
+        self.assertEqual(status, 422)
+        self.assertEqual(json.loads(body)["error"]["code"], "invalid_request")
 
     def test_missing_capability_denies_write_and_records_audit(self):
         password = "read-only password"

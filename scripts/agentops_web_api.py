@@ -274,7 +274,7 @@ class WriteApplication:
                     task_id=task_id,
                 )
                 return self.notify_coordinator_response(
-                    access, project_key, task_id, headers
+                    access, project_key, task_id, headers, body
                 )
         if len(route) == 3 and route[1] == "tasks":
             self._require_method(method, "GET")
@@ -478,8 +478,23 @@ class WriteApplication:
         result = vault.mutate_state(store)
         return json_response(201, result)
 
-    def notify_coordinator_response(self, access, project_key, task_id, headers):
+    def notify_coordinator_response(self, access, project_key, task_id, headers, body):
         project, issue, _ = self._task_context(access, project_key, task_id)
+        try:
+            payload = json.loads(body.decode("utf-8") or "{}")
+        except (UnicodeDecodeError, ValueError) as exc:
+            raise ApiProblem(422, "invalid_request", "The request body must be JSON.") from exc
+        if not isinstance(payload, dict):
+            raise ApiProblem(422, "invalid_request", "The request body must be an object.")
+        requested_task = text(payload.get("task_id"))
+        target_role = text(payload.get("target_role"))
+        message = text(payload.get("text"))
+        if requested_task != task_id or target_role != "coordinator" or message != task_id:
+            raise ApiProblem(
+                422,
+                "invalid_request",
+                "task_id, target_role=coordinator, and text=task_id are required.",
+            )
         actor = "web-access:%s" % access["access_id"]
         comment = (
             "role-route from=%s to=coordinator status=comment_written\n%s\n"
@@ -497,6 +512,7 @@ class WriteApplication:
             "to_role": "coordinator",
             "comment_written": True,
             "route_resolved": False,
+            "session_available": False,
             "adapter_status": "undelivered",
             "target_session_receipt": "unverified",
             "states": ["comment_written"],
@@ -507,6 +523,7 @@ class WriteApplication:
             route = None
         if route:
             result["route_resolved"] = True
+            result["session_available"] = bool(route.get("session"))
             result["states"].append("route_resolved")
             delivery = agentops_role_routes.deliver_route(route, task_id)
             result["adapter_status"] = delivery.get("status", "undelivered")
@@ -575,6 +592,22 @@ class WriteApplication:
                     "post": {
                         "description": "Record and activate one coordinator notification.",
                         "security": [security],
+                        "requestBody": {
+                            "required": True,
+                            "content": {
+                                "application/json": {
+                                    "schema": {
+                                        "type": "object",
+                                        "required": ["task_id", "target_role", "text"],
+                                        "properties": {
+                                            "task_id": {"type": "string"},
+                                            "target_role": {"type": "string", "enum": ["coordinator"]},
+                                            "text": {"type": "string"},
+                                        },
+                                    }
+                                }
+                            },
+                        },
                         "responses": responses,
                     }
                 },
