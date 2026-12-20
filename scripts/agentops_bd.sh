@@ -200,7 +200,12 @@ esac
 
 needs_actor=true
 case "$1" in
-    --readonly|board|role|stats|workers|config|executor|route-vault) needs_actor=false ;;
+    --readonly|board|stats|workers|config|executor|route-vault) needs_actor=false ;;
+    role)
+        case "${2:-}" in
+            list|show|history|-h|--help|help) needs_actor=false ;;
+        esac
+        ;;
     project)
         case "${2:-}" in
             current|list|-h|--help|help) needs_actor=false ;;

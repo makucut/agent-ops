@@ -553,6 +553,28 @@ else
 fi
 
 rm -f "$SSH_ARGS"
+RC=$(run_rc client_env -u AGENTOPS_ACTOR "$CLIENT_WRAPPER" role list)
+expect_rc 0 "$RC" "client role list works without actor"
+if grep -Fq "'role' 'list'" "$SSH_ARGS" &&
+   ! grep -Fq "AGENTOPS_ACTOR=" "$SSH_ARGS"; then
+  ok "client role list routes read-only without actor"
+else
+  fail "client role list routing is incorrect"
+fi
+
+rm -f "$SSH_ARGS"
+RC=$(run_rc client_env AGENTOPS_ACTOR=declare-actor "$CLIENT_WRAPPER" role declare coordinator)
+expect_rc 0 "$RC" "client role declare forwards actor"
+if grep -Fq "AGENTOPS_ACTOR='declare-actor'" "$SSH_ARGS" &&
+   grep -Fq "'role'" "$SSH_ARGS" &&
+   grep -Fq "'declare'" "$SSH_ARGS" &&
+   grep -Fq "'coordinator'" "$SSH_ARGS"; then
+  ok "client role declare routes with actor"
+else
+  fail "client role declare routing is incorrect"
+fi
+
+rm -f "$SSH_ARGS"
 RC=$(run_rc client_env -u AGENTOPS_ACTOR "$CLIENT_WRAPPER" --readonly show ao-cli --json)
 expect_rc 0 "$RC" "client --readonly works without actor"
 if grep -Fq "'--readonly'" "$SSH_ARGS" &&
