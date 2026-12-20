@@ -416,7 +416,42 @@ if [ "$role" = authority ] || [ "$role" = worker ]; then
                     shift
                     case "$command" in
                         create) exec "$script_path" create "$@" ;;
-                        claim|comment|close) exec "$script_path" "$command" "$@" ;;
+                        claim) exec "$script_path" claim "$@" ;;
+                        comment)
+                            issue_id=${1:-}
+                            if [ -z "$issue_id" ]; then
+                                echo "Agent Ops: task comment requires a task ID" >&2
+                                exit 2
+                            fi
+                            shift
+                            if [ "${1:-}" = --text ]; then
+                                if [ "$#" -lt 2 ]; then
+                                    echo "Agent Ops: --text requires a value" >&2
+                                    exit 2
+                                fi
+                                comment_text=$2
+                                shift 2
+                                if [ "$#" -ne 0 ]; then
+                                    echo "Agent Ops: task comment received unexpected arguments" >&2
+                                    exit 2
+                                fi
+                                exec "$script_path" comment "$issue_id" "$comment_text"
+                            fi
+                            exec "$script_path" comment "$issue_id" "$@"
+                            ;;
+                        close)
+                            if [ "${2:-}" = --notes ]; then
+                                issue_id=${1:-}
+                                notes=${3:-}
+                                if [ -z "$issue_id" ] || [ -z "$notes" ]; then
+                                    echo "Agent Ops: --notes requires a task ID and value" >&2
+                                    exit 2
+                                fi
+                                shift 3
+                                set -- "$issue_id" --reason "$notes" "$@"
+                            fi
+                            exec "$script_path" close "$@"
+                            ;;
                         send|bind) exec "$script_path" role-route "$command" "$@" ;;
                         heartbeat) exec "$script_path" heartbeat-safe "$@" ;;
                         notify) exec "$script_path" notify "$@" ;;
