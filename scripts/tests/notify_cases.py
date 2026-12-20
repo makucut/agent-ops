@@ -209,14 +209,14 @@ class NotifyCases(unittest.TestCase):
         self.assertEqual(transport["kind"], "ssh")
         self.assertEqual(transport["host"], "mac-air")
 
-    def test_claude_background_command_uses_positional_prompt(self):
+    def test_claude_resume_command_uses_print_prompt(self):
         route = MODULE.Route(
             "devops", "claude-code/devops@MacBook-Air", "session", "claude-code",
             "MacBook-Air", "rr_test",
         )
         self.assertEqual(
             MODULE.adapter_command(route, "ao-test"),
-            ["claude", "--resume", "session", "--background", "ao-test"],
+            ["claude", "--resume", "session", "-p", "ao-test"],
         )
 
     def test_pending_notification_suppresses_duplicate_delivery(self):
