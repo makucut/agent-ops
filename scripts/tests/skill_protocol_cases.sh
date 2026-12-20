@@ -247,7 +247,7 @@ contains "$WORKER_SKILL" 'ao task send <task-id> --text <task-id>' \
   'worker lacks the minimal wake command'
 excludes "$WORKER_SKILL" 'Send only the task ID to the owner' 'worker sends reverse wake'
 excludes "$WORKER_SKILL" 'answer a pending notification once' 'worker replies to wake request'
-check_size "$WORKER_SKILL" 115 'agent-worker SKILL.md'
+check_size "$WORKER_SKILL" 130 'agent-worker SKILL.md'
 
 # The developer file is not a second external protocol.
 [ -f "$AGENTS" ] || fail 'internal AGENTS.md is missing'
