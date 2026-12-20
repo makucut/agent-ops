@@ -5,7 +5,7 @@ description: >
   Use for project-scoped planning, task creation, dispatch comments, worker
   follow-up, review, and closure.
 metadata:
-  version: "0.5.11"
+  version: "0.5.12"
 ---
 
 # Agent Dispatch
@@ -99,7 +99,7 @@ does not transfer ownership of the human task or become an exclusive lock. Do
 not ask for release because a lease expired. `handoff end` stops this
 conversation; `ao task close` is a separate closure decision.
 
-`ao task send <task-id> --text "..."` records board evidence first and notifies the current coordinator by default. Use `--to <role>` for team notifications. The legacy `--from owner|worker` form remains accepted.
+`ao task send <task-id> --text "..."` records board evidence first and notifies the current coordinator by default. Use `--to <role>` for team notifications. Only the task owner may wake the assigned worker through authorized direct delivery. The legacy `--from owner|worker` form remains accepted.
 `ao task reply <task-id> --text "..."` is the owner/worker reply channel, infers the sender from actor and role metadata, and uses the other route. multiline content use `--stdin`.
 Notification delivery, human gates, and pending-notification rules follow `agent-ops`.
 

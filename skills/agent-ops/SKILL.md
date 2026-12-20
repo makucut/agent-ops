@@ -151,8 +151,8 @@ is ambiguous. A state change acknowledges work; a queued message does not.
    checkable completion evidence.
 2. Claim it atomically with the visible worker signature and keep work inside
    the recorded scope.
-3. On completion, write a `handoff result`, then send only the task ID to the
-   owner. When blocked, write `handoff release` with the reason and next step.
+3. On completion, write a `handoff result` for the owner to inspect. When blocked,
+   write `handoff release` with the reason and next step.
 4. A claim without result or release becomes `blocked` with the assignee retained. Owner-authorized takeover uses a guarded `ao update --if-assignee`, takeover comment, and normal claim.
    This exceptional recovery is a convention, not a CLI gate or permission system.
 5. The owner may request revision or end the loop. Review is optional.
@@ -185,7 +185,7 @@ The executor must claim. Claim is its acknowledgement and work window, not
 ownership or an exclusive lock. Lease expiry alone never requires release,
 `handoff end`, or closure. Release is for stopping work or changing route.
 
-`ao task send <task-id> --text "..."` records board evidence first and wakes the current `coordinator` route. Use `--to <role>` for team notifications. The legacy
+`ao task send <task-id> --text "..."` records board evidence first and wakes the current `coordinator` route. Use `--to <role>` for team notifications. Only the task owner may wake the assigned worker through authorized direct delivery. The legacy
 `--from owner|worker` form remains accepted. The recipient session receives only the task ID, never the full content.
 `ao task reply <task-id> --text "..."` infers owner/worker from `AGENTOPS_ACTOR` and role metadata, then sends to the other current route. No `--from`, `--to`, or raw session ID is required. `--message` is an alias for `--text`; content uses `--stdin`.
 
@@ -219,7 +219,7 @@ Delivery is transport-specific; acceptance is a task-state change.
 
 When the owner wants to stop the loop, it writes `handoff end` with
 `status: the end` and sends the task ID once. The worker does no further work and
-sends no acknowledgement. Only the owner or human may send `the end`.
+sends no acknowledgement. A passive result can stop without waking the owner. Only the owner or human may send `the end`.
 
 ## Handoff templates
 

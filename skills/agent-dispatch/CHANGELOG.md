@@ -3,7 +3,7 @@
 Skill versions align with the `@viqun/agent-ops` CLI package release that last
 changed this skill.
 
-## 0.5.11 - 2026-12-20
+## 0.5.12 - 2026-12-20
 
 ### Changed
 
