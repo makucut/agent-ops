@@ -48,6 +48,18 @@ All notable changes to `@viqun/agent-ops` are documented here.
 3. Confirm `ao coordinators --help` lists `list`, `find`, `parent`, and `duty`,
    and `ao brief --help` lists the bounded read modes.
 
+## 0.5.7 - 2026-12-20
+
+### Added
+
+- Added Commander-based grouped CLI help with `ao` as the displayed program name.
+- Added `ao role list` for current role routes.
+
+### Changed
+
+- `task claim` now records a takeover comment and directly replaces an existing assignee.
+- Grouped command help is available without `AGENTOPS_ACTOR`.
+
 ## 0.5.6 - 2026-12-20
 
 ### Fixed

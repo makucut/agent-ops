@@ -229,6 +229,8 @@ class RoleRouteCases(unittest.TestCase):
             "AGENTOPS_ACTOR": "cli-synthetic",
         })
         wrapper = str(ROOT / "scripts/agentops_bd.sh")
+        beads = ROOT / ".beads"
+        beads.mkdir(exist_ok=True)
         help_result = subprocess.run(
             [wrapper, "role-route", "--help"], env=env, text=True,
             capture_output=True, check=False,

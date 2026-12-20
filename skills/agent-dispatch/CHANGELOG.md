@@ -3,6 +3,12 @@
 Skill versions align with the `@viqun/agent-ops` CLI package release that last
 changed this skill.
 
+## 0.5.7 - 2026-12-20
+
+### Changed
+
+- Documented Commander-based grouped help, `ao role list`, direct claim takeover, and actor-free read commands.
+
 ## 0.5.6 - 2026-12-20
 
 ### Changed
