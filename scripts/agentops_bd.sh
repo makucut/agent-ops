@@ -213,6 +213,21 @@ case "$1" in
             current|list|-h|--help|help) needs_actor=false ;;
         esac
         ;;
+    task)
+        case "${2:-}" in
+            list|show|-h|--help|help) needs_actor=false ;;
+        esac
+        ;;
+    role)
+        case "${2:-}" in
+            show|history|-h|--help|help) needs_actor=false ;;
+        esac
+        ;;
+    handoff)
+        case "${2:-}" in
+            -h|--help|help) needs_actor=false ;;
+        esac
+        ;;
     message)
         case "${2:-}" in
             show|-h|--help|help) needs_actor=false ;;
@@ -235,7 +250,7 @@ actor=${AGENTOPS_ACTOR:-}
 if [ "$needs_actor" = true ]; then
     case "$actor" in
         ''|*[!a-zA-Z0-9._-]*)
-            echo "Agent Ops: set AGENTOPS_ACTOR to a unique session ID (letters, digits, dot, underscore or hyphen)" >&2
+            echo "Agent Ops: set AGENTOPS_ACTOR to a unique audit actor (letters, digits, dot, underscore or hyphen)" >&2
             exit 2 ;;
     esac
 fi

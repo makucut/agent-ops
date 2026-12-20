@@ -48,6 +48,13 @@ All notable changes to `@viqun/agent-ops` are documented here.
 3. Confirm `ao coordinators --help` lists `list`, `find`, `parent`, and `duty`,
    and `ao brief --help` lists the bounded read modes.
 
+## 0.5.6 - 2026-12-20
+
+### Fixed
+
+- Read-only grouped commands such as `task list`, `task show`, and role history no longer require `AGENTOPS_ACTOR`.
+- Actor error text now identifies the value as an audit actor.
+
 ## 0.5.5 - 2026-12-20
 
 ### Added
