@@ -275,7 +275,7 @@ def adapter_command(route, issue_id):
         return None
     if client == "codex":
         return [
-            "codex",
+            os.environ.get("AGENTOPS_CODEX_BIN", "codex"),
             "queue",
             "--thread",
             session,
