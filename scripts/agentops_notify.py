@@ -280,7 +280,7 @@ def adapter_command(route, issue_id):
         return ["claude", "--resume", session, "-p", issue_id, "--background"]
     if client in ("agy", "antigravity", "antigravity-cli"):
         binary = os.environ.get("AGENTOPS_AGY_BIN", "agy")
-        return [binary, "--server", "--conversation", session, "--print", issue_id]
+        return [binary, "--conversation", session, "--print", issue_id]
     return None
 
 

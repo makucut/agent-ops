@@ -426,7 +426,7 @@ class NotifyCases(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(
             self.agy_log.read_text(encoding="utf-8"),
-            "--server\n--conversation\nagy-session\n--print\nao-n1\n",
+            "--conversation\nagy-session\n--print\nao-n1\n",
         )
 
     def test_antigravity_adapter_falls_back_to_signature_model(self):
@@ -454,7 +454,7 @@ class NotifyCases(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(
             self.agy_log.read_text(encoding="utf-8"),
-            "--server\n--conversation\nagy-session\n--print\nao-n1\n",
+            "--conversation\nagy-session\n--print\nao-n1\n",
         )
 
     def test_register_coordinator_records_main_task_identity(self):
