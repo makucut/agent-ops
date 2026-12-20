@@ -48,6 +48,25 @@ All notable changes to `@viqun/agent-ops` are documented here.
 3. Confirm `ao coordinators --help` lists `list`, `find`, `parent`, and `duty`,
    and `ao brief --help` lists the bounded read modes.
 
+## 0.5.5 - 2026-12-20
+
+### Added
+
+- Added capability middleware for scoped Web API access and authority-local audit records.
+- Added offline AO digest workflow using the existing dev-viewer SMTP sender.
+- Added role declarations, Beads-backed role metadata, role-aware comments, and adapter delivery states.
+- Added grouped `ao task`, `ao role`, and `ao handoff` command entry points. Task summaries now default to brief output, with paginated open-task lists.
+
+### Changed
+
+- `task claim` can take over an existing assignment without a release step.
+- Skills document the grouped command surface and current task/role semantics.
+
+### Verification
+
+- QA verified grouped help, Beads metadata, pagination, summary/detail output, role history, and role binding.
+- Focused role-route, task-view, inheritance, notification, capability, compile, shell, and diff checks passed.
+
 ## 0.5.3 - 2026-12-11
 
 ### Added

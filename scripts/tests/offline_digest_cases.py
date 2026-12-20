@@ -43,7 +43,7 @@ class OfflineDigestCases(unittest.TestCase):
         digest.offline(self.path, "kaka@example.com")
         events = [{
             "key": "ao-x@c1", "task": "ao-x", "status": "blocked",
-            "summary": "token=[redacted] /Users/private.log", "pending": "是",
+            "summary": "token=[redacted] /private/private.log", "pending": "是",
             "updated_at": "2026-12-20T04:01:00Z",
         }]
         sent = []
@@ -54,7 +54,7 @@ class OfflineDigestCases(unittest.TestCase):
         self.assertEqual(result, "sent: 1 event(s)")
         self.assertEqual(len(sent), 1)
         self.assertNotIn("token=", sent[0].lower())
-        self.assertNotIn("/Users/", sent[0])
+        self.assertNotIn("/private/", sent[0])
         state = digest.load_state(self.path)
         self.assertIsNone(state["pending"])
         self.assertEqual(state["cursor"], "2026-12-20T04:01:00Z")
@@ -112,7 +112,7 @@ class OfflineDigestCases(unittest.TestCase):
                 {
                     "id": "new",
                     "created_at": "2026-12-20T04:01:00Z",
-                    "text": "token=secret raw session rt_abc /Users/private/log",
+                    "text": "token=secret raw session rt_abc /private/private/log",
                 },
             ],
         }]
@@ -124,7 +124,7 @@ class OfflineDigestCases(unittest.TestCase):
         self.assertEqual(events[0]["task"], "ao-x")
         self.assertNotIn("secret", events[0]["summary"])
         self.assertNotIn("rt_abc", events[0]["summary"])
-        self.assertNotIn("/Users/", events[0]["summary"])
+        self.assertNotIn("/private/", events[0]["summary"])
 
 
 if __name__ == "__main__":

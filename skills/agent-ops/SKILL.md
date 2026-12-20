@@ -19,7 +19,7 @@ state, templates, and evidence.
 
 Use grouped `ao task`, `ao role`, and `ao handoff inherit` commands. `task show` is a brief by default and `--detail` reads full history. `task list` defaults to open and supports `--limit` and `--offset`. `claim` can take over without release. `comment` records Beads evidence. `send` resolves a role route and reports adapter state.
 
-New instructions use the grouped surface. Old `ao message <project> --text` and `ao handoff-inherit` forms are migration-only.
+New instructions use the grouped surface. Old `ao message <project> --text` and `ao handoff-inherit` forms are migration-only. Only the task owner may wake the assigned worker; authorized direct delivery remains distinct from a queued comment. Passive reports record evidence and stop without waking the owner.
 
 ## Entry point and identity
 
@@ -151,8 +151,8 @@ is ambiguous. A state change acknowledges work; a queued message does not.
    checkable completion evidence.
 2. Claim it atomically with the visible worker signature and keep work inside
    the recorded scope.
-3. On completion, write a `handoff result`, then send only the task ID to the
-   owner. When blocked, write `handoff release` with the reason and next step.
+3. On completion, write a `handoff result`, then record only the task ID in the
+   report and stop without waking the owner. When blocked, write `handoff release` with the reason and next step.
 4. A claim without result or release becomes `blocked` with the assignee retained. Owner-authorized takeover uses a guarded `ao update --if-assignee`, takeover comment, and normal claim.
    This exceptional recovery is a convention, not a CLI gate or permission system.
 5. The owner may request revision or end the loop. Review is optional.

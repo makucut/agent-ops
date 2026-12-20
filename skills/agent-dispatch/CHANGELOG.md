@@ -3,6 +3,13 @@
 Skill versions align with the `@viqun/agent-ops` CLI package release that last
 changed this skill.
 
+## 0.5.5 - 2026-12-20
+
+### Changed
+
+- Updated coordinator examples to the grouped task and role command surface.
+- Removed release as a required takeover step and aligned task send semantics.
+
 ## 0.5.4 - 2026-12-17
 
 ### Changed

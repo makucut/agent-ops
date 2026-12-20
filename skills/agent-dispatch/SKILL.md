@@ -5,7 +5,7 @@ description: >
   Use for project-scoped planning, task creation, dispatch comments, worker
   follow-up, review, and closure.
 metadata:
-  version: "0.5.3"
+  version: "0.5.5"
 ---
 
 # Agent Dispatch
@@ -16,6 +16,7 @@ delegate for one human-owned `main` task, reports conclusions to the human, and
 owns first-level subtasks that it creates.
 
 ## Project boundary
+Only the task owner may wake the assigned worker; authorized direct delivery is distinct from a queued comment.
 
 The coordinator defaults to the current project named by the human task,
 metadata, or label. Project ownership covers planning and tracking there; it
