@@ -20,6 +20,12 @@ All notable changes to `@viqun/agent-ops` are documented here.
 
 - Verified a real Codex loaded-thread receipt with `CODEX_FINAL_RECEIVED`.
 - Verified Agy shared-server receipt with `RECEIVED_AO_SERVER_TEST`.
+- Release candidate checks passed with `bash scripts/tests/run_all.sh`,
+  `bash scripts/tests/public_release_audit.sh`, and `npm pack --dry-run`.
+- Rollback point for this candidate is commit `3ca5f72`.
+- Registry verification remains blocked until npm `gitHead`
+  `efea503c04dac69dd480ea64d9e08e34bade6d19` is replaced by the candidate
+  commit.
 
 ## 0.5.3 - 2026-12-11
 

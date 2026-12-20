@@ -199,10 +199,10 @@ class NotifyCases(unittest.TestCase):
         self.assertIn("human-decision: false", self.comment_file.read_text(encoding="utf-8"))
 
     def test_machine_local_suffixes_are_equivalent(self):
-        with mock.patch.dict(os.environ, {"AGENTOPS_MACHINE": "Macmini.local"}):
+        with mock.patch.dict(os.environ, {"AGENTOPS_MACHINE": "test-machine.local"}):
             transport = MODULE.machine_transport(
                 "MacBook-Air-remote",
-                {"machine": "Macmini.local", "ssh": {
+                {"machine": "test-machine.local", "ssh": {
                     "MacBook-Air-remote.local": {"host": "mac-air"}
                 }},
             )

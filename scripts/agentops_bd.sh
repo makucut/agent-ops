@@ -201,7 +201,7 @@ esac
 
 needs_actor=true
 case "$1" in
-    --readonly|board|stats|workers|config|executor|route-vault|authority-route) needs_actor=false ;;
+    --readonly|board|brief|stats|workers|config|executor|route-vault|authority-route) needs_actor=false ;;
     role)
         case "${2:-}" in
             list|show|history|-h|--help|help) needs_actor=false ;;
@@ -309,6 +309,10 @@ dispatch_has_parent() {
 # Worker registry and direct reply commands are machine-local. Registry dispatch
 # reuses the dispatch name, while the legacy --parent form remains a route command.
 case "$1" in
+    brief)
+        shift
+        exec "$python_cmd" "$repo_root/scripts/agentops_brief.py" "$@"
+        ;;
     authority-route)
         shift
         exec "$python_cmd" "$repo_root/scripts/agentops_workers.py" authority-route "$@" --config "$conf"
@@ -804,6 +808,17 @@ print(data.get("status") or "")
                 handoff-inherit)
                     exec "$python_cmd" "$repo_root/scripts/agentops_inherit.py" "$@" ;;
             esac ;;
+        comment)
+            issue_id=${2:-}
+            if [ "${3:-}" = --stdin ] && [ -n "$issue_id" ]; then
+                comment_file=$(mktemp "${TMPDIR:-/tmp}/agentops-comment.XXXXXX")
+                trap 'rm -f "$comment_file"' EXIT HUP INT TERM
+                cat >"$comment_file"
+                "$python_cmd" "$repo_root/scripts/handoff_submit_check.py" <"$comment_file" >&2 || true
+                "$bd_cmd" --actor "$actor" comment "$issue_id" --stdin <"$comment_file"
+                exit $?
+            fi
+            exec "$bd_cmd" --actor "$actor" "$@" ;;
         close)
             shift
             exec "$bd_cmd" --actor "$actor" close "$@" --force ;;

@@ -241,6 +241,11 @@ def register_project(args):
     project = validate_project_id(args.project)
     issue = read_issue(args.main)
     metadata = metadata_of(issue)
+    coordinator_actor = text(metadata.get("coordinator_actor"))
+    if coordinator_actor and coordinator_actor != actor:
+        raise ProjectError(
+            "%s requires coordinator actor %s" % (args.main, coordinator_actor)
+        )
     if text(issue.get("status")).lower() == "closed":
         raise ProjectError("%s is closed" % args.main)
     if text(metadata.get("kind")).lower() != "main":

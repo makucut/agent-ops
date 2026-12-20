@@ -113,7 +113,7 @@ class HandoffSubmitCheckCases(unittest.TestCase):
         )
 
     def assert_one_unchanged_write(self, text: str) -> None:
-        self.assertEqual(self.calls.read_text(encoding="utf-8"), text + "\n")
+        self.assertEqual(self.calls.read_text(encoding="utf-8"), text)
         self.assertEqual(self.call_count.read_text(encoding="utf-8").strip(), "1")
 
     def test_standard_result_is_forwarded_unchanged_without_diagnostic(self):
