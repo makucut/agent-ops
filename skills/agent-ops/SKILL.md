@@ -15,6 +15,12 @@ Role-specific behavior is defined by the additional `agent-dispatch` or
 `agent-worker` skill. This base skill defines shared commands, task structure,
 state, templates, and evidence.
 
+## Current grouped command surface
+
+Use grouped `ao task`, `ao role`, and `ao handoff inherit` commands. `task show` is a brief by default and `--detail` reads full history. `task list` defaults to open and supports `--limit` and `--offset`. `claim` can take over without release. `comment` records Beads evidence. `send` resolves a role route and reports adapter state.
+
+New instructions use the grouped surface. Old `ao message <project> --text` and `ao handoff-inherit` forms are migration-only.
+
 ## Entry point and identity
 
 The only task entry point is `ao`. Set one audit actor per working session:
@@ -60,12 +66,11 @@ cannot dispatch. A `private` record is self-owned, cannot become `main` or
 
 ### Multi-project coordination
 
+There is no subtask-level inheritance.
+
 A human `main` with several participating projects still has one coordinator and
 one first-level `subtask` per project. Each project coordinator is that
 subtask's worker and claims only the subtask. It never claims the main.
-
-`ao handoff-inherit` is main-only and leaves worker routes unchanged. There is no subtask-level inheritance.
-Replace execution through release or a new first-level subtask.
 
 Record hierarchy in metadata:
 
@@ -77,31 +82,24 @@ Record hierarchy in metadata:
 | `parent` | Parent main-task ID for a subtask |
 | `worker` / `worker_route_id` | Current worker signature and opaque authority route |
 
-An explicit `kind` wins; `parent` displays as `subtask`. Hierarchy organizes responsibility, not closure. Subtask ID is auto-assigned when using `--parent`; do not pass `--id` with `--parent`.
-
 ## Board commands and usage
 
 ```sh
 ao board
 ao --readonly ready
-ao --readonly show <id> --json
-ao claim <id> --worker model/client@machine
-ao release <id> --reason "reason and next step"
-ao comment <id> --stdin
-ao heartbeat-safe <id>
+ao task show <id> --detail
+ao task claim <id> --worker model/client@machine
+ao task claim <id> --worker <new-worker> --reason "takeover reason"
+ao task comment <id> --stdin
+ao task heartbeat <id>
 ao project register|current|list|inherit ...
-ao message <project> --text "..."
-ao message show <message-id>
-ao message reply <message-id> --text "..."
+ao project message <project> --text "..."
+ao project message show <message-id>
+ao project message reply <message-id> --text "..."
 ao web access register|list|revoke ...
 ao web serve|connect|status|board|claim|comment ...
-ao handoff-inherit <main-id> --session <new-session-id>
+ao handoff inherit <main-id> --session <new-session-id>
 ```
-
-`ready` lists claimable work. `show` returns task context and the latest owner
-instruction. `claim` starts a one-hour work window. `release` records pauses,
-`comment` writes audit evidence, and `heartbeat-safe` refreshes long work.
-Labels filter `ready` with `--label` or `--label-any`.
 
 Project anchors are human main tasks with a unique project ID and canonical root.
 Project messages are signed coordinator handshakes whose envelopes fix
@@ -163,7 +161,7 @@ is ambiguous. A state change acknowledges work; a queued message does not.
    matching `PASS` verdict.
 
 When a human main task needs a new coordinator session, the new coordinator
-runs `ao handoff-inherit`. The old coordinator does not need to be online. The
+runs `ao handoff inherit`. The old coordinator does not need to be online. The
 command reads the old route from the main task, replaces coordinator routing on
 the main and active subtasks, and leaves worker, reviewer, and closed-task
 history unchanged.
@@ -187,18 +185,18 @@ The executor must claim. Claim is its acknowledgement and work window, not
 ownership or an exclusive lock. Lease expiry alone never requires release,
 `handoff end`, or closure. Release is for stopping work or changing route.
 
-`ao reply` records board evidence first, then wakes the recipient when its route and adapter are
+`ao task send --from worker` records board evidence first, then wakes the recipient when its route and adapter are
 available. Pass only the content; the wrapper adds role, audit, and delivery metadata. Multiline
 content uses `--stdin`; the recipient session receives only the task ID, never the full content.
 
-`ao notify` creates a signed notification envelope with an ID and sender and recipient roles;
+`ao task send --ping` creates a signed notification envelope with an ID and sender and recipient roles;
 `human-decision` is false. Each direction allows one pending notification. A duplicate returns
-`duplicate_suppressed` without another adapter call. Only the recipient can answer with `ao reply
+`duplicate_suppressed` without another adapter call. Only the recipient can answer with `ao task send --from worker
 --to-notification --stdin`. Without a route or adapter, AO still records a queued, pollable notification and warns.
 
 Use `ao wait-human` for a human gate. The human uses ordinary `ao comment` or
 `ao decide`; agents cannot use `ao decide` or notify/reply while waiting.
-`handoff end` stops replies. `ao handoff-close` records the closure decision and
+`handoff end` stops replies. `ao handoff-close` records the closure decision; `ao task close` records the task close and
 closes the channel.
 
 Set `communication_only: true` for decision-only threads. Each side includes
