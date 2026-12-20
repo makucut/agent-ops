@@ -106,3 +106,7 @@ agent session or follow upstream Beads command examples for coordination.
 Do not create markdown TODO lists as shared project state. Do not expose raw
 session IDs, secrets, credentials, provider keys, handoff codes, or publish
 tokens in task metadata, comments, or logs.
+
+## Makucut team role
+
+The canonical role name is `agent-ops`. This repository is the Agent Ops role. It owns the shared task, route, handoff, notification, and coordination implementation used by Makucut agents. It does not own Makucut product decisions or business runtime behavior.
