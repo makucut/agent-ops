@@ -1349,7 +1349,7 @@ def reply_command(client, session, issue_id):
         return [binary, "run", "--session", session, issue_id]
     if client == "codex":
         binary = os.environ.get("AGENTOPS_CODEX_BIN", "codex")
-        return [binary, "queue", "--thread", session, "--message", issue_id, "--resume"]
+        return [binary, "queue", "--thread", session, "--message", issue_id]
     if client in ("claude", "claude-code"):
         binary = os.environ.get("AGENTOPS_CLAUDE_BIN", "claude")
         return [binary, "--resume", session, "-p", issue_id, "--background"]

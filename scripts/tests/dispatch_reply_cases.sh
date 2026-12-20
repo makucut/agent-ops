@@ -470,8 +470,8 @@ reset_fixtures open "coord-actor" \
 RC=$(run_rc auth_env AGENTOPS_ACTOR=coord-actor \
   "$AUTH_WRAPPER" reply ao-x --message "codex wake-up")
 expect_rc 0 "$RC" "codex reply is queued"
-contains "$CODEX_LOG" "codex reply queues the task ID and resumes" \
-  "queue --thread worker-thread --message ao-x --resume"
+contains "$CODEX_LOG" "codex reply queues the task ID" \
+  "queue --thread worker-thread --message ao-x"
 contains "$COMMENTS" "codex reply records the adapter" \
   "delivery_adapter: codex"
 contains "$COMMENTS" "codex reply is marked delivered" "delivered: yes"
@@ -482,7 +482,7 @@ RC=$(run_rc auth_env AGENTOPS_ACTOR=worker-actor \
   "$AUTH_WRAPPER" reply ao-x --message "legacy antigravity signature")
 expect_rc 0 "$RC" "antigravity reply infers model adapter"
 contains "$CODEX_LOG" "legacy antigravity signature wakes coordinator" \
-  "queue --thread coord-session --message ao-x --resume"
+  "queue --thread coord-session --message ao-x"
 
 reset_fixtures open "worker-actor" \
   '{"kind":"subtask","coordinator":"coord/deepseek-flash@test.local","coordinator_actor":"coord-actor","coordinator_session":"coord-session","coordinator_client":"codex","worker":"worker/deepseek-flash@test.local","worker_actor":"worker-actor","worker_session":"worker-thread","worker_client":"codex"}'
@@ -491,7 +491,7 @@ printf 'state: running\nissue: CI is queued\n\nnext: verify after CI\n' |
     "$AUTH_WRAPPER" reply ao-x --stdin
 expect_rc 0 "$RC" "stdin reply preserves multiline content"
 contains "$CODEX_LOG" "stdin reply sends only the task ID" \
-  "queue --thread coord-session --message ao-x --resume"
+  "queue --thread coord-session --message ao-x"
 if ! grep -Fq 'CI is queued' "$CODEX_LOG"; then
   ok "stdin reply does not deliver content to the session"
 else

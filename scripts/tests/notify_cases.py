@@ -191,7 +191,7 @@ class NotifyCases(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         args = self.codex_log.read_text(encoding="utf-8").splitlines()
         self.assertEqual(args[:5], ["queue", "--thread", "019c0000-0000-7000-8000-000000000001", "--message", "ao-n1"])
-        self.assertEqual(args[-1], "--resume")
+        self.assertNotIn("--resume", args)
         update = self.ao_log.read_text(encoding="utf-8")
         self.assertIn("notify_attempts=1", update)
         self.assertIn("last_notify_reason=queued", update)

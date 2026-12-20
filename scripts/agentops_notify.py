@@ -272,7 +272,6 @@ def adapter_command(route, issue_id):
             session,
             "--message",
             issue_id,
-            "--resume",
         ]
     if client == "opencode":
         return ["opencode", "run", "--session", session, issue_id]
