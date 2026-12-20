@@ -467,7 +467,10 @@ EOF
                 history) shift; exec "$script_path" role-route history "$@" ;;
                 show) shift; exec "$script_path" role-route show-role "$@" ;;
                 -h|--help|help) exec "$python_cmd" "$repo_root/scripts/agentops_role_routes.py" --help ;;
-                *) echo "Agent Ops: unknown role command: ${1:-}" >&2; exit 2 ;;
+                *)
+                    echo "Agent Ops: unknown role command: ${1:-}" >&2
+                    echo "Did you mean: ao role declare <role>" >&2
+                    exit 2 ;;
             esac
             ;;
         handoff)
