@@ -11,6 +11,7 @@ AUTH="$TMP/authority"
 CLIENT="$TMP/client"
 PASS=0
 FAIL=0
+FALLBACK_ACTOR="agent@$(hostname -s)"
 
 cleanup() {
   rm -rf "$TMP"
@@ -376,11 +377,11 @@ fi
 reset_authority
 RC=$(run_rc auth_env -u AGENTOPS_ACTOR "$AUTH_WRAPPER" \
   project register demo --root "$AUTH" --main ao-project)
-expect_rc 2 "$RC" "project register still requires actor"
-if [ ! -s "$BD_LOG" ]; then
-  ok "actor-free project register fails before bd"
+expect_rc 2 "$RC" "project register validates with derived actor"
+if grep -q 'not a human main task' "$TMP/output"; then
+  ok "project register reached validation with the derived actor"
 else
-  fail "actor-free project register touched bd"
+  fail "project register was blocked before validation"
 fi
 
 reset_authority
@@ -396,20 +397,20 @@ fi
 reset_authority
 RC=$(run_rc auth_env -u AGENTOPS_ACTOR "$AUTH_WRAPPER" \
   message target --text hello)
-expect_rc 2 "$RC" "message send requires actor"
-if [ ! -s "$BD_LOG" ]; then
-  ok "actor-free message send fails before bd"
+expect_rc 1 "$RC" "message send derives the configured role actor"
+if grep -q 'project is not registered: target' "$TMP/output"; then
+  ok "message send reached project validation with the derived actor"
 else
-  fail "actor-free message send touched bd"
+  fail "message send was blocked before project validation"
 fi
 
 reset_authority
 RC=$(run_rc auth_env -u AGENTOPS_ACTOR "$AUTH_WRAPPER" update ao-cli --claim)
-expect_rc 2 "$RC" "write command still requires actor"
-if [ ! -s "$BD_LOG" ]; then
-  ok "missing actor fails before bd is called"
+expect_rc 0 "$RC" "write command derives the configured role actor"
+if grep -q "^actor=$FALLBACK_ACTOR update ao-cli --claim$" "$BD_LOG"; then
+  ok "write command forwards the derived role actor"
 else
-  fail "missing actor still touched bd"
+  fail "write command did not forward the derived actor"
 fi
 
 echo "== B: authority claim and release =="
@@ -627,11 +628,11 @@ fi
 rm -f "$SSH_ARGS"
 RC=$(run_rc client_env -u AGENTOPS_ACTOR "$CLIENT_WRAPPER" \
   message target --text hello)
-expect_rc 2 "$RC" "client message send requires actor"
-if [ ! -e "$SSH_ARGS" ]; then
-  ok "actor-free client message send does not open SSH"
+expect_rc 0 "$RC" "client message send derives the configured role actor"
+if grep -Fq "AGENTOPS_ACTOR='$FALLBACK_ACTOR'" "$SSH_ARGS"; then
+  ok "client message send forwards the derived actor"
 else
-  fail "actor-free client message send opened SSH"
+  fail "client message send did not forward the derived actor"
 fi
 
 rm -f "$SSH_ARGS"
@@ -717,11 +718,11 @@ fi
 
 rm -f "$SSH_ARGS"
 RC=$(run_rc client_env -u AGENTOPS_ACTOR "$CLIENT_WRAPPER" update ao-cli --claim)
-expect_rc 2 "$RC" "client write still requires actor"
-if [ ! -e "$SSH_ARGS" ]; then
-  ok "actor-free client write does not open SSH"
+expect_rc 0 "$RC" "client write derives the configured role actor"
+if grep -Fq "AGENTOPS_ACTOR='$FALLBACK_ACTOR'" "$SSH_ARGS"; then
+  ok "client write forwards the derived actor"
 else
-  fail "actor-free client write still opened SSH"
+  fail "client write did not forward the derived actor"
 fi
 
 echo "== D: XDG and fallback config resolution =="

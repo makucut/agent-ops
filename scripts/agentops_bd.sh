@@ -234,12 +234,23 @@ case "$1" in
 esac
 
 actor=${AGENTOPS_ACTOR:-}
+if [ -z "$actor" ]; then
+    configured_role=${AGENTOPS_ROLE:-$role}
+    case "$configured_role" in
+        authority|client|'') configured_role= ;;
+    esac
+    actor=$configured_role
+fi
+if [ -z "$actor" ]; then
+    actor="agent@$(hostname -s)"
+fi
 if [ "$needs_actor" = true ]; then
     case "$actor" in
-        ''|*[!a-zA-Z0-9._-]*)
-            echo "Agent Ops: set AGENTOPS_ACTOR to a unique session ID (letters, digits, dot, underscore or hyphen)" >&2
+        ''|*[!a-zA-Z0-9._@-]*)
+            echo "Agent Ops: actor contains unsupported characters" >&2
             exit 2 ;;
     esac
+    export AGENTOPS_ACTOR="$actor"
 fi
 
 web_local_password=0

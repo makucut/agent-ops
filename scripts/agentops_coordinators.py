@@ -393,7 +393,7 @@ def _clip(value: Any, limit: int = MAX_TEXT_CHARS) -> str:
 
 def _require_actor() -> str:
     actor = _text(os.environ.get("AGENTOPS_ACTOR"))
-    if not actor or re.fullmatch(r"[A-Za-z0-9._-]+", actor) is None:
+    if not actor or re.fullmatch(r"[A-Za-z0-9._@-]+", actor) is None:
         raise BriefError("set AGENTOPS_ACTOR to a unique session ID")
     return actor
 

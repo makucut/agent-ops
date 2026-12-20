@@ -55,7 +55,7 @@ def require_actor():
     actor = text(os.environ.get("AGENTOPS_ACTOR"))
     if not actor:
         raise InheritError("set AGENTOPS_ACTOR before this operation")
-    if not re.fullmatch(r"[A-Za-z0-9._-]+", actor):
+    if not re.fullmatch(r"[A-Za-z0-9._@-]+", actor):
         raise InheritError("AGENTOPS_ACTOR contains unsupported characters")
     return actor
 
