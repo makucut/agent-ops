@@ -112,6 +112,7 @@ Usage:
   agentops_bd.sh handoff-check <issue-id>
   agentops_bd.sh handoff-close <issue-id> --notes <summary>
   agentops_bd.sh handoff-inherit <main-id> --session <new-session> [--signature <model/client@host>] [--dry-run] [--json]
+  agentops_bd.sh role-route declare|create|bind|send|show|history [...]
 
 Create flags:
   --id       Use only for a standalone task (no --parent). Explicit stable ID.
@@ -202,6 +203,8 @@ case "$1" in
             show|-h|--help|help) needs_actor=false ;;
         esac
         ;;
+    role-route)
+        needs_actor=true ;;
     web)
         case "${2:-}:${3:-}" in
             access:list|access:-h|access:--help|access:help) needs_actor=false ;;
@@ -405,6 +408,10 @@ if [ "$role" = authority ] || [ "$role" = worker ]; then
         route-vault)
             shift
             exec "$python_cmd" scripts/agentops_route_vault.py "$@"
+            ;;
+        role-route)
+            shift
+            exec "$python_cmd" "$repo_root/scripts/agentops_role_routes.py" "$@"
             ;;
         project)
             shift
