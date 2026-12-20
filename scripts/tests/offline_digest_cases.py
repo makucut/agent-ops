@@ -1,0 +1,131 @@
+#!/usr/bin/env python3
+"""Offline tests for the bounded AO digest workflow."""
+
+import json
+from email import policy
+from email.parser import Parser
+import pathlib
+import tempfile
+import unittest
+from unittest import mock
+
+ROOT = pathlib.Path(__file__).resolve().parents[2]
+import sys
+sys.path.insert(0, str(ROOT / "scripts"))
+import agentops_offline_digest as digest
+
+
+class OfflineDigestCases(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.path = pathlib.Path(self.temp.name) / "state.json"
+        self.now = mock.patch.dict(digest.os.environ, {"AGENTOPS_NOW": "2026-12-20T04:00:00Z"})
+        self.now.start()
+
+    def tearDown(self):
+        self.now.stop()
+        self.temp.cleanup()
+
+    def test_offline_and_online_are_local_only(self):
+        state = digest.offline(self.path, "kaka@example.com")
+        self.assertEqual(state["status"], "offline")
+        self.assertEqual(digest.load_state(self.path)["recipient"], "kaka@example.com")
+        state = digest.online(self.path)
+        self.assertEqual(state["status"], "online")
+
+    def test_online_sends_nothing(self):
+        called = []
+        result = digest.send_digest(self.path, "unused", lambda *a, **k: called.append(1))
+        self.assertEqual(result, "online: no digest sent")
+        self.assertEqual(called, [])
+
+    def test_success_deduplicates_and_filters_sensitive_fields(self):
+        digest.offline(self.path, "kaka@example.com")
+        events = [{
+            "key": "ao-x@c1", "task": "ao-x", "status": "blocked",
+            "summary": "token=[redacted] /private/private.log", "pending": "是",
+            "updated_at": "2026-12-20T04:01:00Z",
+        }]
+        sent = []
+        with mock.patch.object(digest, "collect_events", return_value=events):
+            result = digest.send_digest(
+                self.path, "unused", lambda body, **kwargs: sent.append(body)
+            )
+        self.assertEqual(result, "sent: 1 event(s)")
+        self.assertEqual(len(sent), 1)
+        self.assertNotIn("token=", sent[0].lower())
+        self.assertNotIn("/private/", sent[0])
+        state = digest.load_state(self.path)
+        self.assertIsNone(state["pending"])
+        self.assertEqual(state["cursor"], "2026-12-20T04:01:00Z")
+        self.now.stop()
+        self.now = mock.patch.dict(
+            digest.os.environ, {"AGENTOPS_NOW": "2026-12-20T04:31:00Z"}
+        )
+        self.now.start()
+        with mock.patch.object(digest, "collect_events", return_value=[]):
+            self.assertEqual(
+                digest.send_digest(self.path, "unused", lambda *a, **k: sent.append("dup")),
+                "no-new-events: no digest sent",
+            )
+        self.assertEqual(len(sent), 1)
+
+    def test_smtp_failure_retains_pending(self):
+        digest.offline(self.path, "kaka@example.com")
+        events = [{
+            "key": "ao-x@c1", "task": "ao-x", "status": "open",
+            "summary": "new result", "pending": "否",
+            "updated_at": "2026-12-20T04:01:00Z",
+        }]
+        with mock.patch.object(digest, "collect_events", return_value=events):
+            with self.assertRaisesRegex(digest.DigestError, "pending digest retained"):
+                digest.send_digest(
+                    self.path, "unused", lambda *a, **k: (_ for _ in ()).throw(RuntimeError())
+                )
+        state = digest.load_state(self.path)
+        self.assertIsNotNone(state["pending"])
+        self.assertNotEqual(state["cursor"], state["pending"]["cursor"])
+
+    def test_email_contains_only_bounded_fields(self):
+        body = digest.digest_message("kaka@example.com", [{
+            "task": "ao-x", "status": "open", "summary": "latest", "pending": "否",
+            "key": "ao-x@c1", "updated_at": "2026-12-20T04:01:00Z",
+        }])
+        message = Parser(policy=policy.default).parsestr(body)
+        content = message.get_content()
+        self.assertIn("任务: ao-x", content)
+        self.assertIn("最新回报: latest", content)
+        self.assertNotIn("comments", content)
+        self.assertNotIn("session", content.lower())
+
+    def test_collect_events_reads_read_only_timeline_and_redacts(self):
+        list_result = [{
+            "id": "ao-x",
+            "status": "blocked",
+            "updated_at": "2026-12-20T04:01:00Z",
+        }]
+        detail_result = [{
+            "id": "ao-x",
+            "status": "blocked",
+            "comments": [
+                {"id": "old", "created_at": "2026-12-20T04:00:01Z", "text": "old"},
+                {
+                    "id": "new",
+                    "created_at": "2026-12-20T04:01:00Z",
+                    "text": "token=secret raw session rt_abc /private/private/log",
+                },
+            ],
+        }]
+        with mock.patch.object(
+            digest, "run_ao", side_effect=[list_result, detail_result]
+        ) as read:
+            events = digest.collect_events("ao", "2026-12-20T04:00:00Z")
+        self.assertEqual(read.call_count, 2)
+        self.assertEqual(events[0]["task"], "ao-x")
+        self.assertNotIn("secret", events[0]["summary"])
+        self.assertNotIn("rt_abc", events[0]["summary"])
+        self.assertNotIn("/private/", events[0]["summary"])
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

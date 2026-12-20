@@ -1,0 +1,317 @@
+#!/usr/bin/env python3
+"""Unvalidated role declarations with Beads-backed task and comment routing."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import subprocess
+import sys
+
+import agentops_route_vault as vault
+import agentops_notify
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+BD = os.environ.get("AGENTOPS_BD_BIN", "bd")
+
+
+def actor() -> str:
+    value = str(os.environ.get("AGENTOPS_ACTOR") or "").strip()
+    if not value:
+        raise vault.VaultError("set AGENTOPS_ACTOR before this operation")
+    return value
+
+
+def emit(value):
+    print(json.dumps(value, ensure_ascii=False, sort_keys=True))
+
+
+def public_route(route):
+    if not isinstance(route, dict):
+        return route
+    return {
+        "role": route.get("role", ""),
+        "route_id": route.get("route_id", ""),
+        "route_fingerprint": vault.fingerprint(route.get("route_id", "")),
+        "client": route.get("client", ""),
+        "machine": route.get("machine", ""),
+        "declared_at": route.get("declared_at", ""),
+        "declared_by": route.get("declared_by", ""),
+    }
+
+
+def bd_run(arguments, input_text=""):
+    try:
+        process = subprocess.run(
+            [BD, *arguments], cwd=ROOT, input=input_text,
+            capture_output=True, text=True, check=False,
+        )
+    except OSError as exc:
+        raise vault.VaultError("could not run Beads") from exc
+    if process.returncode != 0:
+        raise vault.VaultError(
+            (process.stderr or process.stdout or "Beads command failed").strip()[:500]
+        )
+    return process
+
+
+def bd_json(arguments):
+    process = bd_run([*arguments, "--json"])
+    try:
+        value = json.loads(process.stdout)
+    except ValueError as exc:
+        raise vault.VaultError("Beads returned invalid JSON") from exc
+    if isinstance(value, list):
+        value = value[0] if value else None
+    if not isinstance(value, dict):
+        raise vault.VaultError("Beads returned no task")
+    return value
+
+
+def task_metadata(task):
+    value = task.get("metadata") or {}
+    if isinstance(value, dict):
+        return value
+    if isinstance(value, str):
+        try:
+            value = json.loads(value)
+        except ValueError:
+            return {}
+    return value if isinstance(value, dict) else {}
+
+
+def deliver_route(route, task_id, runner=None, config=None):
+    """Run the existing Codex/Claude adapter and return a real delivery state."""
+    route_obj = agentops_notify.Route(
+        route.get("role", ""), route.get("signature", ""),
+        route.get("session", ""), route.get("client", ""),
+        route.get("machine", ""), route.get("route_id", ""),
+    )
+    command = agentops_notify.adapter_command(route_obj, task_id)
+    if not command:
+        return {"status": "adapter_not_available", "command": []}
+    if config is None:
+        config_path = os.environ.get(
+            "AGENTOPS_ROUTE_CONFIG", agentops_notify.DEFAULT_CONFIG
+        )
+        try:
+            config = agentops_notify.load_route_config(config_path)
+        except (OSError, RuntimeError):
+            return {"status": "adapter_not_available", "command": command}
+    transport = agentops_notify.machine_transport(route_obj.machine, config)
+    if not transport:
+        return {"status": "adapter_not_available", "command": command}
+    if transport["kind"] == "ssh":
+        command = [
+            "ssh", "-T", "-o", "BatchMode=yes", "-o",
+            "StrictHostKeyChecking=yes", "-o", "ConnectTimeout=8",
+            "--", transport["host"],
+            agentops_notify.remote_command(command, transport["repo"]),
+        ]
+    if runner is not None:
+        try:
+            result = runner(command)
+        except FileNotFoundError:
+            return {"status": "adapter_not_available", "command": command}
+        except Exception as exc:  # test and adapter boundary
+            return {"status": "delivery_failed", "command": command, "error": str(exc)}
+        if getattr(result, "timed_out", False):
+            return {"status": "delivery_queued", "command": command}
+        if getattr(result, "returncode", 1) == 0:
+            return {"status": "delivery_delivered", "command": command}
+        return {
+            "status": "delivery_failed", "command": command,
+            "returncode": getattr(result, "returncode", 1),
+        }
+    try:
+        completed = subprocess.run(
+            command, cwd=ROOT, capture_output=True, text=True,
+            timeout=10, check=False,
+        )
+    except FileNotFoundError:
+        return {"status": "adapter_not_available", "command": command}
+    except subprocess.TimeoutExpired:
+        return {"status": "delivery_queued", "command": command}
+    except OSError as exc:
+        return {"status": "delivery_failed", "command": command, "error": str(exc)}
+    if completed.returncode == 0:
+        return {"status": "delivery_delivered", "command": command}
+    return {
+        "status": "delivery_failed", "command": command,
+        "returncode": completed.returncode,
+    }
+
+
+def command_declare(args):
+    emit(public_route(vault.declare_role(
+        args.role, args.session, args.client, args.machine, actor()
+    )))
+
+
+def metadata_values(owner_role, worker_role, project=""):
+    owner_role = vault.normalize_role(owner_role)
+    worker_role = vault.normalize_role(worker_role)
+    metadata = {
+        "ownerRole": owner_role,
+        "workerRole": worker_role,
+        "private": "true" if owner_role == worker_role else "false",
+    }
+    if project:
+        metadata["project"] = project
+    return owner_role, worker_role, metadata
+
+
+def create_beads_task(title, owner_role, worker_role, description, acceptance, project=""):
+    owner_role, worker_role, metadata = metadata_values(owner_role, worker_role, project)
+    arguments = [
+        "create", title, "--type", "task",
+        "--metadata", json.dumps(metadata, separators=(",", ":")),
+        "--actor", actor(), "--json",
+    ]
+    if description:
+        arguments.extend(("--description", description))
+    if acceptance:
+        arguments.extend(("--acceptance", acceptance))
+    task = bd_json(arguments)
+    task["ownerRole"] = owner_role
+    task["workerRole"] = worker_role
+    return task
+
+
+def command_create(args):
+    emit(create_beads_task(
+        args.title, args.owner_role, args.worker_role,
+        args.description, args.acceptance, args.project,
+    ))
+
+
+def command_bind(args):
+    owner_role, worker_role, metadata = metadata_values(
+        args.owner_role, args.worker_role, getattr(args, "project", "")
+    )
+    arguments = ["update", args.task, "--actor", actor()]
+    for key, value in metadata.items():
+        arguments.extend(("--set-metadata", "%s=%s" % (key, value)))
+    task = bd_json(arguments)
+    task["ownerRole"] = owner_role
+    task["workerRole"] = worker_role
+    emit(task)
+
+
+def command_send(args):
+    task = bd_json(["show", args.task])
+    metadata = task_metadata(task)
+    owner_role = str(metadata.get("ownerRole") or "").strip()
+    worker_role = str(metadata.get("workerRole") or "").strip()
+    recipient_role = worker_role if args.sender == "owner" else owner_role
+    if not recipient_role:
+        recipient_role = "unbound"
+    route = None
+    if recipient_role != "unbound":
+        try:
+            route = vault.get_role_route(recipient_role)
+        except vault.VaultError:
+            route = None
+    comment = "role-route from=%s to=%s status=comment_written\n%s" % (
+        args.sender, recipient_role, args.text.strip()
+    )
+    bd_run(["comment", args.task, "--actor", actor(), "--stdin"], comment + "\n")
+    states = ["comment_written"]
+    delivery = {"status": "undelivered", "command": []}
+    if route:
+        states.append("route_resolved")
+        delivery = deliver_route(route, args.task)
+        states.append(delivery["status"])
+    else:
+        states.append("undelivered")
+    result = {
+        "task": args.task,
+        "from": args.sender,
+        "to_role": recipient_role,
+        "status": states[-1],
+        "states": states,
+    }
+    if route:
+        result["route_id"] = route.get("route_id", "")
+        result["route_fingerprint"] = vault.fingerprint(route.get("route_id", ""))
+        result["session_available"] = bool(route.get("session"))
+    if delivery.get("command"):
+        result["adapter"] = delivery["command"][0]
+    if delivery.get("returncode") is not None:
+        result["adapter_rc"] = delivery["returncode"]
+    emit(result)
+
+
+def command_show(args):
+    emit(bd_json(["show", args.task]))
+
+
+def command_history(args):
+    emit({
+        "role": args.role,
+        "history": [public_route(item) for item in vault.get_role_history(args.role)],
+    })
+
+
+def command_show_role(args):
+    emit(public_route(vault.get_role_route(args.role) or {"role": args.role}))
+
+
+def parser():
+    root = argparse.ArgumentParser(prog="ao role-route")
+    commands = root.add_subparsers(dest="command", required=True)
+
+    declare = commands.add_parser("declare", help="replace the current route for a role")
+    declare.add_argument("role")
+    declare.add_argument("--session", required=True)
+    declare.add_argument("--client", required=True)
+    declare.add_argument("--machine", required=True)
+    declare.set_defaults(handler=command_declare)
+
+    create = commands.add_parser("create", help="create a Beads task with role metadata")
+    create.add_argument("title")
+    create.add_argument("--owner-role", required=True)
+    create.add_argument("--worker-role", required=True)
+    create.add_argument("--description", default="")
+    create.add_argument("--acceptance", default="")
+    create.add_argument("--project", default="")
+    create.set_defaults(handler=command_create)
+
+    bind = commands.add_parser("bind", help="set role metadata on an existing Beads task")
+    bind.add_argument("task")
+    bind.add_argument("--owner-role", required=True)
+    bind.add_argument("--worker-role", required=True)
+    bind.add_argument("--project", default="")
+    bind.set_defaults(handler=command_bind)
+
+    send = commands.add_parser("send", help="comment on a Beads task and resolve a role route")
+    send.add_argument("task")
+    send.add_argument("--from", dest="sender", choices=("owner", "worker"), required=True)
+    send.add_argument("--text", required=True)
+    send.set_defaults(handler=command_send)
+
+    show = commands.add_parser("show")
+    show.add_argument("task")
+    show.set_defaults(handler=command_show)
+
+    history = commands.add_parser("history")
+    history.add_argument("role")
+    history.set_defaults(handler=command_history)
+    show_role = commands.add_parser("show-role")
+    show_role.add_argument("role")
+    show_role.set_defaults(handler=command_show_role)
+    return root
+
+
+def main(argv=None):
+    args = parser().parse_args(argv)
+    try:
+        return args.handler(args) or 0
+    except vault.VaultError as exc:
+        print("role-route: %s" % exc, file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

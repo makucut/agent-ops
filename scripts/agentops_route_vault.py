@@ -73,6 +73,8 @@ def load():
             "project_pair_locks": {},
             "work_accesses": {},
             "web_idempotency": {},
+            "web_audit": [],
+            "role_routes": {},
         }
     try:
         with open(path, encoding="utf-8") as handle:
@@ -86,6 +88,10 @@ def load():
     value.setdefault("project_pair_locks", {})
     value.setdefault("work_accesses", {})
     value.setdefault("web_idempotency", {})
+    value.setdefault("web_audit", [])
+    value.setdefault("role_routes", {})
+    # Older candidates stored role task state here. Beads is the sole task source.
+    value.pop("role_tasks", None)
     if not isinstance(value["project_messages"], dict):
         raise VaultError("route vault project_messages must be an object")
     if not isinstance(value["project_pair_locks"], dict):
@@ -94,6 +100,10 @@ def load():
         raise VaultError("route vault work_accesses must be an object")
     if not isinstance(value["web_idempotency"], dict):
         raise VaultError("route vault web_idempotency must be an object")
+    if not isinstance(value["web_audit"], list):
+        raise VaultError("route vault web_audit must be an array")
+    if not isinstance(value["role_routes"], dict):
+        raise VaultError("route vault role_routes must be an object")
     return value
 
 
@@ -223,6 +233,61 @@ def get(route_id_value):
     if not isinstance(row, dict) or text(row.get("revoked_at")):
         return None
     return row
+
+
+def normalize_role(value):
+    role = text(value).lower()
+    if not role or any(character not in "abcdefghijklmnopqrstuvwxyz0123456789._-" for character in role):
+        raise VaultError("role must contain only letters, digits, dot, underscore, or hyphen")
+    return role
+
+
+def role_route_id(role):
+    seed = "role:%s:%s:%s" % (normalize_role(role), now_utc(), secrets.token_hex(12))
+    return "rr_" + hashlib.sha256(seed.encode("utf-8")).hexdigest()[:16]
+
+
+def declare_role(role, session, client, machine, actor=""):
+    role = normalize_role(role)
+    session = text(session)
+    client = text(client)
+    machine = text(machine)
+    if not session or not client or not machine:
+        raise VaultError("role declaration requires session, client, and machine")
+
+    def update(data):
+        record = data["role_routes"].setdefault(role, {"history": []})
+        route_id_value = role_route_id(role)
+        current = {
+            "route_id": route_id_value,
+            "role": role,
+            "session": session,
+            "client": client,
+            "machine": machine,
+            "declared_at": now_utc(),
+            "declared_by": text(actor),
+        }
+        record.setdefault("history", []).append(dict(current))
+        record["current"] = current
+        return dict(current)
+
+    return mutate_state(update)
+
+
+def get_role_route(role):
+    role = normalize_role(role)
+    record = load()["role_routes"].get(role)
+    if not isinstance(record, dict):
+        return None
+    current = record.get("current")
+    return dict(current) if isinstance(current, dict) else None
+
+
+def get_role_history(role):
+    role = normalize_role(role)
+    record = load()["role_routes"].get(role) or {}
+    history = record.get("history") if isinstance(record, dict) else []
+    return [dict(item) for item in history if isinstance(item, dict)]
 
 
 def find(task, role):

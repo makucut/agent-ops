@@ -21,7 +21,7 @@ result so the coordinator can decide.
 
 When several projects participate, claim only your assigned first-level subtask.
 The main ID identifies the shared outcome and is not your execution assignment.
-Do not claim the human main or run `ao handoff-inherit`.
+Do not claim the human main or run `ao handoff inherit`.
 
 The worker is accountable for truthful evidence, not for the owner's closure decision. It reports to the owner and remains available until the owner sends `the end`.
 
@@ -36,10 +36,10 @@ The worker is accountable for truthful evidence, not for the owner's closure dec
 7. Report via `ao comment` and stop. Never wake the owner, coordinator, or peers.
 
 ```sh
-ao --readonly show ao-subtask --json
-ao claim ao-subtask --worker frontend-test/claude@client-a.local
-ao heartbeat-safe ao-subtask
-ao comment ao-subtask --stdin
+ao task show ao-subtask --detail
+ao task claim ao-subtask --worker frontend-test/claude@client-a.local (migration alias: ao claim)
+ao task heartbeat ao-subtask
+ao task comment ao-subtask --stdin
 ```
 
 Use the `handoff result` template in `agent-ops`. At minimum, report `task`, `actor`, `status`, `files`, a command containing `rc=`, and concise notes. A successful claim or other task-state change acknowledges an agent-to-agent task ID; a queued message does not.
@@ -50,7 +50,7 @@ worker config resolves the actual model. Do not ask the coordinator for a model
 name.
 
 If a task is ambiguous, underscoped, blocked by access, or outside the allow
-scope, do not guess. Write a release or ask the owner before proceeding.
+scope, do not guess. Write a blocked comment or ask the owner before proceeding.
 
 ## Worker boundaries
 
@@ -104,6 +104,6 @@ Correct: Stop and request a documented scope change when the work exceeds allow.
 ## Incorrect examples
 
 ```text
-Wrong: claim the human main, run `ao handoff-inherit`, edit outside allow,
+Wrong: claim the human main, run `ao handoff inherit`, edit outside allow,
 create a follow-up task, or close the task.
 ```

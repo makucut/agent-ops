@@ -74,6 +74,16 @@ print_usage() {
     cat <<'EOF'
 Usage:
   agentops_bd.sh --help
+  agentops_bd.sh help [task|role|handoff|project|web|executor|admin]
+  agentops_bd.sh task create|list|show|claim|comment|send|bind|close|heartbeat [...]
+  agentops_bd.sh role declare|show|history [...]
+  agentops_bd.sh handoff inherit [...]
+  agentops_bd.sh project register|current|list|message [...]
+  agentops_bd.sh web [...]
+  agentops_bd.sh executor [...]
+  agentops_bd.sh admin stats|config|workers|authority-route [...]
+  Task show defaults to a brief summary; add --detail for full history.
+  Task list defaults to open tasks; use --limit and --offset for pagination.
   agentops_bd.sh board
   agentops_bd.sh --readonly <bd-command ...>
   agentops_bd.sh brief <read|detail|events|result|index|handoff|conversation|source|authority-index> [...]
@@ -112,6 +122,7 @@ Usage:
   agentops_bd.sh handoff-check <issue-id>
   agentops_bd.sh handoff-close <issue-id> --notes <summary>
   agentops_bd.sh handoff-inherit <main-id> --session <new-session> [--signature <model/client@host>] [--dry-run] [--json]
+  agentops_bd.sh role-route declare|create|bind|send|show|history [...]
 
 Create flags:
   --id       Use only for a standalone task (no --parent). Explicit stable ID.
@@ -129,6 +140,11 @@ case "${1:-}" in
         print_usage
         exit 0 ;;
 esac
+
+if [ "${1:-}" = help ]; then
+    print_usage
+    exit 0
+fi
 
 if [ "$#" -eq 0 ]; then
     print_usage >&2
@@ -202,6 +218,8 @@ case "$1" in
             show|-h|--help|help) needs_actor=false ;;
         esac
         ;;
+    role-route)
+        needs_actor=true ;;
     web)
         case "${2:-}:${3:-}" in
             access:list|access:-h|access:--help|access:help) needs_actor=false ;;
@@ -385,6 +403,84 @@ if [ "$role" = authority ] || [ "$role" = worker ]; then
         exit $?
     fi
     case "$1" in
+        task)
+            shift
+            case "${1:-}" in
+                show|list)
+                    command=$1
+                    shift
+                    AGENTOPS_BD_BIN="$bd_cmd" exec "$python_cmd" "$repo_root/scripts/agentops_task_view.py" "$command" "$@"
+                    ;;
+                create|claim|comment|send|bind|close|heartbeat|notify)
+                    command=$1
+                    shift
+                    case "$command" in
+                        create) exec "$script_path" create "$@" ;;
+                        claim) exec "$script_path" claim "$@" ;;
+                        comment)
+                            issue_id=${1:-}
+                            if [ -z "$issue_id" ]; then
+                                echo "Agent Ops: task comment requires a task ID" >&2
+                                exit 2
+                            fi
+                            shift
+                            if [ "${1:-}" = --text ]; then
+                                if [ "$#" -lt 2 ]; then
+                                    echo "Agent Ops: --text requires a value" >&2
+                                    exit 2
+                                fi
+                                comment_text=$2
+                                shift 2
+                                if [ "$#" -ne 0 ]; then
+                                    echo "Agent Ops: task comment received unexpected arguments" >&2
+                                    exit 2
+                                fi
+                                exec "$script_path" comment "$issue_id" "$comment_text"
+                            fi
+                            exec "$script_path" comment "$issue_id" "$@"
+                            ;;
+                        close)
+                            if [ "${2:-}" = --notes ]; then
+                                issue_id=${1:-}
+                                notes=${3:-}
+                                if [ -z "$issue_id" ] || [ -z "$notes" ]; then
+                                    echo "Agent Ops: --notes requires a task ID and value" >&2
+                                    exit 2
+                                fi
+                                shift 3
+                                set -- "$issue_id" --reason "$notes" "$@"
+                            fi
+                            exec "$script_path" close "$@"
+                            ;;
+                        send|bind) exec "$script_path" role-route "$command" "$@" ;;
+                        heartbeat) exec "$script_path" heartbeat-safe "$@" ;;
+                        notify) exec "$script_path" notify "$@" ;;
+                    esac
+                    ;;
+                -h|--help|help)
+                    exec "$python_cmd" "$repo_root/scripts/agentops_task_view.py" --help
+                    ;;
+                *) echo "Agent Ops: unknown task command: ${1:-}" >&2; exit 2 ;;
+            esac
+            ;;
+        role)
+            shift
+            case "${1:-}" in
+                declare) shift; exec "$script_path" role-route declare "$@" ;;
+                history) shift; exec "$script_path" role-route history "$@" ;;
+                show) shift; exec "$script_path" role-route show-role "$@" ;;
+                -h|--help|help) exec "$python_cmd" "$repo_root/scripts/agentops_role_routes.py" --help ;;
+                *) echo "Agent Ops: unknown role command: ${1:-}" >&2; exit 2 ;;
+            esac
+            ;;
+        handoff)
+            shift
+            case "${1:-}" in
+                inherit) shift; exec "$script_path" handoff-inherit "$@" ;;
+                -h|--help|help) echo "Usage: ao handoff inherit <main-id> --session <session>" ; exit 0 ;;
+                *) echo "Agent Ops: unknown handoff command: ${1:-}" >&2; exit 2 ;;
+            esac
+            ;;
         web)
             shift
             case "${1:-}" in
@@ -405,6 +501,10 @@ if [ "$role" = authority ] || [ "$role" = worker ]; then
         route-vault)
             shift
             exec "$python_cmd" scripts/agentops_route_vault.py "$@"
+            ;;
+        role-route)
+            shift
+            exec "$python_cmd" "$repo_root/scripts/agentops_role_routes.py" "$@"
             ;;
         project)
             shift
@@ -706,7 +806,12 @@ print(data.get("status") or "")
                 fi
                 exit 0
             fi
-            exec "$bd_cmd" --actor "$actor" "$@" ;;
+            case " $* " in
+                *' --owner-role '*|*' --worker-role '*)
+                    AGENTOPS_BD_BIN="$bd_cmd" exec "$python_cmd" "$repo_root/scripts/agentops_create.py" "$@" ;;
+                *)
+                    exec "$bd_cmd" --actor "$actor" "$@" ;;
+            esac ;;
         *)
             if [ "$needs_actor" = true ]; then
                 exec "$bd_cmd" --actor "$actor" "$@"
