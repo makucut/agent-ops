@@ -1355,7 +1355,7 @@ def reply_command(client, session, issue_id):
         return [binary, "--resume", session, "-p", issue_id, "--background"]
     if client in ("agy", "antigravity", "antigravity-cli"):
         binary = os.environ.get("AGENTOPS_AGY_BIN", "agy")
-        return [binary, "--conversation", session, "--print", issue_id]
+        return [binary, "--server", "--conversation", session, "--print", issue_id]
     return None
 
 
