@@ -48,6 +48,12 @@ All notable changes to `@viqun/agent-ops` are documented here.
 3. Confirm `ao coordinators --help` lists `list`, `find`, `parent`, and `duty`,
    and `ao brief --help` lists the bounded read modes.
 
+## 0.5.9 - 2026-12-20
+
+### Fixed
+
+- `ao role list` remains actor-free across client and authority routing.
+
 ## 0.5.8 - 2026-12-20
 
 ### Fixed
