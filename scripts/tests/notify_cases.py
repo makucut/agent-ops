@@ -198,6 +198,13 @@ class NotifyCases(unittest.TestCase):
         self.assertIn("pending_notification_id=nt_", update)
         self.assertIn("human-decision: false", self.comment_file.read_text(encoding="utf-8"))
 
+    def test_codex_desktop_requires_app_connector(self):
+        route = MODULE.Route(
+            "coordinator", "gpt-6.3/codex-desktop@MacBook-Air.local",
+            "thread", "codex-desktop", "MacBook-Air.local", "rr_desktop",
+        )
+        self.assertIsNone(MODULE.adapter_command(route, "ao-test"))
+
     def test_machine_local_suffixes_are_equivalent(self):
         with mock.patch.dict(os.environ, {"AGENTOPS_MACHINE": "test-machine.local"}):
             transport = MODULE.machine_transport(

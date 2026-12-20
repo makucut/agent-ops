@@ -28,8 +28,10 @@
 - 投递：复用 `scripts/agentops_notify.py`，按 client adapter 返回真实状态。
 - 云端助理：使用只读 + notify scope 的统一任务 API。创建任务需要单独授权，
   关闭、绑定协调人和生产操作不授予云端助理。
-- Codex 连接：优先本机 `codex app-server` 或现有可用 adapter，通过 SSH 隧道
-  或本机调用连接，不公开监听端口。
+- Codex 连接：`client=codex` 只表示独立 CLI/managed daemon。Codex Desktop
+  使用 `client=codex-desktop`，由 Codex app connector 发送到 Desktop 持有的
+  stdio app-server。两者不能混用，也不把 managed daemon 的 queue 结果当成
+  Desktop 界面送达。
 - Agy/Claude：先复用现有 CLI adapter，只有测试证明能够进入目标会话时才标记
   `delivery_delivered`。
 

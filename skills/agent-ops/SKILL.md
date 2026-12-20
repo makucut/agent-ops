@@ -188,7 +188,7 @@ ownership or an exclusive lock. Lease expiry alone never requires release,
 `--from owner|worker` form remains accepted. The recipient session receives only the task ID, never the full content.
 `ao task reply <task-id> --text "..."` infers owner/worker from `AGENTOPS_ACTOR` and role metadata, then sends to the other current route. No `--from`, `--to`, or raw session ID is required. `--message` is an alias for `--text`; content uses `--stdin`.
 
-Codex delivery uses `codex queue` for the exact loaded thread and does not force `--resume`; queue acceptance still requires a separate target-session receipt.
+Codex CLI delivery uses `codex queue` for the exact loaded thread and does not force `--resume`; queue acceptance still requires a separate target-session receipt. Use `client=codex-desktop` for a coordinator owned by Codex Desktop. Its message must use the Codex app connector. The managed daemon is a separate route and cannot be reported as Desktop delivery.
 
 `ao task send --ping` creates a signed notification envelope with an ID and sender and recipient roles;
 `human-decision` is false. Each direction allows one pending notification. A duplicate returns

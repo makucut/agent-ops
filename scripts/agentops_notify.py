@@ -41,13 +41,13 @@ def adapter_family(client="", signature=""):
         "antigravity-cli": "antigravity",
     }
     family = aliases.get(client, client)
-    if family not in ("codex", "opencode", "claude", "antigravity"):
+    if family not in ("codex", "codex-desktop", "opencode", "claude", "antigravity"):
         identity = str(signature or "").partition("@")[0]
         model, separator, signature_client = identity.rpartition("/")
         candidates = [model, signature_client] if separator else [model]
         for candidate in candidates:
             normalized = aliases.get(candidate.strip().lower(), candidate.strip().lower())
-            if normalized in ("codex", "opencode", "claude", "antigravity"):
+            if normalized in ("codex", "codex-desktop", "opencode", "claude", "antigravity"):
                 return normalized
     return family
 
@@ -282,6 +282,11 @@ def adapter_command(route, issue_id):
             "--message",
             issue_id,
         ]
+    if client == "codex-desktop":
+        # Desktop owns a stdio app-server inside the Codex app. There is no
+        # shell-visible endpoint for this adapter, so the Codex app connector
+        # must deliver the message instead of the managed CLI daemon.
+        return None
     if client == "opencode":
         return ["opencode", "run", "--session", session, issue_id]
     if client in ("claude", "claude-code"):
