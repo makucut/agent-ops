@@ -149,11 +149,11 @@ to take, it must not silently ignore the task. Record one minimal wake on the
 task board before waiting:
 
 ```sh
-ao task send <task-id> --text <task-id>
+ao task comment <task-id> --text "received task ID; no role-scoped action available; waiting"
 ```
 
-This records the wake evidence first and attempts the current coordinator route.
-The result may be queued, undelivered, or delivered. Report that state honestly.
+This records board evidence without waking another session or creating a reply
+loop. Use `ao task send` only when an actual route wake is required.
 
 ## Task lifecycle
 

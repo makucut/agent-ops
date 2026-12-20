@@ -69,9 +69,11 @@ A bare task ID from a human is different from an agent-to-agent handoff: ask
 the human what they want before claiming or editing.
 
 If a received task ID gives the current worker no authorized action, record one
-minimal board wake before waiting with `ao task send <task-id> --text <task-id>`.
-Do not silently ignore the task. Report queued, undelivered, or delivered
-honestly, then wait for a new instruction.
+minimal board entry before waiting with
+`ao task comment <task-id> --text "received task ID; no role-scoped action available; waiting"`.
+Do not use `ao task send` for this case because it wakes another session and can
+create a reply loop. Do not silently ignore the task, then wait for a new
+instruction.
 
 ## Three-party session
 
