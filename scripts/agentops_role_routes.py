@@ -273,6 +273,14 @@ def command_show_role(args):
     emit(public_route(vault.get_role_route(args.role) or {"role": args.role}))
 
 
+def command_list(args):
+    rows = []
+    for role, record in sorted((vault.load().get("role_routes") or {}).items()):
+        current = record.get("current") if isinstance(record, dict) else None
+        rows.append(public_route(current or {"role": role}))
+    emit({"items": rows})
+
+
 def parser():
     root = argparse.ArgumentParser(prog="ao role-route")
     commands = root.add_subparsers(dest="command", required=True)
@@ -317,6 +325,8 @@ def parser():
     show_role = commands.add_parser("show-role")
     show_role.add_argument("role")
     show_role.set_defaults(handler=command_show_role)
+    listing = commands.add_parser("list", help="list current role routes")
+    listing.set_defaults(handler=command_list)
     return root
 
 

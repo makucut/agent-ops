@@ -143,6 +143,14 @@ class RoleRouteCases(unittest.TestCase):
         result = json.loads(output.call_args.args[0])
         self.assertEqual(result["to_role"], "coordinator")
 
+    def test_role_list_is_actor_free_and_redacted(self):
+        self.declare("qa", "qa-session")
+        with mock.patch("builtins.print") as output:
+            roles.command_list(SimpleNamespace())
+        result = json.loads(output.call_args.args[0])
+        self.assertEqual(result["items"][0]["role"], "qa")
+        self.assertNotIn("session", result["items"][0])
+
     def test_delivery_failure_states_and_comment_failure(self):
         self.declare("ceo", "ceo-old")
         self.declare("pm", "pm-old")
@@ -221,7 +229,7 @@ class RoleRouteCases(unittest.TestCase):
 
     def test_cli_help_exposes_all_role_route_commands(self):
         help_text = roles.parser().format_help()
-        for command in ("declare", "create", "bind", "send", "show", "history"):
+        for command in ("declare", "create", "bind", "send", "show", "history", "list"):
             self.assertIn(command, help_text)
 
     def test_wrapper_help_and_ao_create_route_to_beads(self):

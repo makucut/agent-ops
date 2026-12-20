@@ -460,6 +460,7 @@ EOF
             shift
             case "${1:-}" in
                 declare) shift; exec "$script_path" role-route declare "$@" ;;
+                list) shift; exec "$script_path" role-route list "$@" ;;
                 history) shift; exec "$script_path" role-route history "$@" ;;
                 show) shift; exec "$script_path" role-route show-role "$@" ;;
                 -h|--help|help) exec "$python_cmd" "$repo_root/scripts/agentops_role_routes.py" --help ;;
