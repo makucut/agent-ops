@@ -6,12 +6,37 @@ import os
 import sys
 import unittest
 from urllib.parse import quote
+from unittest import mock
 
 from web_fixtures import ApiTestCase
 import agentops_web_access
+import agentops_role_routes
 
 
 class WebApiCases(ApiTestCase):
+    def test_notify_scope_records_comment_and_reports_layered_delivery(self):
+        password = "notify password"
+        self.register_access("notify-client", password, ["read", "notify"])
+        headers = {
+            "Authorization": "Bearer %s" % password,
+            "Idempotency-Key": "notify-once",
+        }
+        with mock.patch.object(
+            agentops_role_routes.vault, "get_role_route", return_value=None
+        ):
+            status, _, body = self.request(
+                "POST",
+                "/api/v1/projects/demo/tasks/ao-main.1/notify",
+                headers=headers,
+            )
+        result = json.loads(body)
+        self.assertEqual(status, 202)
+        self.assertEqual(result["states"], ["comment_written"])
+        self.assertTrue(result["comment_written"])
+        self.assertFalse(result["route_resolved"])
+        self.assertEqual(result["adapter_status"], "undelivered")
+        self.assertEqual(result["target_session_receipt"], "unverified")
+
     def test_missing_capability_denies_write_and_records_audit(self):
         password = "read-only password"
         self.register_access("read-only", password, ["read"])

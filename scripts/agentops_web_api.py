@@ -10,6 +10,7 @@ from urllib.parse import parse_qs, quote, unquote, urlsplit
 import agentops_route_vault as vault
 import agentops_web
 import agentops_web_access
+import agentops_role_routes
 from agentops_web_http import WebResponse
 
 
@@ -95,6 +96,15 @@ def actions_for(project, issue, access):
                 "name": "comment",
                 "method": "POST",
                 "href": "/api/v1/projects/%s/tasks/%s/comments"
+                % (quote(project["project"]), quote(text(issue.get("id")))),
+            }
+        )
+    if agentops_web_access.allows(access, "notify"):
+        row.append(
+            {
+                "name": "notify_coordinator",
+                "method": "POST",
+                "href": "/api/v1/projects/%s/tasks/%s/notify"
                 % (quote(project["project"]), quote(text(issue.get("id")))),
             }
         )
@@ -256,6 +266,15 @@ class WriteApplication:
                 )
                 return self.comment_response(
                     access, project_key, task_id, headers, body
+                )
+            if action == "notify":
+                self._require_method(method, "POST")
+                require_capability(
+                    access, "notify", "notify_coordinator", project=project_key,
+                    task_id=task_id,
+                )
+                return self.notify_coordinator_response(
+                    access, project_key, task_id, headers
                 )
         if len(route) == 3 and route[1] == "tasks":
             self._require_method(method, "GET")
@@ -459,6 +478,48 @@ class WriteApplication:
         result = vault.mutate_state(store)
         return json_response(201, result)
 
+    def notify_coordinator_response(self, access, project_key, task_id, headers):
+        project, issue, _ = self._task_context(access, project_key, task_id)
+        actor = "web-access:%s" % access["access_id"]
+        comment = (
+            "role-route from=%s to=coordinator status=comment_written\n%s\n"
+            % (actor, task_id)
+        )
+        written = self.client.run(
+            ["comment", task_id, "--stdin"], input_text=comment, actor=actor
+        )
+        if written.returncode != 0:
+            raise ApiProblem(
+                409, "notify_unavailable", "The coordinator notification could not be recorded."
+            )
+        result = {
+            "task": task_id,
+            "to_role": "coordinator",
+            "comment_written": True,
+            "route_resolved": False,
+            "adapter_status": "undelivered",
+            "target_session_receipt": "unverified",
+            "states": ["comment_written"],
+        }
+        try:
+            route = agentops_role_routes.vault.get_role_route("coordinator")
+        except agentops_role_routes.vault.VaultError:
+            route = None
+        if route:
+            result["route_resolved"] = True
+            result["states"].append("route_resolved")
+            delivery = agentops_role_routes.deliver_route(route, task_id)
+            result["adapter_status"] = delivery.get("status", "undelivered")
+            result["states"].append(result["adapter_status"])
+            result["route_fingerprint"] = agentops_role_routes.vault.fingerprint(
+                route.get("route_id", "")
+            )
+            if delivery.get("command"):
+                result["adapter"] = delivery["command"][0]
+            if delivery.get("returncode") is not None:
+                result["adapter_rc"] = delivery["returncode"]
+        return json_response(202, result)
+
     def openapi(self):
         security = {"bearerAuth": []}
         responses = {
@@ -510,4 +571,11 @@ class WriteApplication:
                     }
                 },
             },
+                "/api/v1/projects/{project}/tasks/{task_id}/notify": {
+                    "post": {
+                        "description": "Record and activate one coordinator notification.",
+                        "security": [security],
+                        "responses": responses,
+                    }
+                },
         }

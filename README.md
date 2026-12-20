@@ -23,6 +23,16 @@ without SSH. Their agents can use an owner-issued work password to claim
 eligible external subtasks and comment without gaining closure or dispatch
 authority.
 
+An approved cloud assistant can activate the current coordinator through the
+authenticated API with read plus notify scope. The operation records the task
+ID as a public board comment and reports comment, route, adapter, and receipt
+states separately.
+
+```sh
+curl -X POST "$AGENT_OPS_API/api/v1/projects/$PROJECT/tasks/$TASK_ID/notify" \
+  -H "Authorization: Bearer $WORK_PASSWORD"
+```
+
 ## Coordination
 
 Use Beads through `ao`. Project and coordinator labels are optional descriptions
