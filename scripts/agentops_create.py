@@ -17,6 +17,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(add_help=False)
     parser.add_argument("--owner-role")
     parser.add_argument("--worker-role")
+    parser.add_argument("--project")
     known, passthrough = parser.parse_known_args(raw)
     if bool(known.owner_role) != bool(known.worker_role):
         print("ao create: --owner-role and --worker-role must be supplied together", file=sys.stderr)
@@ -31,9 +32,13 @@ def main(argv=None):
                 "ownerRole": known.owner_role.lower(),
                 "workerRole": known.worker_role.lower(),
                 "private": known.owner_role.lower() == known.worker_role.lower(),
+                **({"project": known.project} if known.project else {}),
             },
             separators=(",", ":"),
         )
+        command.extend(("--metadata", metadata))
+    elif known.project:
+        metadata = json.dumps({"project": known.project}, separators=(",", ":"))
         command.extend(("--metadata", metadata))
     actor = os.environ.get("AGENTOPS_ACTOR", "")
     if actor:
