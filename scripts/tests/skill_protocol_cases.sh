@@ -112,6 +112,10 @@ contains "$BASE_SKILL" 'content uses `--stdin`' \
   'agent-ops lacks multiline reply input guidance'
 contains "$BASE_SKILL" 'receives only the task ID, never the full content' \
   'agent-ops lacks the reply task-ID-only boundary'
+contains "$BASE_SKILL" 'must not silently ignore the task' \
+  'agent-ops lacks the no-action wake rule'
+contains "$BASE_SKILL" 'ao task send <task-id> --text <task-id>' \
+  'agent-ops lacks the minimal wake command'
 contains "$BASE_SKILL" 'pollable notification and warns' \
   'agent-ops lacks soft no-route notification guidance'
 contains "$BASE_SKILL" 'Owner-authorized takeover' \
@@ -237,6 +241,10 @@ for skill in "$BASE_SKILL" "$DISPATCH_SKILL"; do
 done
 contains "$WORKER_SKILL" 'Never wake the owner, coordinator, or peers' 'missing one-way report rule'
 contains "$WORKER_SKILL" 'Never use `ao reply`, `ao notify`' 'missing wake-capable command boundary'
+contains "$WORKER_SKILL" 'If a received task ID gives the current worker no authorized action' \
+  'worker lacks the no-action wake rule'
+contains "$WORKER_SKILL" 'ao task send <task-id> --text <task-id>' \
+  'worker lacks the minimal wake command'
 excludes "$WORKER_SKILL" 'Send only the task ID to the owner' 'worker sends reverse wake'
 excludes "$WORKER_SKILL" 'answer a pending notification once' 'worker replies to wake request'
 check_size "$WORKER_SKILL" 115 'agent-worker SKILL.md'

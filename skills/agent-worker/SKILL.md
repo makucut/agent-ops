@@ -68,6 +68,11 @@ scope, do not guess. Write a blocked comment or ask the owner before proceeding.
 A bare task ID from a human is different from an agent-to-agent handoff: ask
 the human what they want before claiming or editing.
 
+If a received task ID gives the current worker no authorized action, record one
+minimal board wake before waiting with `ao task send <task-id> --text <task-id>`.
+Do not silently ignore the task. Report queued, undelivered, or delivered
+honestly, then wait for a new instruction.
+
 ## Three-party session
 
 When a human sends a task ID and says this is a three-party or joint-debugging

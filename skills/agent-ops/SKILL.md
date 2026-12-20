@@ -144,6 +144,17 @@ the human's intent. A routed agent-to-agent task ID means read the latest owner
 instruction and act when scope and intent are clear. Ask the owner when either
 is ambiguous. A state change acknowledges work; a queued message does not.
 
+When a session receives a task ID and its current role has no authorized action
+to take, it must not silently ignore the task. Record one minimal wake on the
+task board before waiting:
+
+```sh
+ao task send <task-id> --text <task-id>
+```
+
+This records the wake evidence first and attempts the current coordinator route.
+The result may be queued, undelivered, or delivered. Report that state honestly.
+
 ## Task lifecycle
 
 1. Publish a task with goal, kind, owner, project scope, allowed paths, and
