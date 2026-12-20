@@ -149,18 +149,21 @@ def command_declare(args):
     )))
 
 
-def metadata_values(owner_role, worker_role):
+def metadata_values(owner_role, worker_role, project=""):
     owner_role = vault.normalize_role(owner_role)
     worker_role = vault.normalize_role(worker_role)
-    return owner_role, worker_role, {
+    metadata = {
         "ownerRole": owner_role,
         "workerRole": worker_role,
         "private": "true" if owner_role == worker_role else "false",
     }
+    if project:
+        metadata["project"] = project
+    return owner_role, worker_role, metadata
 
 
-def create_beads_task(title, owner_role, worker_role, description, acceptance):
-    owner_role, worker_role, metadata = metadata_values(owner_role, worker_role)
+def create_beads_task(title, owner_role, worker_role, description, acceptance, project=""):
+    owner_role, worker_role, metadata = metadata_values(owner_role, worker_role, project)
     arguments = [
         "create", title, "--type", "task",
         "--metadata", json.dumps(metadata, separators=(",", ":")),
@@ -179,12 +182,14 @@ def create_beads_task(title, owner_role, worker_role, description, acceptance):
 def command_create(args):
     emit(create_beads_task(
         args.title, args.owner_role, args.worker_role,
-        args.description, args.acceptance,
+        args.description, args.acceptance, args.project,
     ))
 
 
 def command_bind(args):
-    owner_role, worker_role, metadata = metadata_values(args.owner_role, args.worker_role)
+    owner_role, worker_role, metadata = metadata_values(
+        args.owner_role, args.worker_role, getattr(args, "project", "")
+    )
     arguments = ["update", args.task, "--actor", actor()]
     for key, value in metadata.items():
         arguments.extend(("--set-metadata", "%s=%s" % (key, value)))
@@ -249,6 +254,10 @@ def command_history(args):
     })
 
 
+def command_show_role(args):
+    emit(public_route(vault.get_role_route(args.role) or {"role": args.role}))
+
+
 def parser():
     root = argparse.ArgumentParser(prog="ao role-route")
     commands = root.add_subparsers(dest="command", required=True)
@@ -266,12 +275,14 @@ def parser():
     create.add_argument("--worker-role", required=True)
     create.add_argument("--description", default="")
     create.add_argument("--acceptance", default="")
+    create.add_argument("--project", default="")
     create.set_defaults(handler=command_create)
 
     bind = commands.add_parser("bind", help="set role metadata on an existing Beads task")
     bind.add_argument("task")
     bind.add_argument("--owner-role", required=True)
     bind.add_argument("--worker-role", required=True)
+    bind.add_argument("--project", default="")
     bind.set_defaults(handler=command_bind)
 
     send = commands.add_parser("send", help="comment on a Beads task and resolve a role route")
@@ -287,6 +298,9 @@ def parser():
     history = commands.add_parser("history")
     history.add_argument("role")
     history.set_defaults(handler=command_history)
+    show_role = commands.add_parser("show-role")
+    show_role.add_argument("role")
+    show_role.set_defaults(handler=command_show_role)
     return root
 
 

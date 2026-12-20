@@ -74,6 +74,16 @@ print_usage() {
     cat <<'EOF'
 Usage:
   agentops_bd.sh --help
+  agentops_bd.sh help [task|role|handoff|project|web|executor|admin]
+  agentops_bd.sh task create|list|show|claim|comment|send|bind|close|heartbeat [...]
+  agentops_bd.sh role declare|show|history [...]
+  agentops_bd.sh handoff inherit [...]
+  agentops_bd.sh project register|current|list|message [...]
+  agentops_bd.sh web [...]
+  agentops_bd.sh executor [...]
+  agentops_bd.sh admin stats|config|workers|authority-route [...]
+  Task show defaults to a brief summary; add --detail for full history.
+  Task list defaults to open tasks; use --limit and --offset for pagination.
   agentops_bd.sh board
   agentops_bd.sh --readonly <bd-command ...>
   agentops_bd.sh <bd-command ...>
@@ -127,6 +137,11 @@ case "${1:-}" in
         print_usage
         exit 0 ;;
 esac
+
+if [ "${1:-}" = help ]; then
+    print_usage
+    exit 0
+fi
 
 if [ "$#" -eq 0 ]; then
     print_usage >&2
@@ -357,6 +372,49 @@ if [ "$role" = authority ] || [ "$role" = worker ]; then
     bd_cmd=${AGENTOPS_BD_BIN:-bd}
     export AGENTOPS_BD_BIN="$bd_cmd"
     case "$1" in
+        task)
+            shift
+            case "${1:-}" in
+                show|list)
+                    command=$1
+                    shift
+                    AGENTOPS_BD_BIN="$bd_cmd" exec "$python_cmd" "$repo_root/scripts/agentops_task_view.py" "$command" "$@"
+                    ;;
+                create|claim|comment|send|bind|close|heartbeat|notify)
+                    command=$1
+                    shift
+                    case "$command" in
+                        create) exec "$script_path" create "$@" ;;
+                        claim|comment|close) exec "$script_path" "$command" "$@" ;;
+                        send|bind) exec "$script_path" role-route "$command" "$@" ;;
+                        heartbeat) exec "$script_path" heartbeat-safe "$@" ;;
+                        notify) exec "$script_path" notify "$@" ;;
+                    esac
+                    ;;
+                -h|--help|help)
+                    exec "$python_cmd" "$repo_root/scripts/agentops_task_view.py" --help
+                    ;;
+                *) echo "Agent Ops: unknown task command: ${1:-}" >&2; exit 2 ;;
+            esac
+            ;;
+        role)
+            shift
+            case "${1:-}" in
+                declare) shift; exec "$script_path" role-route declare "$@" ;;
+                history) shift; exec "$script_path" role-route history "$@" ;;
+                show) shift; exec "$script_path" role-route show-role "$@" ;;
+                -h|--help|help) exec "$python_cmd" "$repo_root/scripts/agentops_role_routes.py" --help ;;
+                *) echo "Agent Ops: unknown role command: ${1:-}" >&2; exit 2 ;;
+            esac
+            ;;
+        handoff)
+            shift
+            case "${1:-}" in
+                inherit) shift; exec "$script_path" handoff-inherit "$@" ;;
+                -h|--help|help) echo "Usage: ao handoff inherit <main-id> --session <session>" ; exit 0 ;;
+                *) echo "Agent Ops: unknown handoff command: ${1:-}" >&2; exit 2 ;;
+            esac
+            ;;
         web)
             shift
             case "${1:-}" in
