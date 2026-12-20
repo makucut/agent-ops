@@ -2,7 +2,7 @@
 
 All notable changes to `@viqun/agent-ops` are documented here.
 
-## 0.5.12 - 2026-12-20
+## 0.5.13 - 2026-12-20
 
 ### Added
 

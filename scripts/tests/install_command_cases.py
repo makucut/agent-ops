@@ -32,9 +32,12 @@ class InstallCommandCases(unittest.TestCase):
             launcher = home / ".local/bin/ao"
             self.assertTrue(launcher.is_file())
             package = json.loads((ROOT / "package.json").read_text())
+            launcher_text = launcher.read_text()
             self.assertIn(
-                f"npx --yes {package['name']}@{package['version']}",
-                launcher.read_text(),
+                f"npm exec --prefix", launcher_text,
+            )
+            self.assertIn(
+                f"--package={package['name']}@{package['version']}", launcher_text,
             )
             self.assertEqual(launcher.stat().st_mode & 0o111, 0o111)
 
