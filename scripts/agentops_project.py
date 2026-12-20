@@ -249,16 +249,6 @@ def register_project(args):
         raise ProjectError("%s does not have owner=human" % args.main)
     if text(metadata.get("parent")):
         raise ProjectError("%s must not have a parent" % args.main)
-    if not text(metadata.get("coordinator_actor")):
-        raise ProjectError("%s has no registered coordinator" % args.main)
-    if not text(metadata.get("coordinator_route_id")):
-        raise ProjectError("%s has no coordinator route" % args.main)
-    if actor != text(metadata.get("coordinator_actor")):
-        raise ProjectError(
-            "%s is registered to coordinator actor %s"
-            % (args.main, metadata.get("coordinator_actor"))
-        )
-
     client_cwd = text(os.environ.get("AGENTOPS_PROJECT_CWD"))
     root = canonical_root(args.root, cwd=client_cwd or ROOT, strict=not client_cwd)
     existing_project = text(metadata.get("project"))
