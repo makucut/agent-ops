@@ -286,6 +286,7 @@ def adapter_command(route, issue_id):
 
 def remote_command(command, repo):
     rendered = shlex.join(command)
+    path_prefix = 'export PATH="$HOME/.local/bin:$HOME/.gemini/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"'
     if repo:
         if repo == "~":
             repo = '"$HOME"'
@@ -295,8 +296,8 @@ def remote_command(command, repo):
             repo = '"$HOME"/' + shlex.quote(repo[6:])
         else:
             repo = shlex.quote(repo)
-        return "cd %s && %s" % (repo, rendered)
-    return rendered
+        return "%s && cd %s && %s" % (path_prefix, repo, rendered)
+    return "%s && %s" % (path_prefix, rendered)
 
 
 def build_delivery(issue, role, config, overrides=None, ao=None):
