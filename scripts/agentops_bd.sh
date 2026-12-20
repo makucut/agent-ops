@@ -397,6 +397,15 @@ extract_child_id() {
     printf '%s\n' "$candidate"
 }
 
+case "${1:-}:${2:-}" in
+    task:--help|task:-h|task:help)
+        exec "$python_cmd" "$repo_root/scripts/agentops_task_view.py" --help ;;
+    role-route:--help|role-route:-h|role-route:help)
+        exec "$python_cmd" "$repo_root/scripts/agentops_role_routes.py" --help ;;
+    role:--help|role:-h|role:help)
+        exec "$python_cmd" "$repo_root/scripts/agentops_role_routes.py" --help ;;
+esac
+
 if [ "$role" = authority ] || [ "$role" = worker ]; then
     cd "$repo_root" || exit 1
     if [ ! -d .beads ]; then
@@ -482,6 +491,7 @@ if [ "$role" = authority ] || [ "$role" = worker ]; then
             shift
             case "${1:-}" in
                 declare) shift; exec "$script_path" role-route declare "$@" ;;
+                list) shift; exec "$script_path" role-route list "$@" ;;
                 history) shift; exec "$script_path" role-route history "$@" ;;
                 show) shift; exec "$script_path" role-route show-role "$@" ;;
                 -h|--help|help) exec "$python_cmd" "$repo_root/scripts/agentops_role_routes.py" --help ;;
@@ -625,6 +635,21 @@ if [ "$role" = authority ] || [ "$role" = worker ]; then
                     worker_machine=${worker_machine:-${worker##*@}}
                     ;;
             esac
+            previous_assignee=$(
+                "$bd_cmd" show "$issue_id" --json 2>/dev/null |
+                    "$python_cmd" -c 'import json,sys; x=json.load(sys.stdin); x=x[0] if isinstance(x,list) and x else x; print((x or {}).get("assignee") or "")' 2>/dev/null || true
+            )
+            if [ -n "$previous_assignee" ] && [ "$previous_assignee" != "$actor" ]; then
+                printf '%s\n' "takeover: $previous_assignee -> $worker" |
+                    "$bd_cmd" --actor "$actor" comment "$issue_id" --stdin || {
+                        echo "Agent Ops claim: takeover comment failed" >&2
+                        exit 1
+                    }
+                if ! "$bd_cmd" --actor "$actor" unclaim "$issue_id"; then
+                    echo "Agent Ops claim: existing assignment could not be taken over" >&2
+                    exit 1
+                fi
+            fi
             claimed_at=${AGENTOPS_NOW:-$(date -u '+%Y-%m-%dT%H:%M:%SZ')}
             route_id=
             if [ -n "$session" ]; then

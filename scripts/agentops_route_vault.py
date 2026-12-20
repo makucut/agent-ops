@@ -290,6 +290,16 @@ def get_role_history(role):
     return [dict(item) for item in history if isinstance(item, dict)]
 
 
+def list_role_routes():
+    routes = load().get("role_routes", {})
+    result = []
+    for role, record in routes.items():
+        current = record.get("current") if isinstance(record, dict) else None
+        if isinstance(current, dict):
+            result.append(dict(current))
+    return sorted(result, key=lambda item: text(item.get("role")))
+
+
 def find(task, role):
     task = text(task)
     role = text(role)
