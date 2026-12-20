@@ -131,7 +131,7 @@ class ExecutorCases(unittest.TestCase):
             self.mcp_list,
             "Checking MCP server health...\n\n"
             "demo: demo-server --flag - connected\n"
-            "remote: https://example.invalid/mcp (HTTP) - connected\n",
+            "remote: https://example.invalid/mcp?token=eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ0ZXN0In0.signature123 (HTTP) - connected\n",
             mode=0o600,
         )
         self.mcp_get = os.path.join(self.temp, "mcp-get.json")
@@ -151,7 +151,7 @@ class ExecutorCases(unittest.TestCase):
                     "remote:\n"
                     "  Scope: User config\n"
                     "  Type: http\n"
-                    "  URL: https://example.invalid/mcp\n"
+                    "  URL: https://example.invalid/mcp?token=eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ0ZXN0In0.signature123\n"
                     "  Headers:\n"
                     "    Authorization: Bearer placeholder\n"
                 ),
@@ -391,6 +391,8 @@ raise SystemExit(int(os.environ.get("FAKE_CLAUDE_EXEC_RC", "0")))
             "[redacted]",
         )
         self.assertNotIn("placeholder", shown.stdout)
+        self.assertNotIn("eyJhbGciOiJIUzI1NiJ9", shown.stdout)
+        self.assertNotIn("signature123", shown.stdout)
 
     def test_inventory_refresh_failure_preserves_existing_file(self):
         self.refresh()

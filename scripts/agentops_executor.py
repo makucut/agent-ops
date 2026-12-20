@@ -36,6 +36,23 @@ AUTH_ENV_KEYS = (
 INVENTORY_VERSION = 1
 PROFILE_VERSION = 1
 
+JWT_RE = re.compile(r"(?<![A-Za-z0-9_-])[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}(?![A-Za-z0-9_-])")
+URL_SECRET_RE = re.compile(
+    r"([?&](?:token|access_token|auth|authorization|api[_-]?key|secret|password)=)[^&#\s]+",
+    re.IGNORECASE,
+)
+
+
+def redact_inventory_value(value):
+    if isinstance(value, str):
+        value = JWT_RE.sub("[redacted]", value)
+        return URL_SECRET_RE.sub(r"\1[redacted]", value)
+    if isinstance(value, list):
+        return [redact_inventory_value(item) for item in value]
+    if isinstance(value, dict):
+        return {key: redact_inventory_value(item) for key, item in value.items()}
+    return value
+
 
 class ExecutorError(Exception):
     """A user-facing executor command error."""
@@ -868,7 +885,7 @@ def diagnose_profile(name):
 
 
 def print_inventory(inventory):
-    public = copy.deepcopy(inventory)
+    public = redact_inventory_value(copy.deepcopy(inventory))
     for row in public.get("mcp_servers", {}).values():
         if not isinstance(row, dict):
             continue
