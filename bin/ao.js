@@ -47,6 +47,10 @@ function helpProgram() {
 
 const args = process.argv.slice(2);
 const wantsHelp = args.length === 0 || args.includes('--help') || args.includes('-h');
+if (args[0] === 'help') {
+  helpProgram().outputHelp();
+  process.exit(0);
+}
 if (wantsHelp && (
   args.length === 0 ||
   (args.length === 1 && (args[0] === '--help' || args[0] === '-h')) ||
