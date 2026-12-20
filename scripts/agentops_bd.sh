@@ -75,7 +75,7 @@ print_usage() {
 Usage:
   agentops_bd.sh --help
   agentops_bd.sh help [task|role|handoff|project|web|executor|admin]
-  agentops_bd.sh task create|list|show|claim|comment|send|bind|close|heartbeat [...]
+  agentops_bd.sh task create|list|show|claim|comment|reply|send|bind|close|heartbeat [...]
   agentops_bd.sh role declare|show|history [...]
   agentops_bd.sh handoff inherit [...]
   agentops_bd.sh project register|current|list|message [...]
@@ -380,7 +380,7 @@ if [ "$role" = authority ] || [ "$role" = worker ]; then
                     shift
                     AGENTOPS_BD_BIN="$bd_cmd" exec "$python_cmd" "$repo_root/scripts/agentops_task_view.py" "$command" "$@"
                     ;;
-                create|claim|comment|send|bind|close|heartbeat|notify)
+                create|claim|comment|reply|send|bind|close|heartbeat|notify)
                     command=$1
                     shift
                     case "$command" in
@@ -408,6 +408,10 @@ if [ "$role" = authority ] || [ "$role" = worker ]; then
                             fi
                             exec "$script_path" comment "$issue_id" "$@"
                             ;;
+                        reply)
+                            exec "$python_cmd" "$repo_root/scripts/agentops_workers.py" reply \
+                                --ao "$script_path" "$@"
+                            ;;
                         close)
                             if [ "${2:-}" = --notes ]; then
                                 issue_id=${1:-}
@@ -427,7 +431,26 @@ if [ "$role" = authority ] || [ "$role" = worker ]; then
                     esac
                     ;;
                 -h|--help|help)
-                    exec "$python_cmd" "$repo_root/scripts/agentops_task_view.py" --help
+                    cat <<'EOF'
+Usage: ao task <command> [options]
+
+Commands:
+  create       create a Beads task
+  list         list open tasks with pagination
+  show         show a brief task view, or --detail for full history
+  claim        claim or take over a task
+  comment      write a task comment
+  reply        reply between the owner and worker routes
+  send         notify coordinator by default, or --to a role
+  bind         update project and role metadata
+  close        close a task with a reason
+  heartbeat    refresh the current task lease
+
+Examples:
+  ao task send <task-id> --text "please review"
+  ao task reply <task-id> --text "work is complete"
+EOF
+                    exit 0
                     ;;
                 *) echo "Agent Ops: unknown task command: ${1:-}" >&2; exit 2 ;;
             esac

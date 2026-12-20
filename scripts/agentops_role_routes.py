@@ -202,9 +202,23 @@ def command_bind(args):
 def command_send(args):
     task = bd_json(["show", args.task])
     metadata = task_metadata(task)
-    owner_role = str(metadata.get("ownerRole") or "").strip()
-    worker_role = str(metadata.get("workerRole") or "").strip()
-    recipient_role = worker_role if args.sender == "owner" else owner_role
+    # Notifications target the current coordinator by default.  The legacy
+    # --from flag remains accepted as a sender label, but no longer chooses a
+    # recipient implicitly.
+    target_role = getattr(args, "to", "")
+    sender_arg = getattr(args, "sender", "")
+    if target_role:
+        recipient_role = str(target_role).strip()
+    elif sender_arg:
+        # Keep the explicit legacy task-channel form working while the
+        # no-flag form remains the coordinator notification shorthand.
+        metadata = task_metadata(task)
+        owner_role = str(metadata.get("ownerRole") or "").strip()
+        worker_role = str(metadata.get("workerRole") or "").strip()
+        recipient_role = worker_role if sender_arg == "owner" else owner_role
+    else:
+        recipient_role = "coordinator"
+    recipient_role = recipient_role or "coordinator"
     if not recipient_role:
         recipient_role = "unbound"
     route = None
@@ -213,8 +227,9 @@ def command_send(args):
             route = vault.get_role_route(recipient_role)
         except vault.VaultError:
             route = None
+    sender = str(sender_arg or os.environ.get("AGENTOPS_ACTOR") or "notify").strip()
     comment = "role-route from=%s to=%s status=comment_written\n%s" % (
-        args.sender, recipient_role, args.text.strip()
+        sender, recipient_role, args.text.strip()
     )
     bd_run(["comment", args.task, "--actor", actor(), "--stdin"], comment + "\n")
     states = ["comment_written"]
@@ -227,7 +242,7 @@ def command_send(args):
         states.append("undelivered")
     result = {
         "task": args.task,
-        "from": args.sender,
+        "from": sender,
         "to_role": recipient_role,
         "status": states[-1],
         "states": states,
@@ -287,7 +302,8 @@ def parser():
 
     send = commands.add_parser("send", help="comment on a Beads task and resolve a role route")
     send.add_argument("task")
-    send.add_argument("--from", dest="sender", choices=("owner", "worker"), required=True)
+    send.add_argument("--from", dest="sender", choices=("owner", "worker"))
+    send.add_argument("--to", dest="to", default="")
     send.add_argument("--text", required=True)
     send.set_defaults(handler=command_send)
 

@@ -17,6 +17,7 @@ from agentops_worker_tiers import (
     load_tiers,
     tier_models,
 )
+import agentops_route_vault as route_vault
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(SCRIPT_DIR)
@@ -551,6 +552,19 @@ def store_route(ao, issue_id, role, client, session, machine):
 
 def resolve_route(ao, metadata, role):
     """Return session route fields without exposing them in CLI output."""
+    role_name = text(metadata.get("ownerRole" if role == "coordinator" else "workerRole"))
+    if role_name:
+        try:
+            route = route_vault.get_role_route(role_name) or {}
+        except Exception:
+            route = {}
+        if route:
+            return (
+                text(route.get("session")),
+                text(route.get("client")),
+                text(route.get("machine")),
+                text(route.get("route_id")),
+            )
     route_id_value = text(metadata.get("%s_route_id" % role))
     if route_id_value:
         process = run_ao(
@@ -1233,6 +1247,22 @@ def command_dispatch(args):
 
 def reply_role(issue, actor):
     metadata = metadata_of(issue)
+    owner_role = text(metadata.get("ownerRole"))
+    worker_role = text(metadata.get("workerRole"))
+    if owner_role or worker_role:
+        if actor and actor == owner_role:
+            return "coordinator", metadata
+        if actor and actor == worker_role:
+            return "worker", metadata
+        for channel, role_name in (("coordinator", owner_role), ("worker", worker_role)):
+            if not role_name:
+                continue
+            try:
+                current = route_vault.get_role_route(role_name) or {}
+            except Exception:
+                current = {}
+            if actor and actor == text(current.get("declared_by")):
+                return channel, metadata
     coordinator = text(metadata.get("coordinator"))
     coordinator_actor = text(metadata.get("coordinator_actor"))
     worker = text(metadata.get("worker"))
@@ -1544,7 +1574,7 @@ def build_parser():
     reply = subparsers.add_parser("reply", help="send a reply through a task channel")
     reply.add_argument("issue")
     message_group = reply.add_mutually_exclusive_group(required=True)
-    message_group.add_argument("--message", help="single-line reply content")
+    message_group.add_argument("--message", "--text", dest="message", help="reply content")
     message_group.add_argument(
         "--stdin",
         action="store_true",

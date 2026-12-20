@@ -130,6 +130,19 @@ class RoleRouteCases(unittest.TestCase):
         self.assertEqual(result["to_role"], "qa")
         self.assertEqual(calls[0]["session"], "qa-session")
 
+    def test_send_without_target_defaults_to_coordinator(self):
+        self.declare("coordinator", "coord-session")
+        with mock.patch.object(roles, "bd_run", side_effect=self.fake_bd):
+            with mock.patch.object(roles, "deliver_route", return_value={
+                "status": "delivery_delivered", "command": ["codex"]
+            }):
+                with mock.patch("builtins.print") as output:
+                    roles.command_send(SimpleNamespace(
+                        task="ao-t", sender=None, text="wake coordinator"
+                    ))
+        result = json.loads(output.call_args.args[0])
+        self.assertEqual(result["to_role"], "coordinator")
+
     def test_delivery_failure_states_and_comment_failure(self):
         self.declare("ceo", "ceo-old")
         self.declare("pm", "pm-old")

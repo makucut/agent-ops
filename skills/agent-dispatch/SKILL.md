@@ -99,7 +99,8 @@ does not transfer ownership of the human task or become an exclusive lock. Do
 not ask for release because a lease expired. `handoff end` stops this
 conversation; `ao task close` is a separate closure decision.
 
-`ao task send --from worker` records board evidence first; multiline content use `--stdin`.
+`ao task send <task-id> --text "..."` records board evidence first and notifies the current coordinator by default. Use `--to <role>` for team notifications. The legacy `--from owner|worker` form remains accepted.
+`ao task reply <task-id> --text "..."` is the owner/worker reply channel, infers the sender from actor and role metadata, and uses the other route. multiline content use `--stdin`.
 Notification delivery, human gates, and pending-notification rules follow `agent-ops`.
 
 Both sides should include a short human briefing in each significant update:
@@ -199,7 +200,7 @@ writes the dispatch comment, and sends the task ID directly to the subagent
 through the platform's built-in agent system. `ao dispatch` is for external
 CLI workers only.
 
-`ao task send --from worker` works for both channels when the recipient has an authority route.
+`ao task send <task-id> --to <role>` works when the recipient has an authority route. Omitting `--to` targets `coordinator`. `ao task reply` chooses the opposite owner/worker route automatically.
 Raw session IDs are never part of the public task metadata.
 For external work, use `ao dispatch <task> --worker <model/client@machine>`, or `--profile <profile> --tier <tier>` for Claude profiles; `--model` overrides the tier priority list.
 Antigravity workers use `client=antigravity` and AO supplies `--conversation`. Native Codex
