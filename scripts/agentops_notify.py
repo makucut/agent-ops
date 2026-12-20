@@ -228,12 +228,21 @@ def machine_transport(machine, config):
     target = str(machine or "").strip()
     if not target:
         return None
+    def machine_keys(value):
+        normalized = str(value or "").strip().lower().rstrip(".")
+        keys = {normalized}
+        if normalized.endswith(".local"):
+            keys.add(normalized[:-6])
+        else:
+            keys.add(normalized + ".local")
+        return keys
+
     local_names = {
-        local_machine(config).lower(),
-        socket.gethostname().lower(),
-        socket.getfqdn().lower(),
+        key
+        for value in (local_machine(config), socket.gethostname(), socket.getfqdn())
+        for key in machine_keys(value)
     }
-    if target.lower() in local_names:
+    if machine_keys(target) & local_names:
         return {"kind": "local", "host": "", "repo": ""}
 
     routes = config.get("ssh") or {}
@@ -241,7 +250,7 @@ def machine_transport(machine, config):
         return None
     selected = None
     for name, value in routes.items():
-        if str(name).lower() == target.lower():
+        if machine_keys(name) & machine_keys(target):
             selected = value
             break
     if selected is None:
@@ -276,7 +285,7 @@ def adapter_command(route, issue_id):
     if client == "opencode":
         return ["opencode", "run", "--session", session, issue_id]
     if client in ("claude", "claude-code"):
-        return ["claude", "--resume", session, "-p", issue_id]
+        return ["claude", "--resume", session, "--background", issue_id]
     if client in ("agy", "antigravity", "antigravity-cli"):
         binary = os.environ.get("AGENTOPS_AGY_BIN", "agy")
         return [binary, "--conversation", session, "--print", issue_id]

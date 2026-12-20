@@ -198,6 +198,27 @@ class NotifyCases(unittest.TestCase):
         self.assertIn("pending_notification_id=nt_", update)
         self.assertIn("human-decision: false", self.comment_file.read_text(encoding="utf-8"))
 
+    def test_machine_local_suffixes_are_equivalent(self):
+        with mock.patch.dict(os.environ, {"AGENTOPS_MACHINE": "Macmini.local"}):
+            transport = MODULE.machine_transport(
+                "MacBook-Air-remote",
+                {"machine": "Macmini.local", "ssh": {
+                    "MacBook-Air-remote.local": {"host": "mac-air"}
+                }},
+            )
+        self.assertEqual(transport["kind"], "ssh")
+        self.assertEqual(transport["host"], "mac-air")
+
+    def test_claude_background_command_uses_positional_prompt(self):
+        route = MODULE.Route(
+            "devops", "claude-code/devops@MacBook-Air", "session", "claude-code",
+            "MacBook-Air", "rr_test",
+        )
+        self.assertEqual(
+            MODULE.adapter_command(route, "ao-test"),
+            ["claude", "--resume", "session", "--background", "ao-test"],
+        )
+
     def test_pending_notification_suppresses_duplicate_delivery(self):
         issue = json.loads(
             (self.issue_dir / "ao-n1.json").read_text(encoding="utf-8")
