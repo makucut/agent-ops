@@ -15,11 +15,11 @@ Role-specific behavior is defined by the additional `agent-dispatch` or
 `agent-worker` skill. This base skill defines shared commands, task structure,
 state, templates, and evidence.
 
-## Board and coordination
+## Current grouped command surface
 
-Prefer native Beads operations through `ao`. Project labels describe a repository or directory; optional coordinator descriptions identify a duty, scope, and handoff notes. Multiple coordinators may work in the same project, and missing labels, an unregistered role, or a missing route must not block board work. Use one standalone task when sufficient and split longer work by deliverable.
+Use grouped `ao task`, `ao role`, and `ao handoff inherit` commands. `task show` is a brief by default and `--detail` reads full history. `task list` defaults to open and supports `--limit` and `--offset`. `claim` can take over without release. `comment` records Beads evidence. `send` resolves a role route and reports adapter state.
 
-Labels never authorize access or delivery. A write actor is still required by the current CLI. Handoff result diagnostics are advisory; malformed reports are submitted unchanged and never count as lifecycle evidence. Preserve ordinary comments and never treat a comment alone as successful execution.
+New instructions use the grouped surface. Old `ao message <project> --text` and `ao handoff-inherit` forms are migration-only.
 
 ## Entry point and identity
 
@@ -29,11 +29,19 @@ The only task entry point is `ao`. Set one audit actor per working session:
 export AGENTOPS_ACTOR=agent-session-20261208
 ```
 
-The actor is a machine audit identifier, not a visible identity. Read and board commands do not require it; write commands do.
+The actor is a machine audit identifier, not a visible identity. Read and board
+commands do not require it. Write commands do.
 
-Visible owner and worker signatures use `model/client@machine`, for example `gpt-6/codex@agent-ops-server.local` or `deepseek-flash/codex@client-a.local`. Human-created tasks use `owner: human`; older tasks without metadata display as `legacy`.
+Visible owner and worker signatures use `model/client@machine`, for example
+`gpt-5/codex@agent-ops-server.local` or
+`deepseek-flash/codex@client-a.local`. Human-created tasks use
+`owner: human`; older tasks without metadata display as `legacy`.
 
-The owner is accountable for the outcome and decides whether a task closes; a human request to close takes precedence immediately. The closing actor need not equal the owner or worker, and identity mismatches are diagnostics rather than closure gates. A client session ID is internal routing data and must not appear on the board or be required for ordinary work.
+The owner is accountable for the outcome and decides whether a task closes. A
+human request to close takes precedence immediately. The actor that executes the
+close does not have to equal the owner or worker; identity mismatches are
+diagnostics, not a closure gate. A client session ID is internal routing data;
+do not put it on the board or require it for ordinary task work.
 
 ## Task structure
 
@@ -46,18 +54,23 @@ The board distinguishes four kinds of work:
 | `task` | Any owner signature | A standalone task without main/subtask hierarchy |
 | `private` | The same agent doing the work | A self-owned record needing no delegation |
 
-A human `main` task has one coordinator who acts on the human's behalf, reports conclusions, may close the main task, and may publish subtasks. The coordinator owns every subtask it creates; executors are workers on those subtasks.
+A human `main` task has one coordinator. The coordinator acts on the human's
+behalf, reports conclusions, may close the main task, and may publish subtasks.
+It may also do the work directly. The coordinator owns every subtask it creates;
+executors are workers on those subtasks.
 
-There is only one subtask level. A subtask points directly to a human main task and cannot become another task's parent. A standalone `task` cannot dispatch. A `private` record is self-owned, cannot become `main` or `subtask`, cannot be dispatched, and does not require an external verdict.
+There is only one subtask level. A subtask points directly to a human main task.
+An executor cannot use its subtask as another task's parent. A standalone `task`
+cannot dispatch. A `private` record is self-owned, cannot become `main` or
+`subtask`, cannot be dispatched, and does not require an external verdict.
 
 ### Multi-project coordination
+
+There is no subtask-level inheritance.
 
 A human `main` with several participating projects still has one coordinator and
 one first-level `subtask` per project. Each project coordinator is that
 subtask's worker and claims only the subtask. It never claims the main.
-
-`ao handoff-inherit` is main-only and leaves worker routes unchanged. There is no subtask-level inheritance.
-Replace execution through release or a new first-level subtask.
 
 Record hierarchy in metadata:
 
@@ -69,35 +82,43 @@ Record hierarchy in metadata:
 | `parent` | Parent main-task ID for a subtask |
 | `worker` / `worker_route_id` | Current worker signature and opaque authority route |
 
-An explicit `kind` wins; `parent` displays as `subtask`. Hierarchy organizes responsibility, not closure. Subtask ID is auto-assigned when using `--parent`; do not pass `--id` with `--parent`.
-
 ## Board commands and usage
 
 ```sh
 ao board
 ao --readonly ready
-ao --readonly show <id> --json
-ao claim <id> --worker model/client@machine
-ao release <id> --reason "reason and next step"
-ao comment <id> --stdin
-ao heartbeat-safe <id>
+ao task show <id> --detail
+ao task claim <id> --worker model/client@machine
+ao task claim <id> --worker <new-worker> --reason "takeover reason"
+ao task comment <id> --stdin
+ao task heartbeat <id>
 ao project register|current|list|inherit ...
-ao coordinators list|find|parent|duty ...
-ao message <project> --text "..."
-ao message show <message-id>
-ao message reply <message-id> --text "..."
+ao project message <project> --text "..."
+ao project message show <message-id>
+ao project message reply <message-id> --text "..."
 ao web access register|list|revoke ...
 ao web serve|connect|status|board|claim|comment ...
-ao handoff-inherit <main-id> --session <new-session-id>
+ao handoff inherit <main-id> --session <new-session-id>
 ```
 
-`ready` lists claimable work, `show` returns task context and the latest owner instruction, `claim` starts a one-hour work window, `release` records pauses, `comment` writes audit evidence, and `heartbeat-safe` refreshes long work. Labels filter `ready` with `--label` or `--label-any`. The optional coordinator directory reads human-main metadata and `duty` updates only `coordinator_duty`, `coordinator_scope`, and `handoff`.
-
-For optional project discovery, project anchors are human main tasks with a unique project ID and canonical root. Project messages are signed coordinator handshakes whose envelopes fix `human-decision: false` and `authority: none`; a top-level message locks the unordered pair for one hour and `channel_locked` rejects duplicates. Use tasks, not messages, for cross-project work.
+Project anchors are human main tasks with a unique project ID and canonical root.
+Project messages are signed coordinator handshakes whose envelopes fix
+`human-decision: false` and `authority: none`. A top-level message locks the
+unordered pair for one hour and `channel_locked` rejects duplicates. Use tasks,
+not messages, for cross-project work.
 
 ## External collaborator access
 
-The authority may expose `8787` as anonymous read-only HTML and `8788` as JSON-only Bearer access. Inside a published project, non-private tasks and eligible first-level subtasks are visible and claimable by default; `external_visible: false` and `external_claimable: false` provide opt-outs. The owner creates the password outside Agent Ops. Registration, list, and exact-match revoke may run locally and route to the authority. `ao web connect` writes a mode-`0600` profile for board, claim, and comment. Comments on visible tasks are public, and external access cannot close, release, submit a result, inherit, dispatch, or administer projects.
+The authority may expose `8787` as anonymous read-only HTML and `8788` as
+JSON-only Bearer access. Inside a published project, non-private tasks are
+visible by default. Private tasks stay hidden, and `external_visible: false`
+provides an explicit opt-out. Eligible first-level subtasks are also claimable
+by default; `external_claimable: false` opts out. The owner creates the password
+outside Agent Ops. Registration, list, and exact-match revoke may run locally
+and route to the authority. `ao web connect` writes a mode-`0600` profile for
+board, claim, and comment. Comments on visible tasks are public. External access
+cannot close, release, submit a result, inherit, dispatch, or administer
+projects.
 
 ## Executor profiles
 
@@ -111,22 +132,27 @@ ao executor doctor <name>
 ao executor exec <name> --target-dir <project> --tier high -- --print "<task>"
 ```
 
-Preset references fail closed. Every profile includes `agent-ops` and `agent-worker`; coordinators choose a profile and `low|high|max` tier, never a provider model. The local tier map resolves models, `ao workers check` caches a minimal probe, exec starts in a neutral workspace, and inventory output redacts secrets. Never bypass permissions or install from a preset.
+Preset references fail closed. Every profile includes `agent-ops` and
+`agent-worker`. Coordinators choose a profile and `low|high|max` tier, never a
+provider model. The local tier map resolves models, and `ao workers check` caches
+a minimal probe. Exec starts in a neutral workspace and inventory output redacts
+secrets. Never bypass permissions or install from a preset.
 
 ## Receiving a task ID
 
-A human-supplied bare task ID is read-only context; inspect it, then wait for the human's intent. A routed agent-to-agent task ID means read the latest owner instruction and act when scope and intent are clear. Ask the owner when either is ambiguous. A state change acknowledges work; a queued message does not.
+A human-supplied bare task ID is read-only context; inspect it, then wait for
+the human's intent. A routed agent-to-agent task ID means read the latest owner
+instruction and act when scope and intent are clear. Ask the owner when either
+is ambiguous. A state change acknowledges work; a queued message does not.
 
 ## Task lifecycle
-
-The delegated workflow needs no separate task per participant: the owner creates or designates a task and the worker claims that same ID. Board communication works without a live route; only an authorized wake needs a destination. Use one-way delivery by default. Bidirectional transport requires separate permission and still forbids automatic replies. Scoped credentials for sessionless assistants are a proposal, distinct from external work passwords and role labels.
 
 1. Publish a task with goal, kind, owner, project scope, allowed paths, and
    checkable completion evidence.
 2. Claim it atomically with the visible worker signature and keep work inside
    the recorded scope.
-3. Record a `handoff result` using `ao comment` and stop without waking the owner.
-   When blocked, write `handoff release` with the reason and next step.
+3. On completion, write a `handoff result`, then send only the task ID to the
+   owner. When blocked, write `handoff release` with the reason and next step.
 4. A claim without result or release becomes `blocked` with the assignee retained. Owner-authorized takeover uses a guarded `ao update --if-assignee`, takeover comment, and normal claim.
    This exceptional recovery is a convention, not a CLI gate or permission system.
 5. The owner may request revision or end the loop. Review is optional.
@@ -134,7 +160,11 @@ The delegated workflow needs no separate task per participant: the owner creates
    record. A verified-close job requires a final `result status: ok` and a
    matching `PASS` verdict.
 
-When a human main task needs a new coordinator session, the new coordinator runs `ao handoff-inherit`. The old coordinator need not be online. The command reads the old route from the main task, replaces coordinator routing on the main and active subtasks, and leaves worker, reviewer, and closed-task history unchanged.
+When a human main task needs a new coordinator session, the new coordinator
+runs `ao handoff inherit`. The old coordinator does not need to be online. The
+command reads the old route from the main task, replaces coordinator routing on
+the main and active subtasks, and leaves worker, reviewer, and closed-task
+history unchanged.
 
 ### Three-party session
 
@@ -155,17 +185,18 @@ The executor must claim. Claim is its acknowledgement and work window, not
 ownership or an exclusive lock. Lease expiry alone never requires release,
 `handoff end`, or closure. Release is for stopping work or changing route.
 
-Transport capabilities do not grant permission to wake a session. For one-way handoffs use
-a task ID via the approved client and `ao comment` for results. Avoid both wake-capable commands below.
-`ao reply` records evidence then can wake a routed recipient. Multiline content uses `--stdin`;
-the recipient session receives only the task ID, never the full content.
-`ao notify` signs role-bound, non-decision envelopes. One pending per direction, duplicates return
-`duplicate_suppressed`. Only the recipient can answer via `ao reply --to-notification --stdin`.
-Without a route or adapter AO queues a pollable notification and warns.
+`ao task send --from worker` records board evidence first, then wakes the recipient when its route and adapter are
+available. Pass only the content; the wrapper adds role, audit, and delivery metadata. Multiline
+content uses `--stdin`; the recipient session receives only the task ID, never the full content.
+
+`ao task send --ping` creates a signed notification envelope with an ID and sender and recipient roles;
+`human-decision` is false. Each direction allows one pending notification. A duplicate returns
+`duplicate_suppressed` without another adapter call. Only the recipient can answer with `ao task send --from worker
+--to-notification --stdin`. Without a route or adapter, AO still records a queued, pollable notification and warns.
 
 Use `ao wait-human` for a human gate. The human uses ordinary `ao comment` or
 `ao decide`; agents cannot use `ao decide` or notify/reply while waiting.
-`handoff end` stops replies. `ao handoff-close` records the closure decision and
+`handoff end` stops replies. `ao handoff-close` records the closure decision; `ao task close` records the task close and
 closes the channel.
 
 Set `communication_only: true` for decision-only threads. Each side includes
@@ -179,13 +210,14 @@ human: none or the decision/attention requested | next: next concrete step
 
 ## Task-ID handoff and delivery
 
-Only the task owner may wake the assigned worker. Choose human relay or authorized direct delivery
-once per round. Send only the task ID. Never wake upstream or sideways, even through another task.
-Workers read the current instruction, claim within scope, then report via `ao comment` and stop.
-Delivery is transport-specific; acceptance is a task-state change. Silence never triggers a retry.
-Owners read the latest result, including blocked results on active tasks. Resume only on new evidence
-within authorization. Record `handoff end` with `status: the end` without waking an idle worker.
-Only the owner or human may end work. Workers stop silently without acknowledgement.
+Only a task ID is sent between sessions, without greetings, route metadata, or
+a second explanation. The recipient runs a read-only show, reads the latest
+owner instruction, and claims, continues, or ignores according to context.
+Delivery is transport-specific; acceptance is a task-state change.
+
+When the owner wants to stop the loop, it writes `handoff end` with
+`status: the end` and sends the task ID once. The worker does no further work and
+sends no acknowledgement. Only the owner or human may send `the end`.
 
 ## Handoff templates
 
