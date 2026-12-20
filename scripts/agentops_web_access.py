@@ -16,7 +16,7 @@ import agentops_route_vault as vault
 import agentops_web
 
 
-ACTOR_RE = re.compile(r"[A-Za-z0-9._-]+")
+ACTOR_RE = re.compile(r"[A-Za-z0-9._@-]+")
 CAPABILITIES = ["read", "comment", "claim", "notify", "create", "admin"]
 DEFAULT_CAPABILITIES = ["read", "claim", "comment"]
 
