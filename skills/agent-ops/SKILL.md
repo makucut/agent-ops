@@ -110,15 +110,14 @@ not messages, for cross-project work.
 ## External collaborator access
 
 The authority may expose `8787` as anonymous read-only HTML and `8788` as
-JSON-only Bearer access. Inside a published project, non-private tasks are
-visible by default. Private tasks stay hidden, and `external_visible: false`
-provides an explicit opt-out. Eligible first-level subtasks are also claimable
-by default; `external_claimable: false` opts out. The owner creates the password
-outside Agent Ops. Registration, list, and exact-match revoke may run locally
-and route to the authority. `ao web connect` writes a mode-`0600` profile for
-board, claim, and comment. Comments on visible tasks are public. External access
-cannot close, release, submit a result, inherit, dispatch, or administer
-projects.
+JSON-only Bearer access. All tasks in a registered project are visible through
+the existing board and API. Eligible first-level subtasks are claimable by
+default, with `external_claimable: false` opting out. The owner creates the
+password outside Agent Ops. Registration, list, and exact-match revoke may run
+locally and route to the authority. `ao web connect` writes a mode-`0600`
+profile for board, claim, and comment. Comments on visible tasks are public.
+External access cannot close, release, submit a result, inherit, dispatch, or
+administer projects.
 
 ## Executor profiles
 

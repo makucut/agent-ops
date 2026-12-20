@@ -96,7 +96,7 @@ class WebReadCases(unittest.TestCase):
                     },
                     {
                         "id": "ao-main.2",
-                        "title": "Hidden task",
+                        "title": "Visible task with an old visibility flag",
                         "parent": "ao-main",
                         "status": "open",
                         "metadata": {
@@ -119,7 +119,7 @@ class WebReadCases(unittest.TestCase):
                     },
                     {
                         "id": "ao-private",
-                        "title": "Private task",
+                        "title": "Visible private-kind task",
                         "parent": "ao-main",
                         "status": "open",
                         "updated_at": "2026-12-10T03:00:00Z",
@@ -128,7 +128,7 @@ class WebReadCases(unittest.TestCase):
                             "parent": "ao-main",
                             "project": "demo",
                             "external_visible": True,
-                            "external_summary": "Private work must stay hidden.",
+                            "external_summary": "Private-kind work remains visible.",
                         },
                     },
                     {
@@ -169,7 +169,7 @@ class WebReadCases(unittest.TestCase):
     def client(self):
         return agentops_web.BdClient(command=str(self.bd), env=self.env)
 
-    def test_projects_and_tasks_fail_closed(self):
+    def test_projects_and_tasks_include_all_registered_project_tasks(self):
         self.write_data()
         client = self.client()
         issues = client.list_issues()
@@ -179,10 +179,8 @@ class WebReadCases(unittest.TestCase):
         tasks = agentops_web.project_tasks(issues, demo)
         self.assertEqual(
             {row["id"] for row in tasks},
-            {"ao-main", "ao-main.1", "ao-main.4"},
+            {"ao-main", "ao-main.1", "ao-main.2", "ao-main.4", "ao-private"},
         )
-        self.assertNotIn("ao-main.2", {row["id"] for row in tasks})
-        self.assertNotIn("ao-private", {row["id"] for row in tasks})
 
     def test_public_task_excludes_internal_fields_and_comments(self):
         self.write_data()

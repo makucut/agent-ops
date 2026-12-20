@@ -50,7 +50,7 @@ class WebCommentCases(ApiTestCase):
         self.assertIn("Client fixture is ready.", visible)
         self.assertIn("internal note", visible)
 
-    def test_comment_validation_and_hidden_task(self):
+    def test_comment_validation_and_all_task_lookup(self):
         endpoint = "/api/v1/projects/demo/tasks/ao-main.1/comments"
         cases = [
             (self.auth_headers(), {"text": "missing key"}, 422),
@@ -65,18 +65,21 @@ class WebCommentCases(ApiTestCase):
                 401,
             ),
             (
-                self.auth_headers(**{"Idempotency-Key": "hidden"}),
-                {"text": "hidden"},
-                404,
+                self.auth_headers(**{"Idempotency-Key": "visible-private"}),
+                {"text": "visible task"},
+                201,
             ),
         ]
         for headers, payload, expected in cases:
-            path = endpoint if expected != 404 else endpoint.replace("ao-main.1", "ao-main.2")
+            path = endpoint if expected != 201 else endpoint.replace("ao-main.1", "ao-main.2")
             status, _, body = self.request(
                 "POST", path, headers=headers, body=payload
             )
             self.assertEqual(status, expected, body.decode())
-            self.assertIn("error", json.loads(body))
+            if expected == 201:
+                self.assertEqual(json.loads(body)["comment"]["text"], "visible task")
+            else:
+                self.assertIn("error", json.loads(body))
 
 
 if __name__ == "__main__":

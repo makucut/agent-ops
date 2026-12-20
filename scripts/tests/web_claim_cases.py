@@ -57,14 +57,17 @@ class WebClaimCases(ApiTestCase):
         )
         self.assertEqual(second_claim[0], 409)
 
-        for task_id, want in (("ao-main.2", 404), ("ao-main.3", 409), ("ao-main", 409)):
+        for task_id, want in (("ao-main.2", 200), ("ao-main.3", 409), ("ao-main", 409)):
             status, _, body = self.request(
                 "POST",
                 "/api/v1/projects/demo/tasks/%s/claim" % task_id,
                 headers=self.auth_headers(),
             )
             self.assertEqual(status, want, body.decode())
-            self.assertIn("error", json.loads(body))
+            if want == 200:
+                self.assertTrue(json.loads(body)["claimed"])
+            else:
+                self.assertIn("error", json.loads(body))
 
 
 if __name__ == "__main__":

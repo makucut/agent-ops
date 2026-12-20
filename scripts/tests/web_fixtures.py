@@ -60,7 +60,7 @@ def issue_data():
         },
         {
             "id": "ao-main.2",
-            "title": "Hidden",
+            "title": "Visible task without an external flag",
             "parent": "ao-main",
             "status": "open",
             "metadata": {

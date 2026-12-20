@@ -1,5 +1,10 @@
 # Agent Ops repository conventions
 
+Agent Ops serves one personal workflow and has no external-user policy. Do not
+add visibility, approval, permission, or closure gates that the human did not
+request. Keep protocol details here and in the published skills, without adding
+a second policy layer.
+
 This repository is the internal development checkout for the Agent Ops
 coordination layer. It contains the `ao` client/authority wrapper, board and
 handoff tooling, deployment templates, installation tests, and public skill

@@ -176,11 +176,6 @@ def project_tasks(issues, project):
         metadata = metadata_of(issue)
         if text(metadata.get("project")) != project["project"]:
             continue
-        if issue_kind(issue) == "private":
-            continue
-        visibility = metadata.get("external_visible")
-        if visibility not in (None, "") and not bool_value(visibility):
-            continue
         tasks.append(issue)
     tasks.sort(
         key=lambda issue: (
