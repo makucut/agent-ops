@@ -234,7 +234,10 @@ case "$1" in
         esac
         ;;
     role-route)
-        needs_actor=true ;;
+        case "${2:-}" in
+            list|show|show-role|history|-h|--help|help) needs_actor=false ;;
+        esac
+        ;;
     web)
         case "${2:-}:${3:-}" in
             access:list|access:-h|access:--help|access:help) needs_actor=false ;;
