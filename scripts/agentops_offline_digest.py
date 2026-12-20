@@ -1,0 +1,349 @@
+#!/usr/bin/env python3
+"""Send a bounded offline AO digest through the existing dev-viewer SMTP sender."""
+
+from __future__ import annotations
+
+import argparse
+import email.message
+import importlib.util
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Callable
+
+
+DEFAULT_STATE = Path.home() / ".local/state/agent-ops/offline-digest.json"
+DEFAULT_INTERVAL = 30 * 60
+TASK_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
+SESSION = re.compile(r"(?i)\b(?:rt_[a-z0-9]+|nt_[a-z0-9]+|[0-9a-f]{8}-[0-9a-f-]{27,})\b")
+SECRET = re.compile(
+    r"(?i)\b(?:token|password|secret|credential|api[_-]?key|authorization|bearer)\b\s*[:=]\s*[^\s,;]+"
+)
+PRIVATE_PATH = re.compile(r"/(?:Users|home|private|var)/[^\s,;|]+")
+
+
+class DigestError(Exception):
+    pass
+
+
+def now_text() -> str:
+    override = os.environ.get("AGENTOPS_NOW", "").strip()
+    if override:
+        return override
+    return datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace(
+        "+00:00", "Z"
+    )
+
+
+def parse_time(value: str) -> datetime:
+    candidate = str(value or "").strip()
+    if candidate.endswith("Z"):
+        candidate = candidate[:-1] + "+00:00"
+    try:
+        parsed = datetime.fromisoformat(candidate)
+    except ValueError as exc:
+        raise DigestError("invalid timestamp in digest state") from exc
+    return (parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)).astimezone(
+        timezone.utc
+    )
+
+
+def text(value: Any) -> str:
+    return str(value or "").strip()
+
+
+def sanitize(value: Any, limit: int = 360) -> str:
+    result = SESSION.sub("[redacted]", text(value))
+    result = SECRET.sub("[redacted]", result)
+    result = PRIVATE_PATH.sub("[private-path]", result)
+    result = re.sub(r"\s+", " ", result).strip()
+    return result[:limit] + ("…" if len(result) > limit else "")
+
+
+def safe_task_id(value: Any) -> str:
+    candidate = text(value)
+    return candidate if TASK_ID.fullmatch(candidate) else "unknown-task"
+
+
+def load_state(path: Path) -> dict[str, Any]:
+    if not path.exists():
+        return {
+            "version": 1,
+            "status": "online",
+            "recipient": "",
+            "cursor": "",
+            "sent_keys": [],
+            "last_sent_at": "",
+            "pending": None,
+        }
+    try:
+        value = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise DigestError("offline digest state is unreadable") from exc
+    if not isinstance(value, dict) or value.get("version") != 1:
+        raise DigestError("offline digest state has an unsupported version")
+    value.setdefault("pending", None)
+    value.setdefault("sent_keys", [])
+    return value
+
+
+def save_state(path: Path, state: dict[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    temporary = None
+    try:
+        descriptor, temporary = tempfile.mkstemp(
+            prefix=".offline-digest.", dir=str(path.parent)
+        )
+        with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+            json.dump(state, handle, ensure_ascii=True, indent=2, sort_keys=True)
+            handle.write("\n")
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.chmod(temporary, 0o600)
+        os.replace(temporary, path)
+    finally:
+        if temporary and os.path.exists(temporary):
+            os.unlink(temporary)
+
+
+def run_ao(ao_bin: str, args: list[str]) -> Any:
+    try:
+        process = subprocess.run(
+            [ao_bin, *args], capture_output=True, text=True, check=False, timeout=30
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise DigestError("AO read failed") from exc
+    if process.returncode != 0:
+        raise DigestError("AO read failed")
+    try:
+        return json.loads(process.stdout)
+    except ValueError as exc:
+        raise DigestError("AO returned invalid JSON") from exc
+
+
+def normalize_records(value: Any) -> list[dict[str, Any]]:
+    if isinstance(value, list):
+        return [row for row in value if isinstance(row, dict)]
+    if isinstance(value, dict):
+        result = value.get("items") or value.get("tasks") or []
+        return [row for row in result if isinstance(row, dict)]
+    return []
+
+
+def latest_comment(comments: list[dict[str, Any]]) -> dict[str, Any] | None:
+    if not comments:
+        return None
+    return max(comments, key=lambda row: text(row.get("created_at")))
+
+
+def collect_events(
+    ao_bin: str, cursor: str, sent_keys: list[str] | None = None
+) -> list[dict[str, str]]:
+    rows = normalize_records(
+        run_ao(ao_bin, ["--readonly", "list", "--all", "--json", "--limit", "0"])
+    )
+    boundary = parse_time(cursor) if cursor else None
+    sent = set(sent_keys or [])
+    events: list[dict[str, str]] = []
+    for row in rows:
+        updated = text(row.get("updated_at") or row.get("created_at"))
+        if not updated:
+            continue
+        if boundary and parse_time(updated) < boundary:
+            continue
+        task_id = safe_task_id(row.get("id"))
+        detail = run_ao(ao_bin, ["--readonly", "show", task_id, "--json", "--include-comments"])
+        if isinstance(detail, list):
+            detail = detail[0] if detail else row
+        if not isinstance(detail, dict):
+            detail = row
+        comments = detail.get("comments")
+        comments = comments if isinstance(comments, list) else []
+        comment = latest_comment([item for item in comments if isinstance(item, dict)])
+        summary = sanitize(
+            (comment or {}).get("text")
+            or detail.get("notes")
+            or detail.get("description")
+            or "状态有更新"
+        )
+        status = sanitize(detail.get("status") or "unknown", 80)
+        pending = "是" if (
+            status.lower() in {"blocked", "in_progress"}
+            or any(word in summary.lower() for word in ("human", "decision", "pending", "待决"))
+        ) else "否"
+        event_key = sanitize(
+            "%s@%s" % (task_id, text((comment or {}).get("id")) or updated), 180
+        )
+        if event_key in sent:
+            continue
+        events.append(
+            {
+                "key": event_key,
+                "task": task_id,
+                "status": status,
+                "summary": summary,
+                "pending": pending,
+                "updated_at": updated,
+            }
+        )
+    events.sort(key=lambda item: (item["updated_at"], item["key"]))
+    return events
+
+
+def digest_message(recipient: str, events: list[dict[str, str]]) -> str:
+    message = email.message.EmailMessage()
+    message["To"] = recipient
+    message["Subject"] = "Agent Ops 离线摘要"
+    lines = [
+        "Agent Ops 离线摘要",
+        "",
+        "以下内容是脱敏后的新增任务更新。发送成功仅表示 SMTP 接受。",
+        "",
+    ]
+    for event in events:
+        lines.extend(
+            [
+                "任务: %s" % event["task"],
+                "状态: %s" % event["status"],
+                "最新回报: %s" % event["summary"],
+                "待决项: %s" % event["pending"],
+                "",
+            ]
+        )
+    message.set_content("\n".join(lines))
+    return message.as_string()
+
+
+def load_dev_viewer_sender() -> Callable[..., None]:
+    configured = os.environ.get("DEV_VIEWER_MANAGER", "").strip()
+    if not configured:
+        raise DigestError("set DEV_VIEWER_MANAGER to the existing dev-viewer SMTP manager")
+    module_path = Path(configured).expanduser()
+    if not module_path.is_file():
+        raise DigestError("dev-viewer SMTP manager is unavailable")
+    spec = importlib.util.spec_from_file_location("agentops_dev_viewer_manager", module_path)
+    if spec is None or spec.loader is None:
+        raise DigestError("dev-viewer SMTP manager is unavailable")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    sender = getattr(module, "send_email", None)
+    if not callable(sender):
+        raise DigestError("dev-viewer SMTP sender is unavailable")
+    smtp_url = getattr(module, "DEFAULT_SMTP_URL", "smtp://smtp.gmail.com:587")
+    credentials = getattr(module, "DEFAULT_SMTP_CREDENTIAL_FILE", None)
+    if credentials is None:
+        raise DigestError("dev-viewer SMTP credentials path is unavailable")
+
+    def send(message: str, *, to: str, **_ignored: Any) -> None:
+        sender(
+            message,
+            to=to,
+            smtp_url=smtp_url,
+            smtp_credential_file=credentials,
+        )
+
+    return send
+
+
+def offline(path: Path, recipient: str) -> dict[str, Any]:
+    state = load_state(path)
+    state["status"] = "offline"
+    if recipient:
+        state["recipient"] = recipient
+    if not state.get("cursor"):
+        state["cursor"] = now_text()
+    save_state(path, state)
+    return state
+
+
+def online(path: Path) -> dict[str, Any]:
+    state = load_state(path)
+    state["status"] = "online"
+    save_state(path, state)
+    return state
+
+
+def send_digest(
+    path: Path,
+    ao_bin: str,
+    sender: Callable[..., None],
+    recipient: str = "",
+    interval: int = DEFAULT_INTERVAL,
+    dry_run: bool = False,
+) -> str:
+    state = load_state(path)
+    if state.get("status") != "offline":
+        return "online: no digest sent"
+    target = text(recipient or state.get("recipient"))
+    if not target or "@" not in target:
+        raise DigestError("recipient is required while offline")
+    pending = state.get("pending")
+    if pending is None:
+        if state.get("last_sent_at"):
+            elapsed = (parse_time(now_text()) - parse_time(state["last_sent_at"])).total_seconds()
+            if elapsed < interval:
+                return "interval: no digest sent"
+        events = collect_events(
+            ao_bin, text(state.get("cursor")), state.get("sent_keys") or []
+        )
+        if not events:
+            return "no-new-events: no digest sent"
+        pending = {
+            "events": events,
+            "cursor": max(item["updated_at"] for item in events),
+            "recipient": target,
+            "created_at": now_text(),
+        }
+        state["pending"] = pending
+        save_state(path, state)
+    body = digest_message(target, pending["events"])
+    if dry_run:
+        return body
+    try:
+        sender(body, to=target, smtp_url=None, smtp_credential_file=None)
+    except Exception as exc:  # sender errors must leave pending state intact
+        raise DigestError("SMTP send failed; pending digest retained") from exc
+    state["cursor"] = pending["cursor"]
+    state["sent_keys"] = list(
+        dict.fromkeys(
+            list(state.get("sent_keys") or [])
+            + [event["key"] for event in pending["events"]]
+        )
+    )[-2000:]
+    state["last_sent_at"] = now_text()
+    state["pending"] = None
+    save_state(path, state)
+    return "sent: %d event(s)" % len(pending["events"])
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="agentops_offline_digest")
+    parser.add_argument("--state-file", type=Path, default=DEFAULT_STATE)
+    parser.add_argument("--ao-bin", default=os.environ.get("AGENTOPS_AO_BIN", "ao"))
+    parser.add_argument("--to", default=os.environ.get("AGENTOPS_DIGEST_TO", ""))
+    parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument("command", choices=("status", "offline", "online", "send"))
+    args = parser.parse_args(argv)
+    try:
+        if args.command == "status":
+            print(json.dumps(load_state(args.state_file), ensure_ascii=True, sort_keys=True))
+        elif args.command == "offline":
+            print(json.dumps(offline(args.state_file, args.to), ensure_ascii=True, sort_keys=True))
+        elif args.command == "online":
+            print(json.dumps(online(args.state_file), ensure_ascii=True, sort_keys=True))
+        else:
+            sender = (lambda *_args, **_kwargs: None) if args.dry_run else load_dev_viewer_sender()
+            print(send_digest(args.state_file, args.ao_bin, sender, args.to, dry_run=args.dry_run))
+        return 0
+    except DigestError as exc:
+        print("offline digest: %s" % exc, file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
