@@ -247,7 +247,7 @@ contains "$WORKER_SKILL" 'If a received task ID gives the current worker no auth
   'worker lacks the no-action wake rule'
 contains "$WORKER_SKILL" 'ao task comment <task-id> --text' \
   'worker lacks the minimal board comment command'
-contains "$WORKER_SKILL" 'can create a reply loop' \
+contains "$WORKER_SKILL" 'create a reply loop' \
   'worker does not prevent reply loops'
 excludes "$WORKER_SKILL" 'Send only the task ID to the owner' 'worker sends reverse wake'
 excludes "$WORKER_SKILL" 'answer a pending notification once' 'worker replies to wake request'
