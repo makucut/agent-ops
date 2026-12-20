@@ -10,6 +10,7 @@ import subprocess
 import sys
 
 import agentops_route_vault as vault
+import agentops_notify
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BD = os.environ.get("AGENTOPS_BD_BIN", "bd")
@@ -80,6 +81,68 @@ def task_metadata(task):
     return value if isinstance(value, dict) else {}
 
 
+def deliver_route(route, task_id, runner=None, config=None):
+    """Run the existing Codex/Claude adapter and return a real delivery state."""
+    route_obj = agentops_notify.Route(
+        route.get("role", ""), route.get("signature", ""),
+        route.get("session", ""), route.get("client", ""),
+        route.get("machine", ""), route.get("route_id", ""),
+    )
+    command = agentops_notify.adapter_command(route_obj, task_id)
+    if not command:
+        return {"status": "adapter_not_available", "command": []}
+    if config is None:
+        config_path = os.environ.get(
+            "AGENTOPS_ROUTE_CONFIG", agentops_notify.DEFAULT_CONFIG
+        )
+        try:
+            config = agentops_notify.load_route_config(config_path)
+        except (OSError, RuntimeError):
+            return {"status": "adapter_not_available", "command": command}
+    transport = agentops_notify.machine_transport(route_obj.machine, config)
+    if not transport:
+        return {"status": "adapter_not_available", "command": command}
+    if transport["kind"] == "ssh":
+        command = [
+            "ssh", "-T", "-o", "BatchMode=yes", "-o",
+            "StrictHostKeyChecking=yes", "-o", "ConnectTimeout=8",
+            "--", transport["host"],
+            agentops_notify.remote_command(command, transport["repo"]),
+        ]
+    if runner is not None:
+        try:
+            result = runner(command)
+        except FileNotFoundError:
+            return {"status": "adapter_not_available", "command": command}
+        except Exception as exc:  # test and adapter boundary
+            return {"status": "delivery_failed", "command": command, "error": str(exc)}
+        if getattr(result, "timed_out", False):
+            return {"status": "delivery_queued", "command": command}
+        if getattr(result, "returncode", 1) == 0:
+            return {"status": "delivery_delivered", "command": command}
+        return {
+            "status": "delivery_failed", "command": command,
+            "returncode": getattr(result, "returncode", 1),
+        }
+    try:
+        completed = subprocess.run(
+            command, cwd=ROOT, capture_output=True, text=True,
+            timeout=10, check=False,
+        )
+    except FileNotFoundError:
+        return {"status": "adapter_not_available", "command": command}
+    except subprocess.TimeoutExpired:
+        return {"status": "delivery_queued", "command": command}
+    except OSError as exc:
+        return {"status": "delivery_failed", "command": command, "error": str(exc)}
+    if completed.returncode == 0:
+        return {"status": "delivery_delivered", "command": command}
+    return {
+        "status": "delivery_failed", "command": command,
+        "returncode": completed.returncode,
+    }
+
+
 def command_declare(args):
     emit(public_route(vault.declare_role(
         args.role, args.session, args.client, args.machine, actor()
@@ -145,21 +208,33 @@ def command_send(args):
             route = vault.get_role_route(recipient_role)
         except vault.VaultError:
             route = None
-    delivery_status = "delivered" if route else "undelivered"
-    comment = "role-route from=%s to=%s status=%s\n%s" % (
-        args.sender, recipient_role, delivery_status, args.text.strip()
+    comment = "role-route from=%s to=%s status=comment_written\n%s" % (
+        args.sender, recipient_role, args.text.strip()
     )
     bd_run(["comment", args.task, "--actor", actor(), "--stdin"], comment + "\n")
+    states = ["comment_written"]
+    delivery = {"status": "undelivered", "command": []}
+    if route:
+        states.append("route_resolved")
+        delivery = deliver_route(route, args.task)
+        states.append(delivery["status"])
+    else:
+        states.append("undelivered")
     result = {
         "task": args.task,
         "from": args.sender,
         "to_role": recipient_role,
-        "status": delivery_status,
+        "status": states[-1],
+        "states": states,
     }
     if route:
         result["route_id"] = route.get("route_id", "")
         result["route_fingerprint"] = vault.fingerprint(route.get("route_id", ""))
         result["session_available"] = bool(route.get("session"))
+    if delivery.get("command"):
+        result["adapter"] = delivery["command"][0]
+    if delivery.get("returncode") is not None:
+        result["adapter_rc"] = delivery["returncode"]
     emit(result)
 
 
