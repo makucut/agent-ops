@@ -185,11 +185,11 @@ The executor must claim. Claim is its acknowledgement and work window, not
 ownership or an exclusive lock. Lease expiry alone never requires release,
 `handoff end`, or closure. Release is for stopping work or changing route.
 
-`ao task send <task-id> --text "..."` records board evidence first and wakes the
-current `coordinator` route. Use `--to <role>` for team notifications. The legacy
+`ao task send <task-id> --text "..."` records board evidence first and wakes the current `coordinator` route. Use `--to <role>` for team notifications. The legacy
 `--from owner|worker` form remains accepted. The recipient session receives only the task ID, never the full content.
-`ao task reply <task-id> --text "..."` infers owner/worker from `AGENTOPS_ACTOR` and role metadata, then sends to the other current route. No `--from`, `--to`, or
-raw session ID is required. `--message` is an alias for `--text`; content uses `--stdin`.
+`ao task reply <task-id> --text "..."` infers owner/worker from `AGENTOPS_ACTOR` and role metadata, then sends to the other current route. No `--from`, `--to`, or raw session ID is required. `--message` is an alias for `--text`; content uses `--stdin`.
+
+Codex delivery uses `codex queue` for the exact loaded thread and does not force `--resume`; queue acceptance still requires a separate target-session receipt.
 
 `ao task send --ping` creates a signed notification envelope with an ID and sender and recipient roles;
 `human-decision` is false. Each direction allows one pending notification. A duplicate returns

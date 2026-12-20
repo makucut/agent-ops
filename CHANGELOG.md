@@ -2,6 +2,25 @@
 
 All notable changes to `@viqun/agent-ops` are documented here.
 
+## 0.5.11 - 2026-12-20
+
+### Added
+
+- Added `ao install` for a version-pinned user launcher with backup protection.
+- Restored `ao task reply` for owner and worker route communication.
+- Added coordinator-default `ao task send` and explicit `--to <role>` routing.
+
+### Changed
+
+- Codex notifications use `codex queue` without forced `--resume` so loaded
+  Desktop threads receive the message through the shared local daemon.
+- Role-route and task help now show the current grouped command surface.
+
+### Verification
+
+- Verified a real Codex loaded-thread receipt with `CODEX_FINAL_RECEIVED`.
+- Verified Agy shared-server receipt with `RECEIVED_AO_SERVER_TEST`.
+
 ## 0.5.3 - 2026-12-11
 
 ### Added

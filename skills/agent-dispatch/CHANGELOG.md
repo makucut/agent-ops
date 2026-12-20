@@ -3,6 +3,13 @@
 Skill versions align with the `@viqun/agent-ops` CLI package release that last
 changed this skill.
 
+## 0.5.11 - 2026-12-20
+
+### Changed
+
+- Aligned dispatch guidance with coordinator-default `task send`, owner/worker
+  `task reply`, and Codex queue delivery without forced resume.
+
 ## 0.5.3 - 2026-12-11
 
 ### Changed
