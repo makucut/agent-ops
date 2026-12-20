@@ -19,7 +19,7 @@ state, templates, and evidence.
 
 Use grouped `ao task`, `ao role`, and `ao handoff inherit` commands. `task show` is a brief by default and `--detail` reads full history. `task list` defaults to open and supports `--limit` and `--offset`. `claim` can take over without release. `comment` records Beads evidence. `send` resolves a role route and reports adapter state.
 
-New instructions use the grouped surface. Old `ao message <project> --text` and `ao handoff-inherit` forms are migration-only. Run `ao install` explicitly to update `~/.local/bin/ao` to the current package version. It uses a version-pinned `npx` launcher and backs up an existing file.
+New instructions use the grouped surface. Use `ao project message <project> --text` for project messages. The old `ao message <project> --text` form is a migration alias, as is `ao handoff-inherit`. Run `ao install` explicitly to update `~/.local/bin/ao` to the current package version. It uses a version-pinned `npx` launcher and backs up an existing file.
 
 ## Entry point and identity
 

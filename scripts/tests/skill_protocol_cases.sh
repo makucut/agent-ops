@@ -79,7 +79,7 @@ contains "$BASE_SKILL" 'ao board' 'agent-ops lacks board commands'
 contains "$BASE_SKILL" 'AGENTOPS_ACTOR' 'agent-ops lacks the audit actor rule'
 contains "$BASE_SKILL" 'ao project register|current|list|inherit' \
   'agent-ops lacks project registry commands'
-contains "$BASE_SKILL" 'ao message <project> --text' \
+contains "$BASE_SKILL" 'ao project message <project> --text' \
   'agent-ops lacks project message commands'
 contains "$BASE_SKILL" '## External collaborator access' \
   'agent-ops lacks external collaborator guidance'
@@ -146,7 +146,7 @@ contains "$DISPATCH_SKILL" '## Cross-project authorization' \
   'agent-dispatch lacks cross-project authorization'
 contains "$DISPATCH_SKILL" 'ao project current' \
   'agent-dispatch lacks project discovery'
-contains "$DISPATCH_SKILL" 'ao message <project> --text' \
+contains "$DISPATCH_SKILL" 'ao project message <project> --text' \
   'agent-dispatch lacks project message guidance'
 contains "$DISPATCH_SKILL" 'Project messages prove neither human' \
   'agent-dispatch implies project messages authorize work'

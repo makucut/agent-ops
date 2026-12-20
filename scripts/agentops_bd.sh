@@ -105,9 +105,10 @@ Usage:
   agentops_bd.sh executor exec <name> [--target-dir <path>] [--] [claude args...]
   agentops_bd.sh notify <issue-id> --to coordinator|worker|reviewer
   agentops_bd.sh project register|current|list|inherit [...]
-  agentops_bd.sh message <project> --text <text> [--dry-run] [--json]
-  agentops_bd.sh message show <message-id> [--json]
-  agentops_bd.sh message reply <message-id> --text <text> [--dry-run] [--json]
+  agentops_bd.sh project message <project> --text <text> [--dry-run] [--json]
+  agentops_bd.sh project message show <message-id> [--json]
+  agentops_bd.sh project message reply <message-id> --text <text> [--dry-run] [--json]
+  agentops_bd.sh message ... (migration alias)
   agentops_bd.sh web access register --name <name> --project <project> [...]
   agentops_bd.sh web access list [--json]
   agentops_bd.sh web access revoke [--reason <text>] [--stdin]
@@ -200,7 +201,7 @@ esac
 
 needs_actor=true
 case "$1" in
-    --readonly|board|stats|workers|config|executor|route-vault) needs_actor=false ;;
+    --readonly|board|stats|workers|config|executor|route-vault|authority-route) needs_actor=false ;;
     role)
         case "${2:-}" in
             list|show|history|-h|--help|help) needs_actor=false ;;
@@ -308,6 +309,10 @@ dispatch_has_parent() {
 # Worker registry and direct reply commands are machine-local. Registry dispatch
 # reuses the dispatch name, while the legacy --parent form remains a route command.
 case "$1" in
+    authority-route)
+        shift
+        exec "$python_cmd" "$repo_root/scripts/agentops_workers.py" authority-route "$@" --config "$conf"
+        ;;
     executor)
         shift
         exec "$python_cmd" "$repo_root/scripts/agentops_executor.py" "$@"
@@ -513,7 +518,12 @@ EOF
             ;;
         project)
             shift
-            exec "$python_cmd" "$repo_root/scripts/agentops_project.py" "$@"
+        if [ "${1:-}" = message ]; then
+            shift
+            exec "$python_cmd" "$repo_root/scripts/agentops_message.py" \
+                --ao "$script_path" "$@"
+        fi
+        exec "$python_cmd" "$repo_root/scripts/agentops_project.py" "$@"
             ;;
         message)
             shift
