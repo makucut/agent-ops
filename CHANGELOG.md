@@ -48,6 +48,12 @@ All notable changes to `@viqun/agent-ops` are documented here.
 3. Confirm `ao coordinators --help` lists `list`, `find`, `parent`, and `duty`,
    and `ao brief --help` lists the bounded read modes.
 
+## 0.5.11 - 2026-12-20
+
+### Fixed
+
+- Claude role delivery now resumes the existing session with the current print prompt syntax instead of creating a background copy.
+
 ## 0.5.10 - 2026-12-20
 
 ### Fixed

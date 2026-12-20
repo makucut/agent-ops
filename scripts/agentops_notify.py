@@ -277,7 +277,7 @@ def adapter_command(route, issue_id):
     if client == "opencode":
         return ["opencode", "run", "--session", session, issue_id]
     if client in ("claude", "claude-code"):
-        return ["claude", "--resume", session, "--bg", issue_id]
+        return ["claude", "--resume", session, "-p", issue_id]
     if client in ("agy", "antigravity", "antigravity-cli"):
         binary = os.environ.get("AGENTOPS_AGY_BIN", "agy")
         return [binary, "--conversation", session, "--print", issue_id]
