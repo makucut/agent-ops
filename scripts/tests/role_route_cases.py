@@ -53,9 +53,14 @@ class RoleRouteCases(unittest.TestCase):
                 "metadata": {"ownerRole": "ceo", "workerRole": "qa", "private": "false"},
             }), stderr="")
         if command == "show":
+            metadata = (
+                {"ownerRole": "qa", "workerRole": "qa"}
+                if arguments[1] == "ao-private"
+                else {"ownerRole": "qa", "workerRole": "pm"}
+            )
             return SimpleNamespace(returncode=0, stdout=json.dumps({
                 "id": arguments[1],
-                "metadata": {"ownerRole": "qa", "workerRole": "pm"},
+                "metadata": metadata,
             }), stderr="")
         if command == "comment":
             self.comments.append(input_text)
@@ -93,20 +98,113 @@ class RoleRouteCases(unittest.TestCase):
         self.assertNotIn("role_tasks", vault.load())
 
     def test_owner_worker_comments_and_unbound_delivery(self):
-        with mock.patch.object(roles, "bd_run", side_effect=self.fake_bd):
-            with mock.patch("builtins.print") as output:
-                roles.command_send(SimpleNamespace(task="ao-t", sender="owner", text="to worker"))
-        self.assertEqual(json.loads(output.call_args.args[0])["status"], "undelivered")
-        self.assertIn("status=undelivered", self.comments[0])
-
         self.declare("qa", "qa-session")
         self.declare("pm", "pm-session")
+        calls = []
         with mock.patch.object(roles, "bd_run", side_effect=self.fake_bd):
-            with mock.patch("builtins.print") as output:
-                roles.command_send(SimpleNamespace(task="ao-t", sender="worker", text="to owner"))
-        self.assertEqual(json.loads(output.call_args.args[0])["status"], "delivered")
+            with mock.patch.object(
+                roles, "deliver_route",
+                side_effect=lambda route, task: calls.append(route) or {
+                    "status": "delivery_delivered", "command": ["codex"]
+                },
+            ):
+                with mock.patch("builtins.print") as output:
+                    roles.command_send(SimpleNamespace(task="ao-t", sender="owner", text="to worker"))
+        result = json.loads(output.call_args.args[0])
+        self.assertEqual(result["status"], "delivery_delivered")
+        self.assertEqual(result["states"], ["comment_written", "route_resolved", "delivery_delivered"])
+        self.assertEqual(calls[0]["session"], "pm-session")
+
+        calls.clear()
+        with mock.patch.object(roles, "bd_run", side_effect=self.fake_bd):
+            with mock.patch.object(
+                roles, "deliver_route",
+                side_effect=lambda route, task: calls.append(route) or {
+                    "status": "delivery_delivered", "command": ["claude"]
+                },
+            ):
+                with mock.patch("builtins.print") as output:
+                    roles.command_send(SimpleNamespace(task="ao-t", sender="worker", text="to owner"))
+        result = json.loads(output.call_args.args[0])
+        self.assertEqual(result["status"], "delivery_delivered")
+        self.assertEqual(result["to_role"], "qa")
+        self.assertEqual(calls[0]["session"], "qa-session")
+
+    def test_delivery_failure_states_and_comment_failure(self):
+        self.declare("ceo", "ceo-old")
+        self.declare("pm", "pm-old")
+        self.declare("pm", "pm-new")
+        with mock.patch.object(roles, "bd_run", side_effect=self.fake_bd):
+            with mock.patch.object(roles, "deliver_route", return_value={
+                "status": "delivery_failed", "command": ["codex"], "returncode": 1
+            }) as deliver:
+                with mock.patch("builtins.print") as output:
+                    roles.command_send(SimpleNamespace(task="ao-t", sender="owner", text="failed"))
+        result = json.loads(output.call_args.args[0])
+        self.assertEqual(result["states"], ["comment_written", "route_resolved", "delivery_failed"])
+        self.assertEqual(deliver.call_args.args[0]["session"], "pm-new")
+
+        with mock.patch.object(roles, "bd_run", side_effect=self.fake_bd):
+            with mock.patch.object(roles, "deliver_route", return_value={
+                "status": "adapter_not_available", "command": []
+            }):
+                with mock.patch("builtins.print") as output:
+                    roles.command_send(SimpleNamespace(task="ao-t", sender="owner", text="no adapter"))
+        self.assertEqual(json.loads(output.call_args.args[0])["status"], "adapter_not_available")
+
+        with mock.patch.object(roles, "bd_run", side_effect=vault.VaultError("comment failed")):
+            with mock.patch.object(roles, "deliver_route") as deliver:
+                with self.assertRaises(vault.VaultError):
+                    roles.command_send(SimpleNamespace(task="ao-t", sender="owner", text="write fails"))
+                deliver.assert_not_called()
+
+    def test_private_duplicate_and_no_route_states(self):
+        self.declare("qa", "qa-session")
+        with mock.patch.object(roles, "bd_run", side_effect=self.fake_bd):
+            with mock.patch.object(roles, "deliver_route", return_value={
+                "status": "delivery_delivered", "command": ["codex"]
+            }):
+                with mock.patch("builtins.print") as output:
+                    roles.command_send(SimpleNamespace(task="ao-private", sender="owner", text="private"))
         self.assertEqual(json.loads(output.call_args.args[0])["to_role"], "qa")
-        self.assertIn("to=qa", self.comments[-1])
+
+        with mock.patch.object(roles, "bd_run", side_effect=self.fake_bd):
+            with mock.patch.object(roles, "deliver_route") as deliver:
+                with mock.patch("builtins.print") as output:
+                    roles.command_send(SimpleNamespace(task="ao-t", sender="owner", text="repeat"))
+        self.assertEqual(json.loads(output.call_args.args[0])["states"], [
+            "comment_written", "undelivered"
+        ])
+        deliver.assert_not_called()
+
+    def test_existing_adapter_commands_are_called_through_fake_runner(self):
+        route = {
+            "role": "pm", "session": "pm-session", "client": "codex",
+            "machine": "synthetic-machine", "route_id": "rr_pm",
+        }
+        calls = []
+        result = roles.deliver_route(
+            route, "ao-t", runner=lambda command: calls.append(command) or
+            SimpleNamespace(returncode=0), config={"machine": "synthetic-machine"}
+        )
+        self.assertEqual(result["status"], "delivery_delivered")
+        self.assertEqual(calls[0][:2], ["codex", "queue"])
+        queued = roles.deliver_route(
+            route, "ao-t", runner=lambda command: SimpleNamespace(timed_out=True),
+            config={"machine": "synthetic-machine"}
+        )
+        self.assertEqual(queued["status"], "delivery_queued")
+        failed = roles.deliver_route(
+            route, "ao-t", runner=lambda command: SimpleNamespace(returncode=1),
+            config={"machine": "synthetic-machine"}
+        )
+        self.assertEqual(failed["status"], "delivery_failed")
+        missing = roles.deliver_route(
+            {**route, "client": "unknown"}, "ao-t",
+            runner=lambda command: SimpleNamespace(returncode=0),
+            config={"machine": "synthetic-machine"},
+        )
+        self.assertEqual(missing["status"], "adapter_not_available")
 
     def test_cli_help_exposes_all_role_route_commands(self):
         help_text = roles.parser().format_help()
