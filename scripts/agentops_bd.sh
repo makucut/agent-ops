@@ -202,7 +202,7 @@ esac
 
 needs_actor=true
 case "$1" in
-    --readonly|board|brief|role|stats|workers|config|executor|route-vault|authority-route) needs_actor=false ;;
+    --readonly|board|brief|stats|workers|config|executor|route-vault|authority-route) needs_actor=false ;;
     coordinators)
         case "${2:-}" in
             list|find|parent|-h|--help|help) needs_actor=false ;;
@@ -220,7 +220,7 @@ case "$1" in
         ;;
     role)
         case "${2:-}" in
-            show|history|-h|--help|help) needs_actor=false ;;
+            list|show|history|-h|--help|help) needs_actor=false ;;
         esac
         ;;
     handoff)
