@@ -168,6 +168,25 @@ All commands that can write require a valid AGENTOPS_ACTOR.
 EOF
 }
 
+if [ "${1:-}" = help ]; then
+    case "${2:-}" in
+        task) exec "$script_path" task --help ;;
+        role)
+            cat <<'EOF'
+Usage: ao role <command>
+
+Commands:
+  declare     declaratively register the current contact; latest declaration wins
+  list        list current role contacts
+  show        show one current role contact
+  history     show declaration history for a role
+EOF
+            exit 0 ;;
+        executor|project|web|handoff) exec "$script_path" "$2" --help ;;
+        ''|*) print_usage; exit 0 ;;
+    esac
+fi
+
 case "${1:-}" in
     -h|--help|help)
         print_usage
@@ -285,6 +304,9 @@ if [ "$needs_actor" = true ]; then
             exit 2 ;;
     esac
     export AGENTOPS_ACTOR="$actor"
+fi
+if [ -n "$work_role" ]; then
+    export AO_WORK_ROLE="$work_role"
 fi
 
 web_local_password=0
@@ -441,6 +463,17 @@ if [ "$role" = authority ] || [ "$role" = worker ]; then
                 show|list)
                     command=$1
                     shift
+                    if [ "$command" = list ] && [ -n "$work_role" ]; then
+                        role_arg_present=0
+                        for task_arg do
+                            case "$task_arg" in
+                                --role|--role=*) role_arg_present=1 ;;
+                            esac
+                        done
+                        if [ "$role_arg_present" -eq 0 ]; then
+                            set -- "$@" --role "$work_role"
+                        fi
+                    fi
                     AGENTOPS_BD_BIN="$bd_cmd" exec "$python_cmd" "$repo_root/scripts/agentops_task_view.py" "$command" "$@"
                     ;;
                 create|claim|comment|reply|send|bind|close|heartbeat|notify)
@@ -927,6 +960,9 @@ esac
 remote="cd $remote_repo &&"
 if [ "$needs_actor" = true ]; then
     remote="$remote AGENTOPS_ACTOR=$(quote_arg "$actor")"
+fi
+if [ -n "$work_role" ]; then
+    remote="$remote AO_WORK_ROLE=$(quote_arg "$work_role")"
 fi
 case "$1" in
     project)
