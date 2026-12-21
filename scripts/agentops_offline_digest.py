@@ -9,11 +9,12 @@ import importlib.util
 import json
 import os
 import re
+import secrets
 import shlex
 import subprocess
 import sys
 import tempfile
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable
 
@@ -203,7 +204,7 @@ def collect_events(
     return events
 
 
-def digest_message(recipient: str, events: list[dict[str, str]]) -> str:
+def digest_message(recipient: str, events: list[dict[str, str]], trace_id: str = "") -> str:
     message = email.message.EmailMessage()
     message["To"] = recipient
     message["Subject"] = "Agent Ops 离线摘要"
@@ -223,6 +224,8 @@ def digest_message(recipient: str, events: list[dict[str, str]]) -> str:
                 "",
             ]
         )
+    if trace_id:
+        lines.append("AO 追踪编号: " + trace_id)
     message.set_content("\n".join(lines))
     return message.as_string()
 
@@ -334,6 +337,7 @@ def send_digest(
     recipient: str = "",
     interval: int | None = None,
     dry_run: bool = False,
+    trace_id: str = "",
 ) -> str:
     state = load_state(path)
     if state.get("status") != "offline":
@@ -374,7 +378,7 @@ def send_digest(
         state["pending"] = pending
         if not dry_run:
             save_state(path, state)
-    body = digest_message(target, events)
+    body = digest_message(target, events, trace_id)
     if dry_run:
         return body
     try:
@@ -385,6 +389,9 @@ def send_digest(
         if remaining:
             raise DigestError("Mail test failed, debug count unchanged") from exc
         raise DigestError("Mail send failed; pending digest retained") from exc
+    accepted_at = now_text()
+    if trace_id:
+        state["last_accepted"] = {"trace_id": trace_id, "at": accepted_at}
     if remaining:
         state["debug_remaining"] = remaining - 1
         save_state(path, state)
@@ -396,10 +403,32 @@ def send_digest(
             + [event["key"] for event in pending["events"]]
         )
     )[-2000:]
-    state["last_sent_at"] = now_text()
+    state["last_sent_at"] = accepted_at
     state["pending"] = None
     save_state(path, state)
     return "sent: %d event(s)" % len(pending["events"])
+
+
+def send_report(path: Path, ao_bin: str, recipient: str) -> int:
+    trace_id = "ao-" + secrets.token_hex(8)
+    state = load_state(path)
+    previous = state.get("last_accepted") or {}
+    try:
+        detail = send_digest(path, ao_bin, None, recipient, trace_id=trace_id)
+    except (DigestError, OSError, subprocess.SubprocessError) as exc:
+        detail = str(exc) if isinstance(exc, DigestError) else "authority or state error"
+        status = "failed"
+    else:
+        status = "accepted" if detail.startswith("sent:") else "skipped"
+    zone = timezone(timedelta(hours=8))
+    timestamp = parse_time(now_text()).astimezone(zone).isoformat()
+    output = f"time={timestamp} status={status} trace_id={trace_id} {detail}"
+    if status != "accepted":
+        last = previous.get("at") or state.get("last_sent_at")
+        last_at = parse_time(last).astimezone(zone).isoformat() if last else "none"
+        output += f" last_sent_at={last_at} last_trace_id={previous.get('trace_id') or 'unknown'}"
+    print(output, file=sys.stderr if status == "failed" else sys.stdout)
+    return 2 if status == "failed" else 0
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -431,8 +460,10 @@ def main(argv: list[str] | None = None) -> int:
             print(json.dumps(offline(args.state_file, args.to, args.debug), ensure_ascii=True, sort_keys=True))
         elif args.command == "online":
             print(json.dumps(online(args.state_file), ensure_ascii=True, sort_keys=True))
+        elif args.dry_run:
+            print(send_digest(args.state_file, args.ao_bin, None, args.to, dry_run=True))
         else:
-            print(send_digest(args.state_file, args.ao_bin, None, args.to, dry_run=args.dry_run))
+            return send_report(args.state_file, args.ao_bin, args.to)
         return 0
     except (OSError, subprocess.SubprocessError):
         print("offline digest: authority unavailable", file=sys.stderr)

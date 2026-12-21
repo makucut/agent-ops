@@ -72,6 +72,31 @@ class OfflineDigestCases(unittest.TestCase):
             self.assertTrue(run.call_args.kwargs["check"])
             smtp.assert_not_called()
 
+    def test_trace_matches_mail_and_survives_skipped_check(self):
+        digest.offline(self.path, "test@example.com", debug=True)
+        with mock.patch.object(digest, "send_mail") as sender, mock.patch("builtins.print") as log:
+            self.assertEqual(digest.send_report(self.path, "unused", ""), 0)
+            trace = digest.load_state(self.path)["last_accepted"]["trace_id"]
+            self.assertIn("status=accepted trace_id=" + trace, log.call_args.args[0])
+            self.assertIn("2026-12-20T12:00:00+08:00", log.call_args.args[0])
+            body = Parser(policy=policy.default).parsestr(sender.call_args.args[0]).get_content()
+            self.assertIn(trace, body)
+            digest.offline(self.path, "test@example.com")
+            with mock.patch.object(digest, "collect_events", return_value=[]):
+                self.assertEqual(digest.send_report(self.path, "unused", ""), 0)
+            line = log.call_args.args[0]
+            self.assertIn("status=skipped", line)
+            self.assertIn("no-new-events", line)
+            self.assertIn("last_trace_id=" + trace, line)
+            sender.assert_called_once()
+
+    def test_trace_reports_send_failure(self):
+        digest.offline(self.path, "test@example.com", debug=True)
+        with mock.patch.object(digest, "send_mail", side_effect=OSError()), mock.patch("builtins.print") as log:
+            self.assertEqual(digest.send_report(self.path, "unused", ""), 2)
+            self.assertIn("status=failed trace_id=ao-", log.call_args.args[0])
+            self.assertNotIn("last_accepted", digest.load_state(self.path))
+
     def test_online_sends_nothing(self):
         called = []
         result = digest.send_digest(self.path, "unused", lambda *a, **k: called.append(1))
