@@ -122,6 +122,10 @@ contains "$BASE_SKILL" 'derive a session from' \
   'agent-ops permits fabricated route sessions'
 contains "$BASE_SKILL" 'Do not create a placeholder session' \
   'agent-ops lacks the placeholder-session prohibition'
+contains "$BASE_SKILL" 'One role has one current session' \
+  'agent-ops lacks one-role-one-session guidance'
+contains "$BASE_SKILL" 'latest declaration replaces' \
+  'agent-ops lacks latest declaration guidance'
 contains "$BASE_SKILL" 'ao task comment <task-id> --text' \
   'agent-ops lacks the minimal board comment command'
 contains "$BASE_SKILL" 'without waking another session' \

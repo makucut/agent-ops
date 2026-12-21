@@ -4,6 +4,10 @@
 set -eu
 
 script_path=$0
+case "$script_path" in
+    /*|*/*) ;;
+    *) script_path=$(command -v "$script_path") ;;
+esac
 while [ -L "$script_path" ]; do
     link_dir=$(CDPATH='' cd -- "$(dirname -- "$script_path")" && pwd)
     link_target=$(readlink "$script_path")
@@ -26,6 +30,22 @@ role=
 ssh_host=
 remote_repo=
 python_cmd=${AGENTOPS_PYTHON_BIN:-python3}
+work_role=${AO_WORK_ROLE:-}
+
+case "${1:-}" in
+    --role)
+        if [ "$#" -lt 2 ]; then
+            echo "ao: --role requires a work role" >&2
+            exit 2
+        fi
+        work_role=$2
+        shift 2
+        ;;
+    --role=*)
+        work_role=${1#--role=}
+        shift
+        ;;
+esac
 
 if [ -r "$conf" ]; then
     while IFS= read -r line || [ -n "$line" ]; do
@@ -234,7 +254,7 @@ esac
 
 actor=${AGENTOPS_ACTOR:-}
 if [ -z "$actor" ]; then
-    configured_role=${AGENTOPS_ROLE:-$role}
+    configured_role=${work_role:-${AGENTOPS_ROLE:-$role}}
     case "$configured_role" in
         authority|client|'') configured_role= ;;
     esac

@@ -17,7 +17,12 @@ state, templates, and evidence.
 
 ## Current grouped command surface
 
-Use grouped `ao task`, `ao role`, and `ao handoff inherit` commands. `task show` is a brief by default and `--detail` reads full history. `task list` defaults to open and supports `--limit` and `--offset`. `claim` can take over without release. `comment` records Beads evidence. `send` resolves a role route and reports adapter state.
+Use grouped `ao task`, `ao role`, and `ao handoff inherit` commands. `ao-dev --role <role>` is the current-checkout QA form for a work role and scope. `task show` is a brief by default and `--detail` reads full history. `task list` defaults to open and supports `--limit` and `--offset`. `claim` can take over without release. `comment` records Beads evidence. `send` resolves a role route and reports adapter state.
+
+One role has one current session. `ao role declare` is declarative contact
+registration, and the latest declaration replaces the previous current contact.
+Role is a work scope and contact label, not an enterprise identity or approval
+system. This remains a personal workflow with no hard permission gates.
 
 New instructions use the grouped surface. Use `ao project message <project> --text` for project messages. The old `ao message <project> --text` form is a migration alias, as is `ao handoff-inherit`. Run `ao install` explicitly to update `~/.local/bin/ao` to the current package version. It uses a version-pinned `npx` launcher and backs up an existing file.
 

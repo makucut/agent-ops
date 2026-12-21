@@ -5,6 +5,11 @@ add visibility, approval, permission, or closure gates that the human did not
 request. Keep protocol details here and in the published skills, without adding
 a second policy layer.
 
+Each role has one current session contact. `ao role declare` registers that
+contact and the latest declaration wins. `--role` supplies the work role and
+scope for the development QA command. These are personal workflow conventions,
+not enterprise identity or approval controls.
+
 This repository is the internal development checkout for the Agent Ops
 coordination layer. It contains the `ao` client/authority wrapper, board and
 handoff tooling, deployment templates, installation tests, and public skill

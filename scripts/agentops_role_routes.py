@@ -282,10 +282,12 @@ def command_list(args):
 
 
 def parser():
-    root = argparse.ArgumentParser(prog="ao role-route")
+    root = argparse.ArgumentParser(prog="ao role")
     commands = root.add_subparsers(dest="command", required=True)
 
-    declare = commands.add_parser("declare", help="replace the current route for a role")
+    declare = commands.add_parser(
+        "declare", help="declaratively register the current contact; latest declaration wins"
+    )
     declare.add_argument("role")
     declare.add_argument("--session", required=True)
     declare.add_argument("--client", required=True)
@@ -325,7 +327,7 @@ def parser():
     show_role = commands.add_parser("show-role")
     show_role.add_argument("role")
     show_role.set_defaults(handler=command_show_role)
-    listing = commands.add_parser("list", help="list current role routes")
+    listing = commands.add_parser("list", help="list current role contacts")
     listing.set_defaults(handler=command_list)
     return root
 
