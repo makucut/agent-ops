@@ -54,7 +54,7 @@ if (args[0] === 'help') {
 if (wantsHelp && (
   args.length === 0 ||
   (args.length === 1 && (args[0] === '--help' || args[0] === '-h')) ||
-  ['task', 'role', 'handoff', 'project', 'web', 'executor', 'admin'].includes(args[0])
+  ['task', 'role', 'handoff', 'project', 'web', 'admin'].includes(args[0])
 )) {
   try {
     helpProgram().parse(['node', 'ao', ...args]);

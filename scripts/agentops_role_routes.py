@@ -145,7 +145,8 @@ def deliver_route(route, task_id, runner=None, config=None):
 
 def command_declare(args):
     emit(public_route(vault.declare_role(
-        args.role, args.session, args.client, args.machine, actor()
+        args.role, args.session, args.client, args.machine, actor(),
+        executor=getattr(args, "executor", False)
     )))
 
 
@@ -292,7 +293,16 @@ def parser():
     declare.add_argument("--session", required=True)
     declare.add_argument("--client", required=True)
     declare.add_argument("--machine", required=True)
+    declare.add_argument("--executor", action="store_true", help=argparse.SUPPRESS)
     declare.set_defaults(handler=command_declare)
+
+    remove = commands.add_parser("remove-executor")
+    remove.add_argument("role")
+    remove.add_argument("--route-id", required=True)
+    remove.add_argument("--machine", required=True)
+    remove.set_defaults(handler=lambda args: emit({
+        "status": vault.remove_executor(args.role, args.route_id, args.machine)
+    }))
 
     create = commands.add_parser("create", help="create a Beads task with role metadata")
     create.add_argument("title")

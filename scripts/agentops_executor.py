@@ -3,6 +3,8 @@
 
 import argparse
 import copy
+import fcntl
+from contextlib import contextmanager
 import json
 import os
 import re
@@ -1021,7 +1023,7 @@ def declare_executor_role(role, session):
         [
             ao, "role", "declare", role,
             "--session", session,
-            "--client", "claude-code",
+            "--client", "claude-code", "--executor",
             "--machine", socket.gethostname(),
         ],
         env={**os.environ, "AGENTOPS_ACTOR": actor},
@@ -1033,8 +1035,47 @@ def declare_executor_role(role, session):
         detail = (process.stderr or process.stdout or "role declaration failed").strip()
         raise ExecutorError("could not declare role %s: %s" % (role, detail[:500]))
 
+    try:
+        route_id = json.loads(process.stdout)["route_id"]
+        if not route_id:
+            raise ValueError
+        return route_id
+    except (KeyError, TypeError, ValueError) as exc:
+        raise ExecutorError("missing executor route ID") from exc
+
+
+@contextmanager
+def instance_record(role):
+    directory = os.path.join(executor_home(), "instances")
+    os.makedirs(directory, mode=0o700, exist_ok=True)
+    path = os.path.join(directory, profile_name(role).lower() + ".json")
+    with open(path + ".lock", "a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        yield path
+
+
+def command_remove(args):
+    with instance_record(args.name) as path:
+        if not os.path.isfile(path):
+            print("No local executor instance for %s" % args.name)
+            return 0
+        route = read_json_file(path, "executor instance").get("route_id")
+        if not route:
+            raise ExecutorError("missing executor route ID")
+        result = subprocess.run([
+            os.environ.get("AGENTOPS_AO_BIN", "ao"), "role-route", "remove-executor",
+            args.name, "--route-id", route, "--machine", socket.gethostname(),
+        ], capture_output=True, text=True)
+        if result.returncode:
+            raise ExecutorError("route removal failed; local instance retained")
+        os.unlink(path)
+        print("Removed local executor instance for %s" % args.name)
+        print(result.stdout.strip())
+    return 0
+
 
 def command_exec(args):
+    profile_name(args.name)
     session = text(args.session) or str(uuid.uuid4())
     command = claude_command()
     forwarded = list(args.claude_args)
@@ -1064,8 +1105,25 @@ def command_exec(args):
             time.sleep(0.1)
         if process.poll() is not None:
             return process.returncode
-        declare_executor_role(args.name, session)
-        return process.wait()
+        try:
+            with instance_record(args.name) as path:
+                route = declare_executor_role(args.name, session)
+                write_json_file(path, {"route_id": route})
+                inode = os.stat(path).st_ino
+            while True:
+                try:
+                    return process.wait(timeout=0.5)
+                except subprocess.TimeoutExpired:
+                    try:
+                        if os.stat(path).st_ino != inode:
+                            return process.wait()
+                    except FileNotFoundError:
+                        process.terminate()
+                        return process.wait()
+        except (ExecutorError, OSError):
+            process.terminate()
+            process.wait()
+            raise
     except FileNotFoundError as exc:
         raise ExecutorError("Claude executable not found: %s" % command[0]) from exc
     except PermissionError as exc:
@@ -1099,6 +1157,8 @@ def build_parser():
     doctor = commands.add_parser("doctor", help=argparse.SUPPRESS)
     doctor.add_argument("name")
 
+    remove = commands.add_parser("rm", aliases=["delete"], help="remove a local instance")
+    remove.add_argument("name", metavar="role")
     execute = commands.add_parser("exec", help="launch Claude directly")
     execute.add_argument("name")
     execute.add_argument("--target-dir", help="add an explicit target directory")
@@ -1160,6 +1220,7 @@ def main(argv=None):
         print(
             "Usage: ao executor exec <role> [--target-dir <path>] [--] [claude args...]\n"
             "\n"
+            "       ao executor rm|delete <role>  Remove only the local instance.\n"
             "Launch Claude in auto mode. The local CC Switch configuration selects\n"
             "the provider and model."
         )
@@ -1186,6 +1247,8 @@ def main(argv=None):
             return command_create(args)
         if args.command == "doctor":
             return command_doctor(args)
+        if args.command in ("rm", "delete"):
+            return command_remove(args)
         if args.command == "exec":
             return command_exec(args)
         raise ExecutorError("unknown executor command: %s" % args.command)

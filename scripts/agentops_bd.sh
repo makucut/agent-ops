@@ -149,7 +149,7 @@ Usage:
   agentops_bd.sh handoff inherit [...]
   agentops_bd.sh project register|current|list|message [...]
   agentops_bd.sh web [...]
-  agentops_bd.sh executor [...]
+  agentops_bd.sh executor rm|delete <role>
   agentops_bd.sh admin stats|config|workers|authority-route [...]
   Task show defaults to a brief summary; add --detail for full history.
   Task list defaults to open tasks; use --limit and --offset for pagination.

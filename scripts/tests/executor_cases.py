@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 EXECUTOR = os.path.join(ROOT, "scripts", "agentops_executor.py")
@@ -624,6 +625,37 @@ raise SystemExit(int(os.environ.get("FAKE_CLAUDE_EXEC_RC", "0")))
             MODULE.role_target_dir("qa"), "~/makucut-workspace/qa"
         )
         self.assertEqual(MODULE.role_target_dir("unknown"), "")
+
+    def test_remove_local_instance_preserves_preset_and_history(self):
+        os.mkdir(os.path.join(self.temp, ".beads"))
+        shutil.copytree(os.path.join(ROOT, "scripts"), os.path.join(self.temp, "scripts"))
+        self.env.update(AGENTOPS_ROLE="authority",
+                        AGENTOPS_AO_BIN=os.path.join(self.temp, "scripts", "agentops_bd.sh"),
+                        AGENTOPS_ROUTE_VAULT=os.path.join(self.temp, "vault.json"),
+                        AGENTOPS_EXECUTOR_TIMEOUT="0.1", AGENTOPS_ACTOR="executor-test")
+        write(self.claude, "#!/bin/sh\nexec sleep 30\n", 0o700)
+        record = os.path.join(self.executor_home, "instances", "qa.json")
+        with subprocess.Popen([sys.executable, EXECUTOR, "exec", "qa",
+                               "--target-dir", self.temp], env=self.env) as child:
+            try:
+                for _ in range(100):
+                    if os.path.exists(record) or child.poll() is not None:
+                        break
+                    time.sleep(0.05)
+                self.assertTrue(os.path.exists(record))
+                result = self.run_cli("rm", "qa")
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn("route_removed", result.stdout)
+                child.wait(timeout=3)
+                self.assertFalse(os.path.exists(record))
+                role = read_json(self.env["AGENTOPS_ROUTE_VAULT"])["role_routes"]["qa"]
+                self.assertNotIn("current", role)
+                self.assertEqual(len(role["history"]), 1)
+                self.assertTrue(MODULE.role_target_dir("qa"))
+                self.assertIn("No local", self.run_cli("delete", "qa").stdout)
+            finally:
+                if child.poll() is None:
+                    child.terminate()
 
     def test_wrapper_routes_without_actor_or_ssh(self):
         env = self.env.copy()

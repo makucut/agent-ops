@@ -4,6 +4,7 @@
 import json
 import os
 import pathlib
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -88,6 +89,17 @@ class RoleRouteCases(unittest.TestCase):
         self.assertEqual(result["metadata"]["ownerRole"], "qa")
         self.assertTrue(result["metadata"]["private"])
         self.assertIn("--description", self.bd_calls[0][0])
+
+    def test_executor_removal_preserves_replacement_and_manual_contacts(self):
+        old = vault.declare_role("qa", "old", "claude", "machine", executor=True)
+        with self.assertRaises(vault.VaultError):
+            vault.remove_executor("qa", old["route_id"], "other")
+        new = self.declare("qa", "replacement")
+        self.assertEqual(vault.remove_executor("qa", old["route_id"], "machine"),
+                         "route_unchanged")
+        with self.assertRaises(vault.VaultError):
+            vault.remove_executor("qa", new["route_id"], new["machine"])
+        self.assertEqual(vault.get_role_route("qa"), new)
 
     def test_bind_updates_beads_only_and_does_not_use_role_tasks(self):
         args = SimpleNamespace(task="ao-old", owner_role="ceo", worker_role="qa")
@@ -249,7 +261,10 @@ class RoleRouteCases(unittest.TestCase):
             "AGENTOPS_BD_BIN": str(fake),
             "AGENTOPS_ACTOR": "cli-synthetic",
         })
-        wrapper = str(ROOT / "scripts/agentops_bd.sh")
+        root = pathlib.Path(self.temp.name)
+        (root / ".beads").mkdir()
+        shutil.copytree(ROOT / "scripts", root / "scripts")
+        wrapper = str(root / "scripts/agentops_bd.sh")
         help_result = subprocess.run(
             [wrapper, "role-route", "--help"], env=env, text=True,
             capture_output=True, check=False,

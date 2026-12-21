@@ -132,13 +132,13 @@ to Claude executors. Claude dispatch skips tier selection and model probes.
 
 ```sh
 ao executor exec <role>
+ao executor rm <role>  # alias: delete. Stop the local instance and detach only its route.
 ao executor exec <role> --target-dir <project> -- --print "<task>"
 ```
 
-The executor declares the generated role session only after Claude remains
-running during startup. Each preset role has a default target directory, and
-`--target-dir` overrides it. If Claude exits during startup, no route is
-declared.
+After startup the executor records the local instance. `--target-dir` overrides
+the role default. Removal preserves role defaults, session history and newer
+declarations. Untracked sessions are left alone.
 
 Claude Code sessions routed through a local LLM proxy may show an auto mode
 classifier notice. The proxy must forward Claude's `anthropic-beta` header and
@@ -148,7 +148,6 @@ notice can remain and classifier requests may continue to be billed as token
 usage. After Claude's announced cutoff, checked actions may ask for approval or
 be denied. Use an explicit permission mode when the gateway cannot provide the
 required server-side checks.
-
 
 ## Receiving a task ID
 

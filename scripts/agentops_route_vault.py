@@ -247,7 +247,7 @@ def role_route_id(role):
     return "rr_" + hashlib.sha256(seed.encode("utf-8")).hexdigest()[:16]
 
 
-def declare_role(role, session, client, machine, actor=""):
+def declare_role(role, session, client, machine, actor="", executor=False):
     role = normalize_role(role)
     session = text(session)
     client = text(client)
@@ -267,9 +267,27 @@ def declare_role(role, session, client, machine, actor=""):
             "declared_at": now_utc(),
             "declared_by": text(actor),
         }
+        if executor:
+            current["executor"] = True
         record.setdefault("history", []).append(dict(current))
         record["current"] = current
         return dict(current)
+
+    return mutate_state(update)
+
+
+def remove_executor(role, route_id, machine):
+    role = normalize_role(role)
+
+    def update(data):
+        record = data["role_routes"].get(role) or {}
+        current = record.get("current") or {}
+        if current.get("route_id") != route_id:
+            return "route_unchanged"
+        if not current.get("executor") or current.get("machine") != machine:
+            raise VaultError("not a local executor instance")
+        del record["current"]
+        return "route_removed"
 
     return mutate_state(update)
 
