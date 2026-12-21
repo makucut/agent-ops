@@ -97,7 +97,8 @@ class WebAuthCases(unittest.TestCase):
         )
         self.ssh.chmod(0o755)
         self.env = os.environ.copy()
-        self.env.pop("AGENTOPS_CONFIG", None)
+        for name in ("AGENTOPS_CONFIG", "AGENTOPS_ACTOR", "AGENTOPS_ROLE", "AO_WORK_ROLE"):
+            self.env.pop(name, None)
         self.env.update(
             {
                 "PATH": str(self.bin) + os.pathsep + self.env["PATH"],
@@ -113,13 +114,21 @@ class WebAuthCases(unittest.TestCase):
     def tearDown(self):
         self.temp.cleanup()
 
-    def run_command(self, repository, args, actor="test-actor", input_bytes=None):
+    def clear_ssh_log(self):
+        for name in (self.ssh_log, self.ssh_stdin):
+            name.unlink(missing_ok=True)
+
+    def run_command(self, repository, args, actor="test-actor", input_bytes=None, role=None):
         env = self.env.copy()
         env["HOME"] = str(repository)
         if actor is None:
             env.pop("AGENTOPS_ACTOR", None)
         else:
             env["AGENTOPS_ACTOR"] = actor
+        if role is None:
+            env.pop("AGENTOPS_ROLE", None)
+        else:
+            env["AGENTOPS_ROLE"] = role
         return subprocess.run(
             [str(repository / "scripts" / "agentops_bd.sh"), *args],
             cwd=repository,
@@ -131,6 +140,7 @@ class WebAuthCases(unittest.TestCase):
         )
 
     def test_authority_register_revoke_and_actor_free_list(self):
+        self.clear_ssh_log()
         password = b"authority password"
         registered = self.run_command(
             self.authority,
@@ -168,8 +178,7 @@ class WebAuthCases(unittest.TestCase):
         self.assertIsNotNone(json.loads(revoked.stdout)["revoked_at"])
 
     def test_client_prompts_locally_and_routes_without_authority_login(self):
-        for name in (self.ssh_log, self.ssh_stdin):
-            name.unlink(missing_ok=True)
+        self.clear_ssh_log()
         password = b"local secret with spaces\n"
         result = self.run_command(
             self.client,
@@ -193,8 +202,7 @@ class WebAuthCases(unittest.TestCase):
         self.assertEqual(self.ssh_stdin.read_bytes(), b"local secret with spaces")
 
     def test_client_stdin_and_actor_free_list(self):
-        for name in (self.ssh_log, self.ssh_stdin):
-            name.unlink(missing_ok=True)
+        self.clear_ssh_log()
         password = b"stdin secret"
         result = self.run_command(
             self.client,
@@ -206,22 +214,44 @@ class WebAuthCases(unittest.TestCase):
         self.assertIn("'--stdin'", args)
         self.assertEqual(self.ssh_stdin.read_bytes(), password)
 
-        missing_actor = self.run_command(
+        self.clear_ssh_log()
+        fallback_actor = self.run_command(
             self.client,
             ["web", "access", "register", "--name", "x", "--project", "demo", "--stdin"],
             actor=None,
+            role=None,
             input_bytes=b"unused",
         )
-        self.assertEqual(missing_actor.returncode, 2)
+        self.assertEqual(fallback_actor.returncode, 0, fallback_actor.stderr.decode())
+        short_host = subprocess.check_output(["hostname", "-s"], text=True).strip()
+        self.assertIn(
+            "AGENTOPS_ACTOR='agent@%s'" % short_host,
+            self.ssh_log.read_text(encoding="utf-8"),
+        )
 
-        for name in (self.ssh_log, self.ssh_stdin):
-            name.unlink(missing_ok=True)
+        self.clear_ssh_log()
         listed = self.run_command(
-            self.client, ["web", "access", "list", "--json"], actor=None
+            self.client, ["web", "access", "list", "--json"], actor=None, role=None
         )
         self.assertEqual(listed.returncode, 0, listed.stderr.decode())
         args = self.ssh_log.read_text(encoding="utf-8")
         self.assertNotIn("AGENTOPS_ACTOR=", args)
+
+
+    def test_client_role_derived_actor_is_forwarded(self):
+        self.clear_ssh_log()
+        password = b"role secret"
+        result = self.run_command(
+            self.client,
+            ["web", "access", "register", "--name", "role", "--project", "demo", "--stdin"],
+            actor=None,
+            role="qa",
+            input_bytes=password,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr.decode())
+        args = self.ssh_log.read_text(encoding="utf-8")
+        self.assertIn("AGENTOPS_ACTOR='qa'", args)
+        self.assertEqual(self.ssh_stdin.read_bytes(), password)
 
 
 if __name__ == "__main__":
