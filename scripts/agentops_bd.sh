@@ -83,6 +83,11 @@ quote_arg() {
     escaped=$(printf '%s/' "$1" | sed "s/'/'\\''/g")
     printf "'%s'" "${escaped%/}"
 }
+role_command=${1:-}
+if [ "$role_command" = --authority ]; then role_command=${2:-}; fi
+case "$role_command" in
+    config|route-vault|route) ;; # These parsers own --role.
+    *)
 normalized_args=
 role_argument_value=
 for arg do
@@ -102,6 +107,8 @@ for arg do
     esac
 done
 eval "set --$normalized_args"
+    ;;
+esac
 
 # Environment overrides are useful for diagnostics and isolated tests.
 role=${AGENTOPS_ROLE:-$role}
