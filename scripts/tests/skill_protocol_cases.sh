@@ -92,8 +92,8 @@ contains "$BASE_SKILL" 'ao role declare' 'agent-ops lacks declarative role repla
 excludes "$BASE_SKILL" 'ao handoff-inherit' 'agent-ops recommends historical inheritance'
 contains "$BASE_SKILL" '### Multi-project coordination' \
   'agent-ops lacks multi-project coordination'
-contains "$BASE_SKILL" 'There is no subtask-level inheritance' \
-  'agent-ops permits subtask-level inheritance'
+contains "$BASE_SKILL" 'Subtasks keep their own role routes' \
+  'agent-ops lacks subtask role route guidance'
 contains "$BASE_SKILL" 'Three-party session' 'agent-ops lacks the three-party session'
 contains "$BASE_SKILL" 'BRIEF' 'agent-ops lacks the human briefing convention'
 contains "$BASE_SKILL" '## Executor profiles' \
