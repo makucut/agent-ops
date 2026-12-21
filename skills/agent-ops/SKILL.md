@@ -127,6 +127,9 @@ administer projects.
 ## Executor profiles
 
 `ao executor` launches a role-scoped Claude Code session from installed local resources.
+The profile name is the role name. `executor exec <role>` creates or reuses a
+real Claude session ID, passes it to Claude, and declares the current role
+route. Later `ao task send --to <role>` resolves that saved session.
 
 ```sh
 ao executor inventory refresh

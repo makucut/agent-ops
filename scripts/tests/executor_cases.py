@@ -167,8 +167,10 @@ class ExecutorCases(unittest.TestCase):
         self.exec_log = os.path.join(self.logs, "exec.json")
         self.npx = os.path.join(self.bin, "npx")
         self.claude = os.path.join(self.bin, "claude")
+        self.ao = os.path.join(self.bin, "ao")
         self.make_fake_npx()
         self.make_fake_claude()
+        write(self.ao, "#!/bin/sh\nexit 0\n", mode=0o700)
 
         self.presets = os.path.join(self.temp, "presets.json")
         shutil.copyfile(
@@ -185,6 +187,7 @@ class ExecutorCases(unittest.TestCase):
                 "AGENTOPS_EXECUTOR_AUTH_SETTINGS": self.auth_settings,
                 "AGENTOPS_NPX_BIN": self.npx,
                 "AGENTOPS_CLAUDE_BIN": self.claude,
+                "AGENTOPS_AO_BIN": self.ao,
                 "AGENTOPS_NOW": "2026-12-08T12:00:00Z",
                 "AGENTOPS_EXECUTOR_TIMEOUT": "5",
                 "FAKE_NPX_LOG": self.npx_log,
@@ -586,8 +589,10 @@ raise SystemExit(int(os.environ.get("FAKE_CLAUDE_EXEC_RC", "0")))
             args[args.index("--plugin-dir") + 1], self.plugin_path
         )
         self.assertEqual(args[args.index("--add-dir") + 1], target)
-        self.assertNotIn("--session", args)
-        self.assertNotIn("agent-ops-worker-session", args)
+        self.assertIn("--session-id", args)
+        self.assertEqual(
+            args[args.index("--session-id") + 1], "agent-ops-worker-session"
+        )
         self.assertEqual(args[-2:], ["--print", "hello"])
         self.assertNotIn("--dangerously-skip-permissions", args)
         self.assertTrue(record["auth_identity_present"])

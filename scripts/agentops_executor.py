@@ -11,6 +11,8 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import uuid
+import socket
 from datetime import datetime, timezone
 
 from agentops_worker_tiers import (
@@ -984,6 +986,28 @@ def exec_command(profile, manifest):
     return command, config_dir, workspace
 
 
+def declare_executor_role(role, session):
+    actor = text(os.environ.get("AGENTOPS_ACTOR"))
+    if not actor:
+        actor = "executor-%s-%s" % (profile_name(role), socket.gethostname())
+    ao = os.environ.get("AGENTOPS_AO_BIN", "ao")
+    process = subprocess.run(
+        [
+            ao, "role", "declare", role,
+            "--session", session,
+            "--client", "claude-code",
+            "--machine", socket.gethostname(),
+        ],
+        env={**os.environ, "AGENTOPS_ACTOR": actor},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if process.returncode != 0:
+        detail = (process.stderr or process.stdout or "role declaration failed").strip()
+        raise ExecutorError("could not declare role %s: %s" % (role, detail[:500]))
+
+
 def tier_launch_args(tier, model=""):
     tier = text(tier).lower()
     if not tier:
@@ -1017,7 +1041,19 @@ def command_exec(args):
             % (", ".join(errors), args.name)
         )
 
+    session = text(args.session) or str(uuid.uuid4())
     command, config_dir, workspace = exec_command(profile, manifest)
+    forwarded = list(args.claude_args)
+    if forwarded and forwarded[0] == "--":
+        forwarded = forwarded[1:]
+    has_session_flag = any(
+        value in ("--session-id", "--resume", "--continue") or
+        value.startswith(("--session-id=", "--resume="))
+        for value in forwarded
+    )
+    if not has_session_flag:
+        command.extend(["--session-id", session])
+    declare_executor_role(args.name, session)
     command.extend(tier_launch_args(args.tier, args.model))
     workspace = configured_workdir(workspace)
     if args.target_dir:
@@ -1026,9 +1062,6 @@ def command_exec(args):
             raise ExecutorError("target directory not found: %s" % target)
         command.extend(["--add-dir", target])
 
-    forwarded = list(args.claude_args)
-    if forwarded and forwarded[0] == "--":
-        forwarded = forwarded[1:]
     command.extend(forwarded)
 
     env = launch_environment(manifest)
