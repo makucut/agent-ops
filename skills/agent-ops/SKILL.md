@@ -123,26 +123,19 @@ profile for board, claim, and comment. Comments on visible tasks are public.
 External access cannot close, release, submit a result, dispatch, or
 administer projects.
 
-## Executor profiles
+## Direct Claude executor
 
-`ao executor` launches a role-scoped Claude Code session from installed local resources.
-The profile name is the role name. `executor exec <role>` creates or reuses a
-real Claude session ID, passes it to Claude, and declares the current role
-route. Later `ao task send --to <role>` resolves that saved session.
+`ao executor exec` launches Claude directly for a role. It does not create a
+profile and it does not pass a model or tier. Provider and model selection stay
+with the local CC Switch configuration.
 
 ```sh
-ao executor inventory refresh
-ao executor presets list
-ao executor create <name> --preset <preset>
-ao executor doctor <name>
-ao executor exec <role> --target-dir <project> --tier high
+ao executor exec <role> --target-dir <project>
 ao executor exec <role> --target-dir <project> -- --print "<task>"
 ```
 
-`executor exec` is interactive by default. Add `-- --print "<task>"` for a
-non-interactive instruction. The `--` separates executor options from Claude
-arguments. A default target directory saved at profile creation is used when
-`--target-dir` is omitted, and a later `--target-dir` overrides it.
+The executor declares the generated role session only after Claude remains
+running during startup. If Claude exits during startup, no route is declared.
 
 Claude Code sessions routed through a local LLM proxy may show an auto mode
 classifier notice. The proxy must forward Claude's `anthropic-beta` header and
@@ -153,11 +146,6 @@ usage. After Claude's announced cutoff, checked actions may ask for approval or
 be denied. Use an explicit permission mode when the gateway cannot provide the
 required server-side checks.
 
-Preset references fail closed. Every profile includes `agent-ops` and
-`agent-worker`. Coordinators choose a profile and `low|high|max` tier, never a
-provider model. The local tier map resolves models, and `ao workers check` caches
-a minimal probe. Exec starts in a neutral workspace and inventory output redacts
-secrets. Never bypass permissions or install from a preset.
 
 ## Receiving a task ID
 

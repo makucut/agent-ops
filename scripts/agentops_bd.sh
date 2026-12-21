@@ -133,11 +133,7 @@ Usage:
   agentops_bd.sh reply <issue-id> --message <text>|--stdin [--session <id>]
   agentops_bd.sh config [--role coordinator|worker] [...]
   agentops_bd.sh workers list|add|enable|disable [...]
-  agentops_bd.sh executor inventory refresh|show
-  agentops_bd.sh executor presets list
-  agentops_bd.sh executor create <name> --preset <preset>
-  agentops_bd.sh executor doctor <name>
-  agentops_bd.sh executor exec <name> [--target-dir <path>] [--] [claude args...]
+  agentops_bd.sh executor exec <role> [--target-dir <path>] [--] [claude args...]
   agentops_bd.sh notify <issue-id> --to coordinator|worker|reviewer
   agentops_bd.sh project register|current|list|inherit [...]
   agentops_bd.sh project message <project> --text <text> [--dry-run] [--json]

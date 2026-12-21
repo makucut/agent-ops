@@ -43,8 +43,8 @@ notification. Board comments need no handshake or live session.
 
 Before replacing a disconnected role session, refresh the role description and
 task progress, then declare the new session for the same role. The latest role
-declaration replaces the current route. `ao-dev executor exec <role>` creates a
-temporary replacement when needed.
+declaration replaces the current route. `ao-dev executor exec <role>` launches
+a temporary direct Claude session when needed.
 See [current limits](ROADMAP.md#coordination-model) and [first use](FIRST_RUN.md).
 
 ## Install

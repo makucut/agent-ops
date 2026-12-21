@@ -554,15 +554,9 @@ raise SystemExit(int(os.environ.get("FAKE_CLAUDE_EXEC_RC", "0")))
         self.assertNotEqual(claude.returncode, 0)
         self.assertIn("FAIL Claude executable", claude.stdout)
 
-    def test_exec_builds_isolated_command(self):
-        self.refresh()
-        self.write_custom_presets()
-        profile = self.create_custom()
+    def test_exec_builds_direct_command(self):
         target = os.path.join(self.temp, "target")
         os.makedirs(target)
-        neutral = os.path.join(self.temp, "neutral")
-        os.makedirs(neutral)
-        self.env["AGENTOPS_EXECUTOR_WORKDIR"] = neutral
         process = self.run_cli(
             "exec",
             "front-worker",
@@ -577,32 +571,15 @@ raise SystemExit(int(os.environ.get("FAKE_CLAUDE_EXEC_RC", "0")))
         self.assertEqual(process.returncode, 0, process.stderr)
         record = read_json(self.exec_log)
         args = record["args"]
-        self.assertEqual(args[0], "--mcp-config")
-        self.assertIn("--strict-mcp-config", args)
-        self.assertIn("--setting-sources", args)
-        self.assertEqual(args[args.index("--setting-sources") + 1], "user")
-        self.assertEqual(
-            args[args.index("--settings") + 1],
-            os.path.join(profile, "claude-config", "settings.json"),
-        )
-        self.assertEqual(
-            args[args.index("--plugin-dir") + 1], self.plugin_path
-        )
-        self.assertEqual(args[args.index("--add-dir") + 1], target)
         self.assertIn("--session-id", args)
         self.assertEqual(
             args[args.index("--session-id") + 1], "agent-ops-worker-session"
         )
         self.assertEqual(args[-2:], ["--print", "hello"])
         self.assertNotIn("--dangerously-skip-permissions", args)
-        self.assertTrue(record["auth_identity_present"])
-        self.assertTrue(record["base_url_present"])
-        self.assertEqual(
-            record["config_dir"], os.path.join(profile, "claude-config")
-        )
         self.assertEqual(
             os.path.realpath(record["cwd"]),
-            os.path.realpath(neutral),
+            os.path.realpath(target),
         )
 
     def test_create_stores_default_target_directory(self):
@@ -617,36 +594,18 @@ raise SystemExit(int(os.environ.get("FAKE_CLAUDE_EXEC_RC", "0")))
         manifest = read_json(os.path.join(self.profiles, "default-target", "manifest.json"))
         self.assertEqual(manifest["default_target_dir"], os.path.abspath(target))
 
-    def test_exec_tier_adds_model_and_effort(self):
-        self.refresh()
-        self.write_custom_presets()
-        self.create_custom()
-        tiers = os.path.join(self.temp, "worker-tiers.json")
-        write_json(
-            tiers,
-            {
-                "tiers": {
-                    "low": ["glm-5"],
-                    "high": ["deepseek-v4.1-flash", "glm-5.3-flash"],
-                    "max": ["glm-5.4"],
-                },
-                "workers": {},
-            },
-        )
-        self.env["AGENTOPS_WORKERS_CONFIG"] = tiers
+    def test_exec_does_not_add_model_or_effort(self):
         process = self.run_cli(
             "exec",
             "front-worker",
-            "--tier",
-            "high",
             "--",
             "--print",
             "hello",
         )
         self.assertEqual(process.returncode, 0, process.stderr)
         args = read_json(self.exec_log)["args"]
-        self.assertEqual(args[args.index("--model") + 1], "deepseek-v4.1-flash")
-        self.assertEqual(args[args.index("--effort") + 1], "high")
+        self.assertNotIn("--model", args)
+        self.assertNotIn("--effort", args)
         self.assertEqual(args[-2:], ["--print", "hello"])
 
     def test_wrapper_routes_without_actor_or_ssh(self):
@@ -665,7 +624,9 @@ raise SystemExit(int(os.environ.get("FAKE_CLAUDE_EXEC_RC", "0")))
             check=False,
         )
         self.assertEqual(process.returncode, 0, process.stderr)
-        self.assertIn("inventory", process.stdout)
+        self.assertIn("exec", process.stdout)
+        self.assertNotIn("create", process.stdout)
+        self.assertNotIn("profile", process.stdout)
 
         help_process = subprocess.run(
             [WRAPPER, "--help"],
@@ -676,7 +637,7 @@ raise SystemExit(int(os.environ.get("FAKE_CLAUDE_EXEC_RC", "0")))
             check=False,
         )
         self.assertEqual(help_process.returncode, 0, help_process.stderr)
-        self.assertIn("executor inventory refresh|show", help_process.stdout)
+        self.assertIn("executor exec <role>", help_process.stdout)
 
 
 if __name__ == "__main__":

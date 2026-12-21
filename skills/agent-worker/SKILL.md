@@ -44,10 +44,9 @@ ao task comment ao-subtask --stdin
 
 Use the `handoff result` template in `agent-ops`. At minimum, report `task`, `actor`, `status`, `files`, a command containing `rc=`, and concise notes. A successful claim or other task-state change acknowledges an agent-to-agent task ID; a queued message does not.
 
-Claude executor profiles always include `agent-ops` and `agent-worker`. The
-coordinator chooses the capability profile and `low|high|max` tier; the local
-worker config resolves the actual model. Do not ask the coordinator for a model
-name.
+The executor launches Claude directly with the current local configuration. It
+does not create a profile or choose a model. Provider and model selection remain
+with the local CC Switch configuration.
 
 If a task is ambiguous, underscoped, blocked by access, or outside the allow
 scope, do not guess. Write a blocked comment or ask the owner before proceeding.

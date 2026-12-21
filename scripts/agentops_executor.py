@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Manage isolated Claude Code executor profiles."""
+"""Launch Claude Code directly for an Agent Ops role."""
 
 import argparse
 import copy
@@ -13,6 +13,7 @@ import sys
 import tempfile
 import uuid
 import socket
+import time
 from datetime import datetime, timezone
 
 from agentops_worker_tiers import (
@@ -1039,17 +1040,8 @@ def launch_environment(manifest):
 
 
 def command_exec(args):
-    profile, manifest = manifest_for(args.name)
-    checks = diagnose_profile(args.name)
-    errors = [label for label, passed, _detail in checks if not passed]
-    if errors:
-        raise ExecutorError(
-            "profile is not ready: %s (run ao executor doctor %s)"
-            % (", ".join(errors), args.name)
-        )
-
     session = text(args.session) or str(uuid.uuid4())
-    command, config_dir, workspace = exec_command(profile, manifest)
+    command = claude_command()
     forwarded = list(args.claude_args)
     if forwarded and forwarded[0] == "--":
         forwarded = forwarded[1:]
@@ -1060,61 +1052,57 @@ def command_exec(args):
     )
     if not has_session_flag:
         command.extend(["--session-id", session])
-    declare_executor_role(args.name, session)
-    command.extend(tier_launch_args(args.tier, args.model))
-    selected_target = args.target_dir or text(manifest.get("default_target_dir"))
-    workspace = configured_workdir(selected_target or workspace)
-    if selected_target:
-        target = os.path.abspath(os.path.expanduser(selected_target))
-        if args.target_dir and not os.path.isdir(target):
-            raise ExecutorError("target directory not found: %s" % target)
-        command.extend(["--add-dir", target])
+    selected_target = text(args.target_dir)
+    workspace = os.path.abspath(os.path.expanduser(selected_target or os.getcwd()))
+    if not os.path.isdir(workspace):
+        raise ExecutorError("target directory not found: %s" % workspace)
 
     command.extend(forwarded)
-
-    env = launch_environment(manifest)
-    env["CLAUDE_CONFIG_DIR"] = config_dir
     try:
-        process = subprocess.run(command, cwd=workspace, env=env, check=False)
+        process = subprocess.Popen(command, cwd=workspace)
+        deadline = time.monotonic() + min(process_timeout(), 5.0)
+        while process.poll() is None and time.monotonic() < deadline:
+            time.sleep(0.1)
+        if process.poll() is not None:
+            return process.returncode
+        declare_executor_role(args.name, session)
+        return process.wait()
     except FileNotFoundError as exc:
         raise ExecutorError("Claude executable not found: %s" % command[0]) from exc
     except PermissionError as exc:
         raise ExecutorError("Claude executable is not runnable: %s" % command[0]) from exc
     except KeyboardInterrupt:
         return 130
-    return process.returncode
 
 
 def build_parser():
     parser = argparse.ArgumentParser(
         prog="ao executor",
-        description="Manage isolated Claude Code executor profiles.",
+        description="Launch Claude Code directly for an Agent Ops role.",
     )
-    commands = parser.add_subparsers(dest="command")
+    commands = parser.add_subparsers(dest="command", metavar="exec")
 
-    inventory = commands.add_parser("inventory", help="refresh or show local resources")
+    inventory = commands.add_parser("inventory", help=argparse.SUPPRESS)
     inventory_commands = inventory.add_subparsers(dest="inventory_command")
     inventory_commands.add_parser("refresh", help="scan installed resources")
     inventory_commands.add_parser("show", help="print the current inventory")
 
-    presets = commands.add_parser("presets", help="inspect curated presets")
+    presets = commands.add_parser("presets", help=argparse.SUPPRESS)
     preset_commands = presets.add_subparsers(dest="presets_command")
     preset_list = preset_commands.add_parser("list", help="list curated presets")
     preset_list.add_argument("--json", action="store_true", help="print preset JSON")
 
-    create = commands.add_parser("create", help="create an isolated profile")
+    create = commands.add_parser("create", help=argparse.SUPPRESS)
     create.add_argument("name")
     create.add_argument("--preset", required=True)
     create.add_argument("--target-dir", help="default project directory for exec")
 
-    doctor = commands.add_parser("doctor", help="verify a profile")
+    doctor = commands.add_parser("doctor", help=argparse.SUPPRESS)
     doctor.add_argument("name")
 
-    execute = commands.add_parser("exec", help="launch Claude with a profile")
+    execute = commands.add_parser("exec", help="launch Claude directly")
     execute.add_argument("name")
     execute.add_argument("--target-dir", help="add an explicit target directory")
-    execute.add_argument("--tier", choices=("low", "high", "max"), default="")
-    execute.add_argument("--model", default="")
     execute.add_argument("claude_args", nargs=argparse.REMAINDER)
     return parser
 
@@ -1133,8 +1121,6 @@ def parse_cli_args(parser, argv):
         name=argv[1],
         target_dir=None,
         session=None,
-        tier="",
-        model="",
         claude_args=[],
     )
     index = 2
@@ -1163,26 +1149,6 @@ def parse_cli_args(parser, argv):
             args.session = value.split("=", 1)[1]
             index += 1
             continue
-        if value == "--tier":
-            if index + 1 >= len(argv):
-                raise ExecutorError("--tier requires a value")
-            args.tier = argv[index + 1]
-            index += 2
-            continue
-        if value.startswith("--tier="):
-            args.tier = value.split("=", 1)[1]
-            index += 1
-            continue
-        if value == "--model":
-            if index + 1 >= len(argv):
-                raise ExecutorError("--model requires a value")
-            args.model = argv[index + 1]
-            index += 2
-            continue
-        if value.startswith("--model="):
-            args.model = value.split("=", 1)[1]
-            index += 1
-            continue
         args.claude_args = list(argv[index:])
         return args
     return args
@@ -1191,6 +1157,14 @@ def parse_cli_args(parser, argv):
 def main(argv=None):
     parser = build_parser()
     values = list(sys.argv[1:] if argv is None else argv)
+    if values in (["-h"], ["--help"]):
+        print(
+            "Usage: ao executor exec <role> [--target-dir <path>] [--] [claude args...]\n"
+            "\n"
+            "Launch Claude directly. The local CC Switch configuration selects\n"
+            "the provider and model."
+        )
+        return 0
     try:
         args = parse_cli_args(parser, values)
     except ExecutorError as exc:

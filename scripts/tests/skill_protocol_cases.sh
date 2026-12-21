@@ -25,7 +25,7 @@ contains() { # file phrase label
 }
 
 excludes() { # file phrase label
-  if grep -Fq "$2" "$1"; then
+  if grep -Fq -- "$2" "$1"; then
     fail "$3"
   fi
 }
@@ -96,12 +96,12 @@ contains "$BASE_SKILL" 'Subtasks keep their own role routes' \
   'agent-ops lacks subtask role route guidance'
 contains "$BASE_SKILL" 'Three-party session' 'agent-ops lacks the three-party session'
 contains "$BASE_SKILL" 'BRIEF' 'agent-ops lacks the human briefing convention'
-contains "$BASE_SKILL" '## Executor profiles' \
-  'agent-ops lacks executor profiles'
-contains "$BASE_SKILL" 'ao executor inventory refresh' \
-  'agent-ops lacks executor inventory'
-contains "$BASE_SKILL" 'fail closed' \
-  'agent-ops lacks executor fail-closed boundary'
+contains "$BASE_SKILL" '## Direct Claude executor' \
+  'agent-ops lacks direct Claude executor guidance'
+contains "$BASE_SKILL" 'ao executor exec <role>' \
+  'agent-ops lacks direct executor command'
+contains "$BASE_SKILL" 'does not pass a model or tier' \
+  'agent-ops lacks no-model executor boundary'
 contains "$BASE_SKILL" '| Initiator / coordinator |' \
   'agent-ops lacks three-party role mapping'
 contains "$BASE_SKILL" 'never requires release' \
@@ -190,10 +190,8 @@ contains "$DISPATCH_SKILL" '| Initiator / coordinator |' \
   'agent-dispatch lacks three-party role mapping'
 contains "$DISPATCH_SKILL" 'not ask for release because a lease expired' \
   'agent-dispatch lacks lease guidance'
-contains "$DISPATCH_SKILL" '`--model` is an explicit override' \
-  'agent-dispatch lacks explicit model override guidance'
-contains "$DISPATCH_SKILL" 'overrides the tier priority list' \
-  'agent-dispatch lacks model-over-tier guidance'
+contains "$DISPATCH_SKILL" 'ao-dev executor exec <role> --target-dir <path>' \
+  'agent-dispatch lacks direct executor guidance'
 contains "$DISPATCH_SKILL" 'supports `{session}` in worker commands' \
   'agent-dispatch lacks worker command session guidance'
 contains "$DISPATCH_SKILL" 'records the supplied text as board explanation first' \
@@ -202,8 +200,8 @@ contains "$DISPATCH_SKILL" 'multiline content use `--stdin`' \
   'agent-dispatch lacks multiline reply guidance'
 contains "$DISPATCH_SKILL" '## Dispatch flow' 'agent-dispatch lacks dispatch flow'
 contains "$DISPATCH_SKILL" '## Dispatch Strategy' 'agent-dispatch lacks dispatch strategy'
-contains "$DISPATCH_SKILL" '--profile <profile> --tier <tier>' \
-  'agent-dispatch lacks profile dispatch guidance'
+excludes "$DISPATCH_SKILL" '--profile <profile> --tier <tier>' \
+  'agent-dispatch retains profile dispatch guidance'
 for strategy in 'Private task' 'External task' 'Urgent execution' 'Awareness-only'; do
   contains "$DISPATCH_SKILL" "$strategy" "agent-dispatch lacks strategy: $strategy"
 done

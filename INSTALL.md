@@ -221,7 +221,7 @@ Ask before updating. Review the release notes in
 - All task operations use `ao`, never bare `bd`.
 - The authority owns `.beads`; clients never create a local task database.
 - Raw session routes stay in the authority route vault.
-- Executor inventory and profiles are machine-local and never committed.
+- Executor state is machine-local and never committed.
 - `TASKS.md` is generated and is not shared state.
 - A project message is handshake evidence, not human authorization.
 - A human closure request takes precedence after the required close record is

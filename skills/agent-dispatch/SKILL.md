@@ -160,7 +160,7 @@ Use when: the coordinator can complete the work itself or with an internal subag
 Use when work requires another machine, browser/GUI, design tooling, research tools, or an isolated external CLI worker such as Claude Code or Antigravity.
 - Create as `kind=task` or `kind=subtask` under a human `main` task
 - Write a clear `handoff dispatch` comment with allow scope and acceptance criteria
-- Choose a capability profile and `low|high|max` tier; `--model` is an explicit override.
+- Use `ao-dev executor exec <role> --target-dir <path>` for a temporary local role session. It does not create a profile or pass a model.
 - AO warns on model/tier or health mismatches, still dispatches, and supports `{session}` in worker commands.
 - Send task ID to the external worker
 - These tasks are typically independent and do not require immediate feedback
@@ -196,7 +196,7 @@ CLI workers only.
 
 `ao task send <task-id> --to <role>` works when the recipient has an authority route. Omitting `--to` targets `coordinator`. `ao task reply` chooses the opposite owner/worker route automatically.
 Raw session IDs are never part of the public task metadata.
-For external work, use `ao dispatch <task> --worker <model/client@machine>`, or `--profile <profile> --tier <tier>` for Claude profiles; `--model` overrides the tier priority list.
+For external work, use `ao dispatch <task> --worker <model/client@machine>`. For a temporary local Claude role, use `ao-dev executor exec <role> --target-dir <path>`. The executor leaves provider and model selection to the local CC Switch configuration.
 Antigravity workers use `client=antigravity` and AO supplies `--conversation`. Native Codex
 subagents are not registered in the external worker catalog.
 
