@@ -46,11 +46,21 @@ class OfflineDigestCases(unittest.TestCase):
 
     def test_debug_mode_runs_exactly_three_checks(self):
         digest.offline(self.path, "kaka@example.com", debug=True)
+        sent = []
         with mock.patch.object(digest, "collect_events", return_value=[]):
-            for expected in (2, 1, 0):
-                result = digest.send_digest(self.path, "unused", lambda *a, **k: None)
-                self.assertEqual(result, "no-new-events: no digest sent")
+            for index, expected in enumerate((2, 1, 0), start=1):
+                self.now.stop()
+                self.now = mock.patch.dict(
+                    digest.os.environ,
+                    {"AGENTOPS_NOW": f"2026-12-20T04:{index * 3:02d}:00Z"},
+                )
+                self.now.start()
+                result = digest.send_digest(
+                    self.path, "unused", lambda body, **kwargs: sent.append(body)
+                )
+                self.assertEqual(result, "sent: 1 event(s)")
                 self.assertEqual(digest.load_state(self.path)["debug_remaining"], expected)
+            self.assertEqual(len(sent), 3)
             self.assertEqual(
                 digest.send_digest(self.path, "unused", lambda *a, **k: None),
                 "debug: checks complete",

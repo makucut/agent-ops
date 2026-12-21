@@ -307,6 +307,15 @@ def send_digest(
         if remaining:
             state["debug_remaining"] = remaining - 1
             save_state(path, state)
+            if not events:
+                events = [{
+                    "key": "debug@%s" % now_text(),
+                    "task": "offline-debug",
+                    "status": "debug",
+                    "summary": "本次检查无新增任务，用于验证 SMTP 和摘要链路",
+                    "pending": "否",
+                    "updated_at": now_text(),
+                }]
         if not events:
             return "no-new-events: no digest sent"
         pending = {
