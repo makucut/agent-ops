@@ -9,6 +9,7 @@ import importlib.util
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -208,7 +209,7 @@ def digest_message(recipient: str, events: list[dict[str, str]]) -> str:
     lines = [
         "Agent Ops 离线摘要",
         "",
-        "以下内容是脱敏后的新增任务更新。发送成功仅表示 SMTP 接受。",
+        "发送成功仅表示 SMTP 接受邮件，不能证明协调人已收到。",
         "",
     ]
     for event in events:
@@ -225,10 +226,46 @@ def digest_message(recipient: str, events: list[dict[str, str]]) -> str:
     return message.as_string()
 
 
+ROOT = Path(__file__).resolve().parents[1]
+WRAPPER = ROOT / "scripts/agentops_bd.sh"
+
+
+def authority_command(argv: list[str]) -> list[str] | None:
+    config = Path.home() / ".config/agent-ops/agentops.conf"
+    if not os.access(config, os.R_OK):
+        config = ROOT / "config/agentops.conf"
+    if os.environ.get("AGENTOPS_CONFIG"):
+        config = Path(os.environ["AGENTOPS_CONFIG"])
+    values = {}
+    if config.is_file():
+        for line in config.read_text().splitlines():
+            key, sep, value = line.partition("=")
+            if sep:
+                values[key.strip()] = value.strip()
+    host = os.getenv("AGENTOPS_SSH_HOST") or values.get("ssh_host")
+    repo = os.getenv("AGENTOPS_SSH_REPO") or values.get("remote_repo") or "~/agent-ops"
+    role = os.getenv("AGENTOPS_ROLE") or values.get("role")
+    if role == "authority" or (not role and not host and (ROOT / ".beads").is_dir()):
+        if not (ROOT / ".beads").is_dir():
+            raise DigestError("missing authority checkout")
+        return None
+    if not host:
+        raise DigestError("set ssh_host in AO config")
+    directory = shlex.quote(repo)
+    for prefix in ("~/", "$HOME/"):
+        if repo.startswith(prefix):
+            directory = '"$HOME"/' + shlex.quote(repo[len(prefix):])
+    command = "cd %s && exec %s" % (
+        directory, shlex.join(["python3", "scripts/agentops_offline_digest.py", *argv])
+    )
+    return ["ssh", "-T", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes",
+            "-o", "ConnectTimeout=8", "--", host, command]
+
+
 def load_dev_viewer_sender() -> Callable[..., None]:
     configured = os.environ.get("DEV_VIEWER_MANAGER", "").strip()
     if not configured:
-        raise DigestError("set DEV_VIEWER_MANAGER to the existing dev-viewer SMTP manager")
+        configured = "~/cube/makucut-current/ops/mac-local/manage-test-viewer.py"
     module_path = Path(configured).expanduser()
     if not module_path.is_file():
         raise DigestError("dev-viewer SMTP manager is unavailable")
@@ -236,6 +273,7 @@ def load_dev_viewer_sender() -> Callable[..., None]:
     if spec is None or spec.loader is None:
         raise DigestError("dev-viewer SMTP manager is unavailable")
     module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
     spec.loader.exec_module(module)
     sender = getattr(module, "send_email", None)
     if not callable(sender):
@@ -280,7 +318,7 @@ def online(path: Path) -> dict[str, Any]:
 def send_digest(
     path: Path,
     ao_bin: str,
-    sender: Callable[..., None],
+    sender: Callable[..., None] | None,
     recipient: str = "",
     interval: int | None = None,
     dry_run: bool = False,
@@ -306,7 +344,6 @@ def send_digest(
         )
         if remaining:
             state["debug_remaining"] = remaining - 1
-            save_state(path, state)
             if not events:
                 events = [{
                     "key": "debug@%s" % now_text(),
@@ -325,11 +362,14 @@ def send_digest(
             "created_at": now_text(),
         }
         state["pending"] = pending
-        save_state(path, state)
+        if not dry_run:
+            save_state(path, state)
     body = digest_message(target, pending["events"])
     if dry_run:
         return body
     try:
+        if sender is None:
+            sender = load_dev_viewer_sender()
         sender(body, to=target, smtp_url=None, smtp_credential_file=None)
     except Exception as exc:  # sender errors must leave pending state intact
         raise DigestError("SMTP send failed; pending digest retained") from exc
@@ -349,13 +389,26 @@ def send_digest(
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="agentops_offline_digest")
     parser.add_argument("--state-file", type=Path, default=DEFAULT_STATE)
-    parser.add_argument("--ao-bin", default=os.environ.get("AGENTOPS_AO_BIN", "ao"))
+    parser.add_argument("--ao-bin", default=os.environ.get("AGENTOPS_AO_BIN") or str(WRAPPER))
     parser.add_argument("--to", default=os.environ.get("AGENTOPS_DIGEST_TO", ""))
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--debug", action="store_true", help="check every 3 minutes for exactly 3 checks")
     parser.add_argument("command", choices=("status", "offline", "online", "send"))
+    parser.add_argument("--authority", action="store_true", help=argparse.SUPPRESS)
+    argv = list(sys.argv[1:] if argv is None else argv)
     args = parser.parse_args(argv)
     try:
+        if args.authority:
+            if not (ROOT / ".beads").is_dir() or subprocess.check_output(
+                [str(WRAPPER), "role"], text=True
+            ).strip() != "authority":
+                raise DigestError("remote_repo is not an AO authority")
+        else:
+            if args.to and not any(a == "--to" or a.startswith("--to=") for a in argv):
+                argv.extend(["--to", args.to])
+            remote = authority_command(["--authority", *argv])
+            if remote:
+                return subprocess.run(remote, check=False).returncode
         if args.command == "status":
             print(json.dumps(load_state(args.state_file), ensure_ascii=True, sort_keys=True))
         elif args.command == "offline":
@@ -363,9 +416,11 @@ def main(argv: list[str] | None = None) -> int:
         elif args.command == "online":
             print(json.dumps(online(args.state_file), ensure_ascii=True, sort_keys=True))
         else:
-            sender = (lambda *_args, **_kwargs: None) if args.dry_run else load_dev_viewer_sender()
-            print(send_digest(args.state_file, args.ao_bin, sender, args.to, dry_run=args.dry_run))
+            print(send_digest(args.state_file, args.ao_bin, None, args.to, dry_run=args.dry_run))
         return 0
+    except (OSError, subprocess.SubprocessError):
+        print("offline digest: authority unavailable", file=sys.stderr)
+        return 2
     except DigestError as exc:
         print("offline digest: %s" % exc, file=sys.stderr)
         return 2

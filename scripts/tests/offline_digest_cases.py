@@ -33,6 +33,27 @@ class OfflineDigestCases(unittest.TestCase):
         state = digest.online(self.path)
         self.assertEqual(state["status"], "online")
 
+    def test_client_forwards_all_commands_without_local_state(self):
+        config = self.path.with_name("ao.conf")
+        config.write_text("role=coordinator\nssh_host=demo\nremote_repo=~/my repo\n")
+        with mock.patch.dict(digest.os.environ, {"AGENTOPS_CONFIG": str(config)}, clear=True), mock.patch.object(digest.subprocess, "run") as run:
+            run.return_value.returncode = 255
+            for action in ("offline", "status", "send", "online"):
+                self.assertEqual(digest.main([action, "--state-file", str(self.path)]), 255)
+                cmd = run.call_args.args[0]
+                self.assertEqual(cmd[-2], "demo")
+                self.assertIn('''cd "$HOME"/'my repo' ''', cmd[-1])
+                self.assertIn("--authority " + action, cmd[-1])
+            self.assertFalse(self.path.exists())
+
+    def test_preview_does_not_consume_debug_or_stage_mail(self):
+        digest.offline(self.path, "kaka@example.com", debug=True)
+        before = self.path.read_bytes()
+        with mock.patch.object(digest, "collect_events", return_value=[]):
+            body = digest.send_digest(self.path, "unused", None, dry_run=True)
+        self.assertIn("SMTP", Parser(policy=policy.default).parsestr(body).get_content())
+        self.assertEqual(self.path.read_bytes(), before)
+
     def test_online_sends_nothing(self):
         called = []
         result = digest.send_digest(self.path, "unused", lambda *a, **k: called.append(1))
