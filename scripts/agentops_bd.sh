@@ -121,7 +121,6 @@ Usage:
   agentops_bd.sh handoff-check <issue-id>
   agentops_bd.sh handoff-close <issue-id> --notes <summary>
   agentops_bd.sh handoff-inherit <main-id> --session <new-session> [--signature <model/client@host>] [--dry-run] [--json]
-  agentops_bd.sh role-route declare|create|bind|send|show|history [...]
 
 Create flags:
   --id       Use only for a standalone task (no --parent). Explicit stable ID.

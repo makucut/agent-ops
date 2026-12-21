@@ -270,7 +270,9 @@ if grep -q 'board' "$TMP/output" &&
    grep -q 'web serve|connect|status|board|claim|comment' "$TMP/output" &&
    grep -q 'handoff-inherit <main-id>' "$TMP/output" &&
    grep -q 'release <issue-id> --reason' "$TMP/output" &&
-   grep -q 'heartbeat-safe' "$TMP/output"; then
+   grep -q 'heartbeat-safe' "$TMP/output" &&
+   ! grep -q 'role-route' "$TMP/output" &&
+   ! grep -q 'makucutagent' "$TMP/output"; then
   ok "help lists board, claim, dispatch, project, message, release and heartbeat-safe"
 else
   fail "help is missing a new command"
