@@ -608,6 +608,12 @@ raise SystemExit(int(os.environ.get("FAKE_CLAUDE_EXEC_RC", "0")))
         self.assertNotIn("--effort", args)
         self.assertEqual(args[-2:], ["--print", "hello"])
 
+    def test_role_has_default_target_directory(self):
+        self.assertEqual(
+            MODULE.role_target_dir("qa"), "~/makucut-workspace/qa"
+        )
+        self.assertEqual(MODULE.role_target_dir("unknown"), "")
+
     def test_wrapper_routes_without_actor_or_ssh(self):
         env = self.env.copy()
         env.pop("AGENTOPS_ACTOR", None)

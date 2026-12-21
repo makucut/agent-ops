@@ -130,12 +130,14 @@ profile and it does not pass a model or tier. Provider and model selection stay
 with the local CC Switch configuration.
 
 ```sh
-ao executor exec <role> --target-dir <project>
+ao executor exec <role>
 ao executor exec <role> --target-dir <project> -- --print "<task>"
 ```
 
 The executor declares the generated role session only after Claude remains
-running during startup. If Claude exits during startup, no route is declared.
+running during startup. Each preset role has a default target directory, and
+`--target-dir` overrides it. If Claude exits during startup, no route is
+declared.
 
 Claude Code sessions routed through a local LLM proxy may show an auto mode
 classifier notice. The proxy must forward Claude's `anthropic-beta` header and

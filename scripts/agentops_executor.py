@@ -39,6 +39,24 @@ AUTH_ENV_KEYS = (
 INVENTORY_VERSION = 1
 PROFILE_VERSION = 1
 
+ROLE_TARGET_DIRS = {
+    "coordinator": "~/makucut-coordinator",
+    "pm": "~/makucut-pm",
+    "designer": "~/makucut-workspace/design",
+    "engine": "~/makucut-workspace/creative-engine",
+    "frontend": "~/makucut-workspace/makucut-ui",
+    "backend": "~/makucut",
+    "qa": "~/makucut-workspace/qa",
+    "devops": "~/makucut-release",
+    "infra": "~/scripts",
+    "researcher": "~/cube/repo-research",
+    "agent-ops": "~/agent-ops",
+    "keyrotator": "~/keyrotator",
+    "makucut-keys": "~/makucut-workspace/makucut-keys",
+    "skills": "~/makucut-workspace/skills",
+    "community": "~/social-publisher",
+}
+
 JWT_RE = re.compile(
     r"(?<![A-Za-z0-9_-])[A-Za-z0-9_-]{8,}(?:\.[A-Za-z0-9_-]{8,}){2,4}(?![A-Za-z0-9_.-])"
 )
@@ -153,6 +171,10 @@ def configured_workdir(default):
     except OSError as exc:
         raise ExecutorError("cannot create working directory %s: %s" % (path, exc)) from exc
     return path
+
+
+def role_target_dir(role):
+    return ROLE_TARGET_DIRS.get(text(role), "")
 
 
 def discovery_workdir():
@@ -1052,7 +1074,7 @@ def command_exec(args):
     )
     if not has_session_flag:
         command.extend(["--session-id", session])
-    selected_target = text(args.target_dir)
+    selected_target = text(args.target_dir) or role_target_dir(args.name)
     workspace = os.path.abspath(os.path.expanduser(selected_target or os.getcwd()))
     if not os.path.isdir(workspace):
         raise ExecutorError("target directory not found: %s" % workspace)
