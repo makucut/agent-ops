@@ -20,7 +20,7 @@ from typing import Any, Callable
 
 DEFAULT_STATE = Path.home() / ".local/state/agent-ops/offline-digest.json"
 DEFAULT_INTERVAL = 15 * 60
-DEBUG_INTERVAL = 3 * 60
+LEGACY_DEBUG_INTERVAL = 3 * 60
 DEBUG_CHECKS = 3
 TASK_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 SESSION = re.compile(r"(?i)\b(?:rt_[a-z0-9]+|nt_[a-z0-9]+|[0-9a-f]{8}-[0-9a-f-]{27,})\b")
@@ -297,7 +297,7 @@ def load_dev_viewer_sender() -> Callable[..., None]:
 def offline(path: Path, recipient: str, debug: bool = False) -> dict[str, Any]:
     state = load_state(path)
     state["status"] = "offline"
-    state["interval_seconds"] = DEBUG_INTERVAL if debug else DEFAULT_INTERVAL
+    state["interval_seconds"] = 0 if debug else DEFAULT_INTERVAL
     state["debug_remaining"] = DEBUG_CHECKS if debug else 0
     if recipient:
         state["recipient"] = recipient
@@ -327,14 +327,23 @@ def send_digest(
     if state.get("status") != "offline":
         return "online: no digest sent"
     remaining = int(state.get("debug_remaining") or 0)
-    if remaining == 0 and state.get("interval_seconds") == DEBUG_INTERVAL:
+    if remaining == 0 and state.get("interval_seconds") in (0, LEGACY_DEBUG_INTERVAL):
         return "debug: checks complete"
     interval = int(state.get("interval_seconds") or interval or DEFAULT_INTERVAL)
     target = text(recipient or state.get("recipient"))
     if not target or "@" not in target:
         raise DigestError("recipient is required while offline")
     pending = state.get("pending")
-    if pending is None:
+    if remaining:
+        events = [{
+            "task": "offline-debug",
+            "status": "debug",
+            "summary": "SMTP 测试邮件，未查询任务板",
+            "pending": "否",
+        }]
+    elif pending is not None:
+        events = pending["events"]
+    else:
         if state.get("last_sent_at"):
             elapsed = (parse_time(now_text()) - parse_time(state["last_sent_at"])).total_seconds()
             if elapsed < interval:
@@ -342,17 +351,6 @@ def send_digest(
         events = collect_events(
             ao_bin, text(state.get("cursor")), state.get("sent_keys") or []
         )
-        if remaining:
-            state["debug_remaining"] = remaining - 1
-            if not events:
-                events = [{
-                    "key": "debug@%s" % now_text(),
-                    "task": "offline-debug",
-                    "status": "debug",
-                    "summary": "本次检查无新增任务，用于验证 SMTP 和摘要链路",
-                    "pending": "否",
-                    "updated_at": now_text(),
-                }]
         if not events:
             return "no-new-events: no digest sent"
         pending = {
@@ -364,7 +362,7 @@ def send_digest(
         state["pending"] = pending
         if not dry_run:
             save_state(path, state)
-    body = digest_message(target, pending["events"])
+    body = digest_message(target, events)
     if dry_run:
         return body
     try:
@@ -372,7 +370,13 @@ def send_digest(
             sender = load_dev_viewer_sender()
         sender(body, to=target, smtp_url=None, smtp_credential_file=None)
     except Exception as exc:  # sender errors must leave pending state intact
+        if remaining:
+            raise DigestError("SMTP test failed, debug count unchanged") from exc
         raise DigestError("SMTP send failed; pending digest retained") from exc
+    if remaining:
+        state["debug_remaining"] = remaining - 1
+        save_state(path, state)
+        return "sent: 1 event(s)"
     state["cursor"] = pending["cursor"]
     state["sent_keys"] = list(
         dict.fromkeys(
@@ -392,7 +396,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--ao-bin", default=os.environ.get("AGENTOPS_AO_BIN") or str(WRAPPER))
     parser.add_argument("--to", default=os.environ.get("AGENTOPS_DIGEST_TO", ""))
     parser.add_argument("--dry-run", action="store_true")
-    parser.add_argument("--debug", action="store_true", help="check every 3 minutes for exactly 3 checks")
+    parser.add_argument("--debug", action="store_true", help="allow three immediate test sends without reading tasks")
     parser.add_argument("command", choices=("status", "offline", "online", "send"))
     parser.add_argument("--authority", action="store_true", help=argparse.SUPPRESS)
     argv = list(sys.argv[1:] if argv is None else argv)

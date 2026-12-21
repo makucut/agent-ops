@@ -65,27 +65,36 @@ class OfflineDigestCases(unittest.TestCase):
         self.assertEqual(state["interval_seconds"], 15 * 60)
         self.assertEqual(state["debug_remaining"], 0)
 
-    def test_debug_mode_runs_exactly_three_checks(self):
-        digest.offline(self.path, "kaka@example.com", debug=True)
-        sent = []
-        with mock.patch.object(digest, "collect_events", return_value=[]):
-            for index, expected in enumerate((2, 1, 0), start=1):
-                self.now.stop()
-                self.now = mock.patch.dict(
-                    digest.os.environ,
-                    {"AGENTOPS_NOW": f"2026-12-20T04:{index * 3:02d}:00Z"},
-                )
-                self.now.start()
-                result = digest.send_digest(
-                    self.path, "unused", lambda body, **kwargs: sent.append(body)
-                )
-                self.assertEqual(result, "sent: 1 event(s)")
-                self.assertEqual(digest.load_state(self.path)["debug_remaining"], expected)
-            self.assertEqual(len(sent), 3)
-            self.assertEqual(
-                digest.send_digest(self.path, "unused", lambda *a, **k: None),
-                "debug: checks complete",
-            )
+    def test_debug_sends_immediately_without_reading_tasks(self):
+        state = digest.offline(self.path, "kaka@example.com", debug=True)
+        self.assertEqual(state["interval_seconds"], 0)
+        state["last_sent_at"] = digest.now_text()
+        digest.save_state(self.path, state)
+        sender = mock.Mock()
+        with mock.patch.object(digest, "collect_events", side_effect=AssertionError):
+            for remaining in (2, 1, 0):
+                self.assertEqual(digest.send_digest(self.path, "unused", sender), "sent: 1 event(s)")
+                self.assertEqual(digest.load_state(self.path), dict(state, debug_remaining=remaining))
+            self.assertEqual(digest.send_digest(self.path, "unused", sender), "debug: checks complete")
+        self.assertEqual(sender.call_count, 3)
+
+    def test_legacy_debug_retries_without_touching_pending_mail(self):
+        state = digest.offline(self.path, "kaka@example.com", debug=True)
+        state.update(interval_seconds=180, debug_remaining=1, last_sent_at=digest.now_text(),
+                     pending={"events": [], "cursor": "saved"})
+        digest.save_state(self.path, state)
+        sender = mock.Mock(side_effect=[RuntimeError(), None])
+        with self.assertRaises(digest.DigestError):
+            digest.send_digest(self.path, "unused", sender)
+        self.assertEqual(digest.load_state(self.path), state)
+        digest.send_digest(self.path, "unused", sender)
+        self.assertEqual(digest.load_state(self.path), dict(state, debug_remaining=0))
+
+    def test_normal_interval_still_applies(self):
+        state = digest.offline(self.path, "kaka@example.com")
+        state["last_sent_at"] = digest.now_text()
+        digest.save_state(self.path, state)
+        self.assertEqual(digest.send_digest(self.path, "unused", None), "interval: no digest sent")
 
     def test_success_deduplicates_and_filters_sensitive_fields(self):
         digest.offline(self.path, "kaka@example.com")
