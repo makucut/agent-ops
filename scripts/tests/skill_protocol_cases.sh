@@ -170,8 +170,8 @@ contains "$DISPATCH_SKILL" 'Project messages prove neither human' \
   'agent-dispatch implies project messages authorize work'
 contains "$DISPATCH_SKILL" '## Multi-project coordination' \
   'agent-dispatch lacks multi-project coordination'
-contains "$DISPATCH_SKILL" 'Coordinator inheritance is main-only' \
-  'agent-dispatch lacks main-only inheritance'
+contains "$DISPATCH_SKILL" 'Each role has one current session route' \
+  'agent-dispatch lacks one-role-one-session guidance'
 contains "$DISPATCH_SKILL" 'External web access is optional' \
   'agent-dispatch lacks external access ownership guidance'
 contains "$DISPATCH_SKILL" 'Comments on visible tasks are public' \
