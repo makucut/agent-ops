@@ -416,7 +416,7 @@ raise SystemExit(int(os.environ.get("FAKE_CLAUDE_EXEC_RC", "0")))
             self.assertEqual(MODULE.executor_host("researcher", ""), "mac-remote")
             self.assertEqual(MODULE.executor_host("infra", "local"), "")
             self.assertEqual(MODULE.executor_host("custom", ""), "")
-        with mock.patch.object(MODULE.socket, "gethostname", return_value="Macmini.local"):
+        with mock.patch.object(MODULE.socket, "gethostname", return_value="macmini"):
             self.assertEqual(MODULE.executor_host("infra", ""), "")
             self.assertEqual(MODULE.executor_host("qa", ""), "mac-air")
 
