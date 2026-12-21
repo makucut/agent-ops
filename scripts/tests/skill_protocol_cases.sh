@@ -77,7 +77,7 @@ check_size "$FIRST_RUN" 180 'FIRST_RUN.md'
 contains "$BASE_SKILL" '```handoff result' 'agent-ops lacks the result template'
 contains "$BASE_SKILL" 'ao board' 'agent-ops lacks board commands'
 contains "$BASE_SKILL" 'AGENTOPS_ACTOR' 'agent-ops lacks the audit actor rule'
-contains "$BASE_SKILL" 'ao project register|current|list|inherit' \
+contains "$BASE_SKILL" 'ao project register|current|list' \
   'agent-ops lacks project registry commands'
 contains "$BASE_SKILL" 'ao project message <project> --text' \
   'agent-ops lacks project message commands'

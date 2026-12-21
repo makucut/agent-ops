@@ -41,9 +41,10 @@ Keep personal work private and split joint work only when useful. Workers
 claim the assigned task and comment. The owner normally sends a single
 notification. Board comments need no handshake or live session.
 
-Before handoff, refresh the role description, task progress and handoff notes.
-The successor identifies the relevant main task and changes only that duty's
-route. The previous session can be offline or continue unrelated work.
+Before replacing a disconnected role session, refresh the role description and
+task progress, then declare the new session for the same role. The latest role
+declaration replaces the current route. `ao-dev executor exec <role>` creates a
+temporary replacement when needed.
 See [current limits](ROADMAP.md#coordination-model) and [first use](FIRST_RUN.md).
 
 ## Install

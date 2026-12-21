@@ -17,14 +17,14 @@ state, templates, and evidence.
 
 ## Current grouped command surface
 
-Use grouped `ao task`, `ao role`, and `ao handoff inherit` commands. `ao-dev --role <role>` is the current-checkout QA form for a work role and scope. `task show` is a brief by default and `--detail` reads full history. `task list` defaults to open and supports `--limit` and `--offset`. `claim` can take over without release. `comment` records Beads evidence. `send` resolves a role route and reports adapter state.
+Use grouped `ao task` and `ao role` commands. `ao-dev --role <role>` is the current-checkout QA form for a work role and scope. `task show` is a brief by default and `--detail` reads full history. `task list` defaults to open and supports `--limit` and `--offset`. `claim` can take over without release. `comment` records Beads evidence. `send` resolves a role route and reports adapter state.
 
 One role has one current session. `ao role declare` is declarative contact
 registration, and the latest declaration replaces the previous current contact.
 Role is a work scope and contact label, not an enterprise identity or approval
 system. This remains a personal workflow with no hard permission gates.
 
-New instructions use the grouped surface. Use `ao project message <project> --text` for project messages. The old `ao message <project> --text` form is a migration alias, as is `ao handoff-inherit`. Run `ao install` explicitly to update `~/.local/bin/ao` to the current package version. It uses a version-pinned `npx` launcher and backs up an existing file.
+New instructions use the grouped surface. Use `ao project message <project> --text` for project messages. The old `ao message <project> --text` form is a migration alias. Run `ao install` explicitly to update `~/.local/bin/ao` to the current package version. It uses a version-pinned `npx` launcher and backs up an existing file.
 
 ## Entry point and identity
 
@@ -71,7 +71,7 @@ cannot dispatch. A `private` record is self-owned, cannot become `main` or
 
 ### Multi-project coordination
 
-There is no subtask-level inheritance.
+Subtasks keep their own role routes. Role replacement is declarative.
 
 A human `main` with several participating projects still has one coordinator and
 one first-level `subtask` per project. Each project coordinator is that
@@ -97,13 +97,12 @@ ao task claim <id> --worker model/client@machine
 ao task claim <id> --worker <new-worker> --reason "takeover reason"
 ao task comment <id> --stdin
 ao task heartbeat <id>
-ao project register|current|list|inherit ...
+ao project register|current|list ...
 ao project message <project> --text "..."
 ao project message show <message-id>
 ao project message reply <message-id> --text "..."
 ao web access register|list|revoke ...
 ao web serve|connect|status|board|claim|comment ...
-ao handoff inherit <main-id> --session <new-session-id>
 ```
 
 Project anchors are human main tasks with a unique project ID and canonical root.
@@ -121,7 +120,7 @@ default, with `external_claimable: false` opting out. The owner creates the
 password outside Agent Ops. Registration, list, and exact-match revoke may run
 locally and route to the authority. `ao web connect` writes a mode-`0600`
 profile for board, claim, and comment. Comments on visible tasks are public.
-External access cannot close, release, submit a result, inherit, dispatch, or
+External access cannot close, release, submit a result, dispatch, or
 administer projects.
 
 ## Executor profiles
@@ -205,11 +204,10 @@ loop. Use `ao task send` only when an actual route wake is required.
    record. A verified-close job requires a final `result status: ok` and a
    matching `PASS` verdict.
 
-When a human main task needs a new coordinator session, the new coordinator
-runs `ao handoff inherit`. The old coordinator does not need to be online. The
-command reads the old route from the main task, replaces coordinator routing on
-the main and active subtasks, and leaves worker, reviewer, and closed-task
-history unchanged.
+When a role session is unavailable, create a temporary replacement with
+`ao-dev executor exec <role>`. The executor creates a real session ID and
+declares that role. A new `ao role declare <role>` always replaces the current
+route for that role. Historical handoff records are not a daily workflow.
 
 ### Three-party session
 
@@ -332,21 +330,8 @@ A close record includes the owner, actual closer, worker, reason, evidence, and
 checker diagnostic. The owner or human decides closure; the actor executing the
 decision may differ. A human closure request must not be refused.
 
-### inherit
-
-```handoff inherit
-task: <main-id>
-old-actor: <old-actor>
-new-actor: <new-actor>
-old-session-fingerprint: <short-hash>
-new-session-fingerprint: <short-hash>
-signature: <model/client@machine>
-subtasks: <comma-separated-ids-or-none>
-```
-
-Raw session IDs stay only in the authority route vault and are never copied
-into a public handoff document or task metadata. A project may provide
-`SOUL.md` for its non-technical communication and decision conventions.
+Legacy handoff records remain readable for historical compatibility. They are
+not part of the current role replacement workflow.
 
 ### owner instruction
 

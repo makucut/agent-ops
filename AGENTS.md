@@ -8,7 +8,9 @@ a second policy layer.
 Each role has one current session contact. `ao role declare` registers that
 contact and the latest declaration wins. `--role` supplies the work role and
 scope for the development QA command. These are personal workflow conventions,
-not enterprise identity or approval controls.
+not enterprise identity or approval controls. If a role session is disconnected,
+use `ao-dev executor exec <role>` to create a temporary replacement. Do not use
+historical handoff records as the daily replacement mechanism.
 
 This repository is the internal development checkout for the Agent Ops
 coordination layer. It contains the `ao` client/authority wrapper, board and

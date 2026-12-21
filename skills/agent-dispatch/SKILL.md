@@ -39,9 +39,9 @@ one first-level subtask per project. Each project coordinator is that subtask's
 worker and claims only the subtask.
 
 Send the main ID only to the next main coordinator. Send each worker only its
-subtask ID. Coordinator inheritance is main-only and leaves worker routes
-unchanged. There is no subtask-level inheritance. Replace execution through
-a new claim or a new first-level subtask.
+subtask ID. Each role has one current session route. A new role declaration replaces the
+previous session. If a role session is unavailable, use
+`ao-dev executor exec <role>` to create a temporary replacement.
 
 External web access is optional and never changes task ownership. All tasks in a
 registered project are visible through the existing board and API. Eligible
@@ -63,15 +63,9 @@ main task, and stops. The human opens the next session. The new coordinator
 reads `SOUL.md` when the project provides it, then the roadmap, handoff
 document, task details, and task board.
 
-Only the new coordinator runs:
-
-```sh
-ao handoff inherit <main-id> --session <new-session-id> (migration alias: ao handoff-inherit)
-```
-
-The command replaces the old coordinator route on the main task and its active
-subtasks. It does not close the main task, modify closed tasks, or replace
-worker and reviewer routes. The old coordinator does not need to be online.
+Role replacement uses `ao role declare <role> --session <session>`.
+The latest declaration replaces the current route. Historical handoff commands
+remain compatibility aliases and are not normal workflow instructions.
 
 The public handoff document records the main ID, old actor, visible signature,
 session fingerprint, and lookup command. It never contains the raw session ID.
@@ -242,9 +236,9 @@ human, receives "yes," quotes that authorization in dispatch, and dispatches.
 ```text
 Wrong: dispatch across projects without explicit human authorization.
 
-Wrong: give the main ID to project workers or use it for worker inheritance.
+Wrong: give the main ID to project workers or use it for role replacement.
 
 Wrong: treat a queued message as acceptance or close before the owner decision.
 
-Wrong: use `ao handoff inherit` to replace a subtask worker.
+Wrong: use historical handoff commands for daily role replacement.
 ```

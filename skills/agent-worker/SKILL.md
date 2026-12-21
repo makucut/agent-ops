@@ -21,7 +21,7 @@ result so the coordinator can decide.
 
 When several projects participate, claim only your assigned first-level subtask.
 The main ID identifies the shared outcome and is not your execution assignment.
-Do not claim the human main or run `ao handoff inherit`.
+Do not claim the human main. If the assigned role session is unavailable, use `ao-dev executor exec <role>` to create a temporary replacement and declare the same role.
 
 The worker is accountable for truthful evidence, not for the owner's closure decision. It reports to the owner and remains available until the owner sends `the end`.
 
@@ -111,6 +111,6 @@ Correct: Stop and request a documented scope change when the work exceeds allow.
 ## Incorrect examples
 
 ```text
-Wrong: claim the human main, run `ao handoff inherit`, edit outside allow,
+Wrong: claim the human main, use historical handoff commands for daily role replacement, edit outside allow,
 create a follow-up task, or close the task.
 ```
