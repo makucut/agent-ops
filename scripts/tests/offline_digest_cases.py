@@ -39,6 +39,23 @@ class OfflineDigestCases(unittest.TestCase):
         self.assertEqual(result, "online: no digest sent")
         self.assertEqual(called, [])
 
+    def test_normal_offline_uses_fifteen_minute_interval(self):
+        state = digest.offline(self.path, "kaka@example.com")
+        self.assertEqual(state["interval_seconds"], 15 * 60)
+        self.assertEqual(state["debug_remaining"], 0)
+
+    def test_debug_mode_runs_exactly_three_checks(self):
+        digest.offline(self.path, "kaka@example.com", debug=True)
+        with mock.patch.object(digest, "collect_events", return_value=[]):
+            for expected in (2, 1, 0):
+                result = digest.send_digest(self.path, "unused", lambda *a, **k: None)
+                self.assertEqual(result, "no-new-events: no digest sent")
+                self.assertEqual(digest.load_state(self.path)["debug_remaining"], expected)
+            self.assertEqual(
+                digest.send_digest(self.path, "unused", lambda *a, **k: None),
+                "debug: checks complete",
+            )
+
     def test_success_deduplicates_and_filters_sensitive_fields(self):
         digest.offline(self.path, "kaka@example.com")
         events = [{

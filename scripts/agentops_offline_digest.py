@@ -18,7 +18,9 @@ from typing import Any, Callable
 
 
 DEFAULT_STATE = Path.home() / ".local/state/agent-ops/offline-digest.json"
-DEFAULT_INTERVAL = 30 * 60
+DEFAULT_INTERVAL = 15 * 60
+DEBUG_INTERVAL = 3 * 60
+DEBUG_CHECKS = 3
 TASK_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 SESSION = re.compile(r"(?i)\b(?:rt_[a-z0-9]+|nt_[a-z0-9]+|[0-9a-f]{8}-[0-9a-f-]{27,})\b")
 SECRET = re.compile(
@@ -80,6 +82,8 @@ def load_state(path: Path) -> dict[str, Any]:
             "sent_keys": [],
             "last_sent_at": "",
             "pending": None,
+            "interval_seconds": DEFAULT_INTERVAL,
+            "debug_remaining": 0,
         }
     try:
         value = json.loads(path.read_text(encoding="utf-8"))
@@ -89,6 +93,8 @@ def load_state(path: Path) -> dict[str, Any]:
         raise DigestError("offline digest state has an unsupported version")
     value.setdefault("pending", None)
     value.setdefault("sent_keys", [])
+    value.setdefault("interval_seconds", DEFAULT_INTERVAL)
+    value.setdefault("debug_remaining", 0)
     return value
 
 
@@ -250,9 +256,11 @@ def load_dev_viewer_sender() -> Callable[..., None]:
     return send
 
 
-def offline(path: Path, recipient: str) -> dict[str, Any]:
+def offline(path: Path, recipient: str, debug: bool = False) -> dict[str, Any]:
     state = load_state(path)
     state["status"] = "offline"
+    state["interval_seconds"] = DEBUG_INTERVAL if debug else DEFAULT_INTERVAL
+    state["debug_remaining"] = DEBUG_CHECKS if debug else 0
     if recipient:
         state["recipient"] = recipient
     if not state.get("cursor"):
@@ -264,6 +272,7 @@ def offline(path: Path, recipient: str) -> dict[str, Any]:
 def online(path: Path) -> dict[str, Any]:
     state = load_state(path)
     state["status"] = "online"
+    state["debug_remaining"] = 0
     save_state(path, state)
     return state
 
@@ -273,12 +282,16 @@ def send_digest(
     ao_bin: str,
     sender: Callable[..., None],
     recipient: str = "",
-    interval: int = DEFAULT_INTERVAL,
+    interval: int | None = None,
     dry_run: bool = False,
 ) -> str:
     state = load_state(path)
     if state.get("status") != "offline":
         return "online: no digest sent"
+    remaining = int(state.get("debug_remaining") or 0)
+    if remaining == 0 and state.get("interval_seconds") == DEBUG_INTERVAL:
+        return "debug: checks complete"
+    interval = int(state.get("interval_seconds") or interval or DEFAULT_INTERVAL)
     target = text(recipient or state.get("recipient"))
     if not target or "@" not in target:
         raise DigestError("recipient is required while offline")
@@ -291,6 +304,9 @@ def send_digest(
         events = collect_events(
             ao_bin, text(state.get("cursor")), state.get("sent_keys") or []
         )
+        if remaining:
+            state["debug_remaining"] = remaining - 1
+            save_state(path, state)
         if not events:
             return "no-new-events: no digest sent"
         pending = {
@@ -327,13 +343,14 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--ao-bin", default=os.environ.get("AGENTOPS_AO_BIN", "ao"))
     parser.add_argument("--to", default=os.environ.get("AGENTOPS_DIGEST_TO", ""))
     parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument("--debug", action="store_true", help="check every 3 minutes for exactly 3 checks")
     parser.add_argument("command", choices=("status", "offline", "online", "send"))
     args = parser.parse_args(argv)
     try:
         if args.command == "status":
             print(json.dumps(load_state(args.state_file), ensure_ascii=True, sort_keys=True))
         elif args.command == "offline":
-            print(json.dumps(offline(args.state_file, args.to), ensure_ascii=True, sort_keys=True))
+            print(json.dumps(offline(args.state_file, args.to, args.debug), ensure_ascii=True, sort_keys=True))
         elif args.command == "online":
             print(json.dumps(online(args.state_file), ensure_ascii=True, sort_keys=True))
         else:
