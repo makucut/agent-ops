@@ -231,7 +231,7 @@ contains "$WORKER_SKILL" 'handoff result' 'agent-worker lacks handoff result'
 contains "$WORKER_SKILL" 'allow scope' 'agent-worker lacks allow scope'
 contains "$WORKER_SKILL" 'claim only your assigned first-level subtask' \
   'agent-worker lacks subtask-only assignment guidance'
-contains "$WORKER_SKILL" 'Do not claim the human main or run' \
+contains "$WORKER_SKILL" 'Do not claim the human main.' \
   'agent-worker permits human-main claiming'
 contains "$WORKER_SKILL" 'Visible task comments are public' \
   'agent-worker lacks public-comment guidance'
