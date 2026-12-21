@@ -56,6 +56,11 @@ bash -n scripts/tests/*.sh
 python3 -m compileall -q scripts
 ```
 
+For QA of the current checkout, `~/.local/bin/ao-dev` is a local symlink to
+`scripts/agentops_bd.sh`. It exercises the development command directly and is
+not part of the published package or the normal `ao` command surface. Keep
+published guidance and release checks centered on `ao`.
+
 Run a focused change with the matching suite; for skill or installer changes,
 also run `scripts/tests/skill_protocol_cases.sh` and
 `scripts/tests/install_layout_cases.sh`. Add or update a test when changing
