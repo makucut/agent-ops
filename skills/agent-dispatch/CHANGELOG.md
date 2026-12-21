@@ -3,6 +3,12 @@
 Skill versions align with the `@viqun/agent-ops` CLI package release that last
 changed this skill.
 
+## 0.5.17 - 2026-12-21
+
+### Changed
+
+- Handoff result diagnostics now show the advisory bypass command.
+
 ## 0.5.16 - 2026-12-21
 
 ### Changed

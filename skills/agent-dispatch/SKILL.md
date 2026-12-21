@@ -5,7 +5,7 @@ description: >
   Use for project-scoped planning, task creation, dispatch comments, worker
   follow-up, review, and closure.
 metadata:
-  version: "0.5.16"
+  version: "0.5.17"
 ---
 
 # Agent Dispatch

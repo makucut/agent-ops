@@ -302,8 +302,9 @@ notes: Finished the board and documentation update.
 ```
 
 `sha` is the optional original delivery commit. Include `rc=` in command
-evidence when possible. A missing field is a diagnostic; the owner may still
-close when available evidence is sufficient.
+evidence when possible. A missing or empty field produces an advisory when the
+comment is submitted. The comment is still written. Fix the result and retry,
+or use `ao task comment <task-id> --stdin --force` to bypass the advisory.
 
 ### verdict
 

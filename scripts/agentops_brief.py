@@ -569,10 +569,16 @@ class ResultBriefStore:
         if not isinstance(result, dict):
             raise BriefError("invalid result object")
         missing = [
-            field for field in self.REQUIRED_FIELDS if result.get(field) is None
+            field
+            for field in self.REQUIRED_FIELDS
+            if result.get(field) is None
+            or (isinstance(result.get(field), str) and not result[field].strip())
         ]
         if missing:
-            raise BriefError("result is missing required fields")
+            raise BriefError(
+                "result is missing or empty required fields: %s"
+                % ", ".join(missing)
+            )
         if not isinstance(result.get("result_number"), int) or result["result_number"] < 1:
             raise BriefError("result number must be a positive integer")
         if not self.policy.authorize(result):

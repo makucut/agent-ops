@@ -51,6 +51,11 @@ def advise(messages: list[str]) -> int:
         "mark acceptance or success.",
         file=sys.stderr,
     )
+    print(
+        "Fix the fields and retry, or use ao task comment <task-id> --stdin "
+        "--force to bypass this advisory.",
+        file=sys.stderr,
+    )
     return 0
 
 
@@ -68,7 +73,7 @@ def check(text: str) -> int:
         messages = []
     if "-" in suspected.group("separator"):
         messages.append("use spaces between handoff and result")
-    missing = [field for field in REQUIRED if not fields.get(field)]
+    missing = [field for field in REQUIRED if not fields.get(field, "").strip()]
     if missing:
         messages.append("missing fields: %s" % ", ".join(missing))
     if fields.get("status", "").lower() != "ok":

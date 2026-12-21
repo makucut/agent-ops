@@ -149,8 +149,17 @@ class BriefResultCases(unittest.TestCase):
         self.assertNotIn("n" * 1000, json.dumps(summary))
         missing = synthetic_result(7)
         missing["sha"] = None
-        with self.assertRaisesRegex(brief.BriefError, "missing required fields"):
+        with self.assertRaisesRegex(brief.BriefError, "missing or empty required fields"):
             store.put(missing)
+
+    def test_empty_required_text_is_rejected_with_field_names(self):
+        policy = brief.BriefPolicy({"agent-ops"})
+        store = brief.ResultBriefStore(policy)
+        result = synthetic_result(8)
+        result["evidence"] = "  "
+        result["risks"] = ""
+        with self.assertRaisesRegex(brief.BriefError, "evidence, risks"):
+            store.put(result)
 
 
     def test_handoff_detail_shows_prior_summary_and_only_uncovered_events(self):

@@ -2,6 +2,13 @@
 
 All notable changes to `@viqun/agent-ops` are documented here.
 
+## 0.5.17 - 2026-12-21
+
+### Fixed
+
+- Brief result validation now reports empty required fields, while handoff
+  comment checks remain advisory and support an explicit `--force` bypass.
+
 ## 0.5.16 - 2026-12-21
 
 ### Fixed

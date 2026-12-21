@@ -86,7 +86,7 @@ class HandoffSubmitCheckCases(unittest.TestCase):
     def tearDown(self):
         self.temp.cleanup()
 
-    def submit(self, text: str, bd_rc: int = 0) -> subprocess.CompletedProcess[str]:
+    def submit(self, text: str, bd_rc: int = 0, force: bool = False) -> subprocess.CompletedProcess[str]:
         environment = os.environ.copy()
         environment.update(
             {
@@ -96,14 +96,17 @@ class HandoffSubmitCheckCases(unittest.TestCase):
                 "FAKE_BD_RC": str(bd_rc),
             }
         )
-        return subprocess.run(
-            [
+        command = [
                 str(self.repo / "scripts" / "agentops_bd.sh"),
                 "--authority",
                 "comment",
                 "ao-test",
                 "--stdin",
-            ],
+            ]
+        if force:
+            command.append("--force")
+        return subprocess.run(
+            command,
             input=text,
             capture_output=True,
             text=True,
@@ -140,6 +143,14 @@ class HandoffSubmitCheckCases(unittest.TestCase):
         self.assertIn("does not mark acceptance or success", process.stderr)
         self.assertNotIn("PASS", process.stderr)
         self.assertNotIn("accepted", process.stderr)
+        self.assertIn("--force", process.stderr)
+
+    def test_force_bypasses_advisory_and_still_writes_unchanged(self):
+        process = self.submit(BARE_NONSTANDARD, force=True)
+        self.assertEqual(process.returncode, 0, process.stderr)
+        self.assert_one_unchanged_write(BARE_NONSTANDARD)
+        self.assertIn("bypassed (--force)", process.stderr)
+        self.assertNotIn("handoff result diagnostic", process.stderr)
 
     def test_prose_result_is_submitted_once_with_diagnostics(self):
         process = self.submit(PROSE_NONSTANDARD)

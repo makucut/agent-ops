@@ -946,11 +946,23 @@ print(data.get("status") or "")
             esac ;;
         comment)
             issue_id=${2:-}
-            if [ "${3:-}" = --stdin ] && [ -n "$issue_id" ]; then
+            comment_force=0
+            comment_stdin=0
+            for comment_arg do
+                case "$comment_arg" in
+                    --stdin) comment_stdin=1 ;;
+                    --force) comment_force=1 ;;
+                esac
+            done
+            if [ "$comment_stdin" -eq 1 ] && [ -n "$issue_id" ]; then
                 comment_file=$(mktemp "${TMPDIR:-/tmp}/agentops-comment.XXXXXX")
                 trap 'rm -f "$comment_file"' EXIT HUP INT TERM
                 cat >"$comment_file"
-                "$python_cmd" "$repo_root/scripts/handoff_submit_check.py" <"$comment_file" >&2 || true
+                if [ "$comment_force" -eq 1 ]; then
+                    echo "Agent Ops handoff validation bypassed (--force)." >&2
+                else
+                    "$python_cmd" "$repo_root/scripts/handoff_submit_check.py" <"$comment_file" >&2 || true
+                fi
                 "$bd_cmd" --actor "$actor" comment "$issue_id" --stdin <"$comment_file"
                 exit $?
             fi
