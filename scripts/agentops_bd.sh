@@ -86,7 +86,7 @@ quote_arg() {
 role_command=${1:-}
 if [ "$role_command" = --authority ]; then role_command=${2:-}; fi
 case "$role_command" in
-    config|route-vault|route) ;; # These parsers own --role.
+    config|route-vault|route|executor) ;; # Preserve subcommand arguments verbatim.
     *)
 normalized_args=
 role_argument_value=
@@ -149,7 +149,7 @@ Usage:
   agentops_bd.sh handoff inherit [...]
   agentops_bd.sh project register|current|list|message [...]
   agentops_bd.sh web [...]
-  agentops_bd.sh executor rm|delete <role>
+  agentops_bd.sh executor rm|delete <role> [--machine <host>]
   agentops_bd.sh admin stats|config|workers|authority-route [...]
   Task show defaults to a brief summary; add --detail for full history.
   Task list defaults to open tasks; use --limit and --offset for pagination.
@@ -166,7 +166,7 @@ Usage:
   agentops_bd.sh reply <issue-id> --message <text>|--stdin [--session <id>]
   agentops_bd.sh config [--role coordinator|worker] [...]
   agentops_bd.sh workers list|add|enable|disable [...]
-  agentops_bd.sh executor exec <role> [--target-dir <path>] [--] [claude args...]
+  agentops_bd.sh executor exec <role> [--machine <host>] [--target-dir <path>] [--] [claude args...]
   agentops_bd.sh notify <issue-id> --to coordinator|worker|reviewer
   agentops_bd.sh project register|current|list|inherit [...]
   agentops_bd.sh project message <project> --text <text> [--dry-run] [--json]

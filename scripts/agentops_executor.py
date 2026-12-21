@@ -9,7 +9,6 @@ import json
 import os
 import re
 import shlex
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -25,17 +24,7 @@ ROOT = os.path.dirname(SCRIPT_DIR)
 DEFAULT_HOME = os.path.expanduser("~/.local/share/agent-ops/executor")
 DEFAULT_PRESETS = os.path.join(ROOT, "config", "executor-presets.json")
 DEFAULT_TIMEOUT = 30.0
-DEFAULT_AUTH_SETTINGS = os.path.expanduser("~/.claude/settings.json")
-AUTH_ENV_KEYS = (
-    "ANTHROPIC_AUTH_TOKEN",
-    "ANTHROPIC_API_KEY",
-    "ANTHROPIC_BASE_URL",
-    "ANTHROPIC_MODEL",
-    "ANTHROPIC_CUSTOM_HEADERS",
-    "API_TIMEOUT_MS",
-)
 INVENTORY_VERSION = 1
-PROFILE_VERSION = 1
 
 ROLE_TARGET_DIRS = {
     "coordinator": "~/makucut-coordinator",
@@ -104,25 +93,11 @@ def inventory_path():
     return os.path.join(executor_home(), "inventory.json")
 
 
-def profiles_dir():
-    configured = os.environ.get("AGENTOPS_EXECUTOR_PROFILES_DIR")
-    if configured:
-        return os.path.abspath(os.path.expanduser(configured))
-    return os.path.join(executor_home(), "profiles")
-
-
 def presets_path():
     configured = os.environ.get("AGENTOPS_EXECUTOR_PRESETS")
     if configured:
         return os.path.abspath(os.path.expanduser(configured))
     return DEFAULT_PRESETS
-
-
-def auth_settings_path():
-    configured = os.environ.get("AGENTOPS_EXECUTOR_AUTH_SETTINGS")
-    if configured:
-        return os.path.abspath(os.path.expanduser(configured))
-    return DEFAULT_AUTH_SETTINGS
 
 
 def command_parts(env_name, default):
@@ -513,142 +488,6 @@ def load_presets():
     return value
 
 
-def list_names(preset_id, preset, key):
-    value = preset.get(key, [])
-    if not isinstance(value, list):
-        raise ExecutorError("preset %s field %s must be a list" % (preset_id, key))
-    names = []
-    for item in value:
-        name = text(item)
-        if not name:
-            raise ExecutorError("preset %s field %s contains an empty value" % (preset_id, key))
-        if name in names:
-            raise ExecutorError("preset %s field %s contains duplicate %s" % (preset_id, key, name))
-        names.append(name)
-    return names
-
-
-def validate_auth(preset_id, value):
-    if value is None:
-        return {"source": "none"}
-    if not isinstance(value, dict):
-        raise ExecutorError("preset %s auth must be an object" % preset_id)
-    source = text(value.get("source")) or "none"
-    if source not in ("none", "default-settings"):
-        raise ExecutorError(
-            "preset %s has unsupported auth source: %s" % (preset_id, source)
-        )
-    return {"source": source}
-
-
-def auth_environment(manifest):
-    auth = manifest.get("auth")
-    source = text(auth.get("source")) if isinstance(auth, dict) else "none"
-    if source == "none":
-        return {}
-    if source != "default-settings":
-        raise ExecutorError("unsupported executor auth source: %s" % source)
-    settings = read_json_file(auth_settings_path(), "executor auth settings")
-    configured = settings.get("env") if isinstance(settings, dict) else None
-    if not isinstance(configured, dict):
-        raise ExecutorError(
-            "executor auth settings have no env object: %s" % auth_settings_path()
-        )
-    values = {}
-    for key in AUTH_ENV_KEYS:
-        value = configured.get(key)
-        if value is not None:
-            values[key] = str(value)
-    if not values.get("ANTHROPIC_AUTH_TOKEN") and not values.get(
-        "ANTHROPIC_API_KEY"
-    ):
-        raise ExecutorError(
-            "executor auth settings have no ANTHROPIC_AUTH_TOKEN or ANTHROPIC_API_KEY"
-        )
-    return values
-
-
-def validate_preset(preset_id, preset, inventory):
-    if not isinstance(preset, dict):
-        raise ExecutorError("preset %s must be an object" % preset_id)
-
-    skill_names = list_names(preset_id, preset, "skills")
-    plugin_names = list_names(preset_id, preset, "plugins")
-    mcp_names = list_names(preset_id, preset, "mcp_servers")
-
-    tools = preset.get("tools")
-    if not isinstance(tools, dict):
-        raise ExecutorError("preset %s must define explicit tools" % preset_id)
-    allow = list_names(preset_id, tools, "allow")
-    deny = list_names(preset_id, tools, "deny") if "deny" in tools else []
-    if not allow:
-        raise ExecutorError("preset %s must allow at least one explicit tool" % preset_id)
-    overlap = sorted(set(allow).intersection(deny))
-    if overlap:
-        raise ExecutorError(
-            "preset %s allows and denies the same tool: %s"
-            % (preset_id, ", ".join(overlap))
-        )
-
-    auth = validate_auth(preset_id, preset.get("auth"))
-
-    selected_skills = []
-    for name in skill_names:
-        row = inventory["skills"].get(name)
-        if not isinstance(row, dict):
-            raise ExecutorError("preset %s requires missing skill: %s" % (preset_id, name))
-        source = text(row.get("path"))
-        if not os.path.isdir(source):
-            raise ExecutorError("skill directory is missing for %s: %s" % (name, source))
-        if not os.path.isfile(os.path.join(source, "SKILL.md")):
-            raise ExecutorError("skill is missing SKILL.md: %s" % source)
-        selected_skills.append({"name": name, "source_path": source})
-
-    selected_plugins = []
-    for plugin_id in plugin_names:
-        row = inventory["plugins"].get(plugin_id)
-        if not isinstance(row, dict):
-            raise ExecutorError(
-                "preset %s requires missing plugin: %s" % (preset_id, plugin_id)
-            )
-        if row.get("enabled") is not True:
-            raise ExecutorError(
-                "preset %s requires disabled plugin: %s" % (preset_id, plugin_id)
-            )
-        install_path = text(row.get("install_path"))
-        if not install_path or not os.path.isdir(install_path):
-            raise ExecutorError(
-                "plugin path is missing for %s: %s" % (plugin_id, install_path or "unknown")
-            )
-        selected_plugins.append({"id": plugin_id, "path": install_path})
-
-    selected_mcp = []
-    for name in mcp_names:
-        row = inventory["mcp_servers"].get(name)
-        if not isinstance(row, dict):
-            raise ExecutorError(
-                "preset %s requires missing MCP server: %s" % (preset_id, name)
-            )
-        if row.get("enabled") is not True:
-            raise ExecutorError(
-                "preset %s requires disabled MCP server: %s" % (preset_id, name)
-            )
-        config = normalize_mcp_config(row.get("config"))
-        if not config:
-            raise ExecutorError(
-                "preset %s has no usable MCP config for: %s" % (preset_id, name)
-            )
-        selected_mcp.append({"name": name, "config": config})
-
-    return {
-        "skills": selected_skills,
-        "plugins": selected_plugins,
-        "mcp_servers": selected_mcp,
-        "tools": {"allow": allow, "deny": deny},
-        "auth": auth,
-    }
-
-
 def profile_name(value):
     name = text(value)
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}", name):
@@ -656,264 +495,6 @@ def profile_name(value):
             "profile name must use letters, digits, dot, underscore or hyphen"
         )
     return name
-
-
-def profile_path(name):
-    return os.path.join(profiles_dir(), profile_name(name))
-
-
-def write_profile_component(path, value):
-    write_json_file(path, value)
-
-
-def create_profile(name, preset_id, target_dir=""):
-    name = profile_name(name)
-    inventory = load_inventory()
-    presets_data = load_presets()
-    presets = presets_data["presets"]
-    preset = presets.get(preset_id)
-    if not isinstance(preset, dict):
-        raise ExecutorError("preset not found: %s" % preset_id)
-    selected = validate_preset(preset_id, preset, inventory)
-
-    target_dir = text(target_dir)
-    if target_dir:
-        target_dir = os.path.abspath(os.path.expanduser(target_dir))
-        if not os.path.isdir(target_dir):
-            raise ExecutorError("target directory not found: %s" % target_dir)
-
-    destination = profile_path(name)
-    if os.path.lexists(destination):
-        raise ExecutorError("profile already exists: %s" % destination)
-
-    parent = profiles_dir()
-    os.makedirs(parent, mode=0o700, exist_ok=True)
-    temporary = tempfile.mkdtemp(prefix=".%s." % name, dir=parent)
-    os.chmod(temporary, 0o700)
-    try:
-        config_dir = os.path.join(temporary, "claude-config")
-        skills_dir = os.path.join(config_dir, "skills")
-        workspace = os.path.join(temporary, "workspace")
-        os.makedirs(skills_dir, mode=0o700)
-        os.makedirs(workspace, mode=0o700)
-
-        copied_skills = text(os.environ.get("AGENTOPS_EXECUTOR_COPY_SKILLS"))
-        copy_skills = copied_skills in ("1", "true", "yes")
-        skills_manifest = []
-        for row in selected["skills"]:
-            target = os.path.join(skills_dir, row["name"])
-            if copy_skills:
-                shutil.copytree(row["source_path"], target, symlinks=True)
-            else:
-                os.symlink(row["source_path"], target)
-            skills_manifest.append(
-                {
-                    "name": row["name"],
-                    "source_path": row["source_path"],
-                    "path": os.path.join("claude-config", "skills", row["name"]),
-                }
-            )
-
-        mcp_servers = {row["name"]: row["config"] for row in selected["mcp_servers"]}
-        mcp_path = os.path.join(temporary, "mcp.json")
-        write_profile_component(mcp_path, {"mcpServers": mcp_servers})
-
-        settings_path = os.path.join(config_dir, "settings.json")
-        settings = {
-            "permissions": {
-                "allow": selected["tools"]["allow"],
-                "deny": selected["tools"]["deny"],
-            }
-        }
-        write_profile_component(settings_path, settings)
-
-        manifest = {
-            "version": PROFILE_VERSION,
-            "name": name,
-            "preset": preset_id,
-            "description": text(preset.get("description")),
-            "created_at": now_utc(),
-            "claude_config_dir": "claude-config",
-            "mcp_config": "mcp.json",
-            "settings": "claude-config/settings.json",
-            "workspace": "workspace",
-            "default_target_dir": target_dir,
-            "skills": skills_manifest,
-            "plugins": selected["plugins"],
-            "mcp_servers": [
-                {"name": row["name"], "source": inventory["mcp_servers"][row["name"]].get("source")}
-                for row in selected["mcp_servers"]
-            ],
-            "tools": selected["tools"],
-            "auth": selected["auth"],
-        }
-        manifest_path = os.path.join(temporary, "manifest.json")
-        write_profile_component(manifest_path, manifest)
-        os.replace(temporary, destination)
-    except Exception:
-        shutil.rmtree(temporary, ignore_errors=True)
-        raise
-    return destination
-
-
-def manifest_for(name):
-    path = profile_path(name)
-    if not os.path.isdir(path):
-        raise ExecutorError("profile not found: %s" % path)
-    manifest_path = os.path.join(path, "manifest.json")
-    manifest = read_json_file(manifest_path, "executor manifest")
-    if not isinstance(manifest, dict):
-        raise ExecutorError("executor manifest must be a JSON object")
-    return path, manifest
-
-
-def member_path(profile, value):
-    relative = text(value)
-    if not relative or os.path.isabs(relative):
-        raise ExecutorError("profile path must be relative: %s" % (value or "empty"))
-    parts = relative.split("/")
-    if ".." in parts:
-        raise ExecutorError("profile path must not contain ..: %s" % relative)
-    return os.path.join(profile, *parts)
-
-
-def executable_available(parts):
-    candidate = parts[0]
-    if os.sep in candidate:
-        return os.path.isfile(candidate) and os.access(candidate, os.X_OK)
-    return shutil.which(candidate) is not None
-
-
-def diagnose_profile(name):
-    checks = []
-
-    def check(label, condition, detail=None):
-        checks.append((label, bool(condition), detail))
-
-    try:
-        profile, manifest = manifest_for(name)
-    except ExecutorError as exc:
-        return [("profile and manifest", False, str(exc))]
-
-    check("profile directory", os.path.isdir(profile))
-    check(
-        "manifest version",
-        manifest.get("version") == PROFILE_VERSION,
-        "expected %s" % PROFILE_VERSION,
-    )
-    check("manifest name", text(manifest.get("name")) == profile_name(name))
-
-    try:
-        config_dir = member_path(profile, manifest.get("claude_config_dir"))
-        mcp_path = member_path(profile, manifest.get("mcp_config"))
-        settings_path = member_path(profile, manifest.get("settings"))
-        workspace = member_path(profile, manifest.get("workspace"))
-        check("Claude config directory", os.path.isdir(config_dir))
-        check("neutral workspace", os.path.isdir(workspace))
-    except ExecutorError as exc:
-        check("profile paths", False, str(exc))
-        return checks
-
-    tools = manifest.get("tools")
-    settings = None
-    if os.path.isfile(settings_path):
-        try:
-            settings = read_json_file(settings_path, "Claude settings")
-        except ExecutorError as exc:
-            check("Claude settings", False, str(exc))
-    else:
-        check("Claude settings", False, "missing %s" % settings_path)
-    if isinstance(settings, dict):
-        permissions = settings.get("permissions")
-        allow = permissions.get("allow") if isinstance(permissions, dict) else None
-        deny = permissions.get("deny") if isinstance(permissions, dict) else None
-        expected = tools if isinstance(tools, dict) else {}
-        check(
-            "explicit tool permissions",
-            isinstance(allow, list) and bool(allow) and allow == expected.get("allow"),
-        )
-        check(
-            "deny tool permissions",
-            isinstance(deny, list) and deny == expected.get("deny", []),
-        )
-
-    auth = manifest.get("auth")
-    auth_source = text(auth.get("source")) if isinstance(auth, dict) else "none"
-    if auth_source == "none":
-        check("executor auth", True, "explicit none")
-    else:
-        try:
-            auth_values = auth_environment(manifest)
-            has_identity = bool(
-                auth_values.get("ANTHROPIC_AUTH_TOKEN")
-                or auth_values.get("ANTHROPIC_API_KEY")
-            )
-            check("executor auth", has_identity, "auth bridge has no identity")
-        except ExecutorError as exc:
-            check("executor auth", False, str(exc))
-
-    skills = manifest.get("skills")
-    if not isinstance(skills, list):
-        check("selected skills", False, "manifest skills must be a list")
-    else:
-        for row in skills:
-            if not isinstance(row, dict):
-                check("selected skill", False, "skill entry must be an object")
-                continue
-            skill_name = text(row.get("name")) or "unknown"
-            try:
-                target = member_path(profile, row.get("path"))
-                skill_file = os.path.join(target, "SKILL.md")
-                check("skill %s" % skill_name, os.path.isdir(target) and os.path.isfile(skill_file))
-            except ExecutorError as exc:
-                check("skill %s" % skill_name, False, str(exc))
-
-    mcp_names = []
-    mcp_manifest = manifest.get("mcp_servers")
-    if isinstance(mcp_manifest, list):
-        for row in mcp_manifest:
-            if isinstance(row, dict) and text(row.get("name")):
-                mcp_names.append(text(row.get("name")))
-    if os.path.isfile(mcp_path):
-        try:
-            mcp_data = read_json_file(mcp_path, "MCP config")
-            configured = mcp_data.get("mcpServers") if isinstance(mcp_data, dict) else None
-            check("MCP config object", isinstance(configured, dict))
-            if isinstance(configured, dict):
-                check(
-                    "selected MCP server set",
-                    sorted(configured) == sorted(mcp_names),
-                    "manifest=%s config=%s" % (sorted(mcp_names), sorted(configured)),
-                )
-                for name in mcp_names:
-                    value = configured.get(name)
-                    check(
-                        "MCP config %s" % name,
-                        isinstance(value, dict) and bool(value),
-                    )
-        except ExecutorError as exc:
-            check("MCP config", False, str(exc))
-    else:
-        check("MCP config", False, "missing %s" % mcp_path)
-
-    plugins = manifest.get("plugins")
-    if not isinstance(plugins, list):
-        check("selected plugins", False, "manifest plugins must be a list")
-    else:
-        for row in plugins:
-            if not isinstance(row, dict):
-                check("selected plugin", False, "plugin entry must be an object")
-                continue
-            plugin_id = text(row.get("id")) or "unknown"
-            check(
-                "plugin %s" % plugin_id,
-                os.path.isdir(text(row.get("path"))),
-                text(row.get("path")),
-            )
-
-    claude = claude_command()
-    check("Claude executable", executable_available(claude), " ".join(claude))
-    return checks
 
 
 def print_inventory(inventory):
@@ -971,47 +552,6 @@ def command_presets(args):
     else:
         print_presets(value)
     return 0
-
-
-def command_create(args):
-    path = create_profile(args.name, args.preset, args.target_dir)
-    print("profile: %s" % path)
-    return 0
-
-
-def command_doctor(args):
-    checks = diagnose_profile(args.name)
-    errors = 0
-    for label, passed, detail in checks:
-        suffix = " (%s)" % detail if detail and not passed else ""
-        print("%s %s%s" % ("ok" if passed else "FAIL", label, suffix))
-        if not passed:
-            errors += 1
-    if errors:
-        print("doctor: %d error(s)" % errors, file=sys.stderr)
-        return 1
-    print("doctor: ok")
-    return 0
-
-
-def exec_command(profile, manifest):
-    config_dir = member_path(profile, manifest.get("claude_config_dir"))
-    mcp_path = member_path(profile, manifest.get("mcp_config"))
-    settings_path = member_path(profile, manifest.get("settings"))
-    workspace = member_path(profile, manifest.get("workspace"))
-    command = claude_command() + [
-        "--mcp-config",
-        mcp_path,
-        "--strict-mcp-config",
-        "--setting-sources",
-        "user",
-        "--settings",
-        settings_path,
-    ]
-    for row in manifest.get("plugins") or []:
-        if isinstance(row, dict) and text(row.get("path")):
-            command.extend(["--plugin-dir", text(row.get("path"))])
-    return command, config_dir, workspace
 
 
 def declare_executor_role(role, session):
@@ -1072,6 +612,36 @@ def command_remove(args):
         print("Removed local executor instance for %s" % args.name)
         print(result.stdout.strip())
     return 0
+
+
+def executor_host(role, machine):
+    local = socket.gethostname().lower().split(".")[0]
+    target = machine.lower().removesuffix(".local")
+    if not target and role in ROLE_TARGET_DIRS and local in ("macmini", "macbook-air"):
+        target = "macmini" if role in ("infra", "researcher") else "macbook-air"
+    target = {"mac-remote": "macmini", "mac-air": "macbook-air"}.get(target, target)
+    if target in ("", "local", local):
+        return ""
+    if not re.fullmatch(r"[a-z0-9][a-z0-9_.-]*", target):
+        raise ExecutorError("invalid SSH machine name")
+    return {"macmini": "mac-remote", "macbook-air": "mac-air"}.get(target, target)
+
+
+def remote_executor(host, args):
+    values = ["ao", "executor", args.command, args.name, "--machine", "local"]
+    tty = False
+    if args.command == "exec":
+        if args.target_dir:
+            values.extend(["--target-dir", args.target_dir])
+        if args.session:
+            values.extend(["--session", args.session])
+        values.extend(["--", *args.claude_args])
+        tty = sys.stdin.isatty() and not any(
+            arg in ("-p", "--print") for arg in args.claude_args
+        )
+    command = 'export PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH" && exec '
+    return subprocess.call(["ssh", "-t" if tty else "-T", "-o", "BatchMode=yes",
+                            "--", host, command + shlex.join(values)])
 
 
 def command_exec(args):
@@ -1149,18 +719,12 @@ def build_parser():
     preset_list = preset_commands.add_parser("list", help="list curated presets")
     preset_list.add_argument("--json", action="store_true", help="print preset JSON")
 
-    create = commands.add_parser("create", help=argparse.SUPPRESS)
-    create.add_argument("name")
-    create.add_argument("--preset", required=True)
-    create.add_argument("--target-dir", help="default project directory for exec")
-
-    doctor = commands.add_parser("doctor", help=argparse.SUPPRESS)
-    doctor.add_argument("name")
-
     remove = commands.add_parser("rm", aliases=["delete"], help="remove a local instance")
     remove.add_argument("name", metavar="role")
     execute = commands.add_parser("exec", help="launch Claude directly")
     execute.add_argument("name")
+    for sub in (execute, remove):
+        sub.add_argument("--machine", default="", help="local or SSH host alias")
     execute.add_argument("--target-dir", help="add an explicit target directory")
     execute.add_argument("claude_args", nargs=argparse.REMAINDER)
     return parser
@@ -1178,6 +742,7 @@ def parse_cli_args(parser, argv):
     args = argparse.Namespace(
         command="exec",
         name=argv[1],
+        machine="",
         target_dir=None,
         session=None,
         claude_args=[],
@@ -1188,6 +753,19 @@ def parse_cli_args(parser, argv):
         if value == "--":
             args.claude_args = list(argv[index + 1 :])
             return args
+        if value == "--machine" or value.startswith("--machine="):
+            if value == "--machine":
+                index += 1
+                if index >= len(argv):
+                    raise ExecutorError("--machine requires a value")
+                value = argv[index]
+            else:
+                value = value.partition("=")[2]
+            if not value:
+                raise ExecutorError("--machine requires a value")
+            args.machine = value
+            index += 1
+            continue
         if value == "--target-dir":
             if index + 1 >= len(argv):
                 raise ExecutorError("--target-dir requires a value")
@@ -1218,10 +796,10 @@ def main(argv=None):
     values = list(sys.argv[1:] if argv is None else argv)
     if values in (["-h"], ["--help"]):
         print(
-            "Usage: ao executor exec <role> [--target-dir <path>] [--] [claude args...]\n"
+            "Usage: ao executor exec <role> [--machine <host>] [--target-dir <path>] [--] [claude args...]\n"
             "\n"
-            "       ao executor rm|delete <role>  Remove only the local instance.\n"
-            "Launch Claude in auto mode. The local CC Switch configuration selects\n"
+            "       ao executor rm|delete <role> [--machine <host>]  Remove only the instance.\n"
+            "Launch on the role host in auto mode. The target CC Switch selects\n"
             "the provider and model."
         )
         return 0
@@ -1243,10 +821,10 @@ def main(argv=None):
             if not args.presets_command:
                 raise ExecutorError("presets requires list")
             return command_presets(args)
-        if args.command == "create":
-            return command_create(args)
-        if args.command == "doctor":
-            return command_doctor(args)
+        if args.command in ("exec", "rm", "delete"):
+            host = executor_host(args.name, args.machine)
+            if host:
+                return remote_executor(host, args)
         if args.command in ("rm", "delete"):
             return command_remove(args)
         if args.command == "exec":

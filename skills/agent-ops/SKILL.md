@@ -132,13 +132,13 @@ to Claude executors. Claude dispatch skips tier selection and model probes.
 
 ```sh
 ao executor exec <role>
-ao executor rm <role>  # alias: delete. Stop the local instance and detach only its route.
-ao executor exec <role> --target-dir <project> -- --print "<task>"
+ao executor rm <role> [--machine <host>]  # alias: delete
+ao executor exec <role> --machine <host> --target-dir <project> -- --print "<task>"
 ```
 
-After startup the executor records the local instance. `--target-dir` overrides
-the role default. Removal preserves role defaults, session history and newer
-declarations. Untracked sessions are left alone.
+Use exec directly. On paired hosts, infra and researcher default to the mini, other
+preset roles to the Air. Custom roles default to local. Use the same machine for rm.
+Paths and CC Switch settings belong to the target. Removal preserves role defaults and history.
 
 Claude Code sessions routed through a local LLM proxy may show an auto mode
 classifier notice. The proxy must forward Claude's `anthropic-beta` header and

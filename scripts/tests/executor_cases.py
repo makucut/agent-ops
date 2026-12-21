@@ -5,7 +5,9 @@ import json
 import importlib.util
 import os
 import shutil
+import shlex
 import stat
+from unittest import mock
 import subprocess
 import sys
 import tempfile
@@ -282,69 +284,6 @@ raise SystemExit(int(os.environ.get("FAKE_CLAUDE_EXEC_RC", "0")))
         process = self.run_cli("inventory", "refresh")
         self.assertEqual(process.returncode, 0, process.stderr or process.stdout)
 
-    def write_custom_presets(self):
-        tools = {
-            "allow": ["Read", "Bash"],
-            "deny": ["Bash(git push *)"],
-        }
-        write_json(
-            self.presets,
-            {
-                "version": 1,
-                "presets": {
-                    "custom": {
-                        "description": "custom",
-                        "skills": ["ego-browser"],
-                        "plugins": ["playwright@market"],
-                        "mcp_servers": ["demo"],
-                        "auth": {"source": "default-settings"},
-                        "tools": tools,
-                    },
-                    "missing-skill": {
-                        "description": "bad",
-                        "skills": ["not-installed"],
-                        "plugins": [],
-                        "mcp_servers": [],
-                        "tools": tools,
-                    },
-                    "missing-plugin": {
-                        "description": "bad",
-                        "skills": [],
-                        "plugins": ["missing@market"],
-                        "mcp_servers": [],
-                        "tools": tools,
-                    },
-                    "disabled-plugin": {
-                        "description": "bad",
-                        "skills": [],
-                        "plugins": ["disabled@market"],
-                        "mcp_servers": [],
-                        "tools": tools,
-                    },
-                    "invalid-auth": {
-                        "description": "bad",
-                        "skills": [],
-                        "plugins": [],
-                        "mcp_servers": [],
-                        "auth": {"source": "not-supported"},
-                        "tools": tools,
-                    },
-                    "missing-mcp": {
-                        "description": "bad",
-                        "skills": [],
-                        "plugins": [],
-                        "mcp_servers": ["missing-mcp"],
-                        "tools": tools,
-                    },
-                },
-            },
-        )
-
-    def create_custom(self, name="front-worker"):
-        process = self.run_cli("create", name, "--preset", "custom")
-        self.assertEqual(process.returncode, 0, process.stderr or process.stdout)
-        return os.path.join(self.profiles, name)
-
     def test_plan_has_required_sections(self):
         with open(PLAN, encoding="utf-8") as handle:
             plan = handle.read()
@@ -467,94 +406,31 @@ raise SystemExit(int(os.environ.get("FAKE_CLAUDE_EXEC_RC", "0")))
         package = read_json(os.path.join(ROOT, "package.json"))
         self.assertIn("config/executor-presets.json", package.get("files", []))
 
-    def test_preset_validation_fails_closed(self):
-        self.refresh()
-        self.write_custom_presets()
-        for preset, profile in (
-            ("not-a-preset", "missing-preset-profile"),
-            ("missing-skill", "missing-skill-profile"),
-            ("missing-plugin", "missing-plugin-profile"),
-            ("disabled-plugin", "disabled-plugin-profile"),
-            ("invalid-auth", "invalid-auth-profile"),
-            ("missing-mcp", "missing-mcp-profile"),
-        ):
-            process = self.run_cli("create", profile, "--preset", preset)
-            self.assertNotEqual(process.returncode, 0, preset)
-            self.assertFalse(os.path.exists(os.path.join(self.profiles, profile)), preset)
+    def test_create_is_retired(self):
+        self.assertEqual(self.run_cli("create", "qa", "--preset", "qa").returncode, 2)
+        self.assertFalse(os.path.exists(self.profiles))
 
-    def test_profile_layout_is_isolated(self):
-        self.refresh()
-        self.write_custom_presets()
-        profile = self.create_custom()
-        manifest = read_json(os.path.join(profile, "manifest.json"))
-        skills_dir = os.path.join(profile, "claude-config", "skills")
-        self.assertEqual(os.listdir(skills_dir), ["ego-browser"])
-        self.assertTrue(os.path.islink(os.path.join(skills_dir, "ego-browser")))
-        self.assertFalse(os.path.exists(os.path.join(skills_dir, "agent-worker")))
-        self.assertFalse(os.path.exists(os.path.join(skills_dir, "unrelated")))
+    def test_role_machine_and_override(self):
+        with mock.patch.object(MODULE.socket, "gethostname", return_value="MacBook-Air.local"):
+            self.assertEqual(MODULE.executor_host("infra", ""), "mac-remote")
+            self.assertEqual(MODULE.executor_host("researcher", ""), "mac-remote")
+            self.assertEqual(MODULE.executor_host("infra", "local"), "")
+            self.assertEqual(MODULE.executor_host("custom", ""), "")
+        with mock.patch.object(MODULE.socket, "gethostname", return_value="Macmini.local"):
+            self.assertEqual(MODULE.executor_host("infra", ""), "")
+            self.assertEqual(MODULE.executor_host("qa", ""), "mac-air")
 
-        mcp = read_json(os.path.join(profile, "mcp.json"))
-        self.assertEqual(list(mcp["mcpServers"]), ["demo"])
-        settings = read_json(os.path.join(profile, "claude-config", "settings.json"))
-        self.assertEqual(
-            settings["permissions"],
-            {"allow": ["Read", "Bash"], "deny": ["Bash(git push *)"]},
-        )
-        self.assertEqual(manifest["plugins"][0]["id"], "playwright@market")
-        self.assertFalse(os.path.exists(os.path.join(profile, "claude-config", "hooks")))
-        for name in ("manifest.json", "mcp.json", "claude-config/settings.json"):
-            mode = stat.S_IMODE(os.stat(os.path.join(profile, name)).st_mode)
-            self.assertEqual(mode, 0o600, name)
-
-        duplicate = self.run_cli("create", "front-worker", "--preset", "custom")
-        self.assertNotEqual(duplicate.returncode, 0)
-        self.assertIn("already exists", duplicate.stderr)
-
-    def test_doctor_detects_broken_skill(self):
-        self.refresh()
-        self.write_custom_presets()
-        profile = self.create_custom()
-        healthy = self.run_cli("doctor", "front-worker")
-        self.assertEqual(healthy.returncode, 0, healthy.stderr or healthy.stdout)
-        self.assertIn("doctor: ok", healthy.stdout)
-
-        os.unlink(os.path.join(profile, "claude-config", "skills", "ego-browser"))
-        broken = self.run_cli("doctor", "front-worker")
-        self.assertNotEqual(broken.returncode, 0)
-        self.assertIn("FAIL skill ego-browser", broken.stdout)
-
-    def test_doctor_checks_settings_mcp_plugin_and_claude(self):
-        self.refresh()
-        self.write_custom_presets()
-
-        tools_profile = self.create_custom("doctor-tools")
-        write_json(
-            os.path.join(tools_profile, "claude-config", "settings.json"),
-            {"permissions": {"allow": [], "deny": []}},
-        )
-        tools = self.run_cli("doctor", "doctor-tools")
-        self.assertNotEqual(tools.returncode, 0)
-        self.assertIn("FAIL explicit tool permissions", tools.stdout)
-
-        mcp_profile = self.create_custom("doctor-mcp")
-        write_json(
-            os.path.join(mcp_profile, "mcp.json"),
-            {"mcpServers": {}},
-        )
-        mcp = self.run_cli("doctor", "doctor-mcp")
-        self.assertNotEqual(mcp.returncode, 0)
-        self.assertIn("FAIL selected MCP server set", mcp.stdout)
-
-        plugin_profile = self.create_custom("doctor-plugin")
-        shutil.rmtree(self.plugin_path)
-        plugin = self.run_cli("doctor", "doctor-plugin")
-        self.assertNotEqual(plugin.returncode, 0)
-        self.assertIn("FAIL plugin playwright@market", plugin.stdout)
-
-        self.env["AGENTOPS_CLAUDE_BIN"] = os.path.join(self.bin, "missing-claude")
-        claude = self.run_cli("doctor", "doctor-plugin")
-        self.assertNotEqual(claude.returncode, 0)
-        self.assertIn("FAIL Claude executable", claude.stdout)
+    def test_remote_argv_and_failure_no_local_fallback(self):
+        for op in ("exec", "rm", "delete"):
+            args = [op, "sample", "--machine", "mac-remote"]
+            if op == "exec":
+                args += ["--target-dir", "~/a b", "--", "-p", "don't expand $(pwd)"]
+            with mock.patch.object(MODULE.subprocess, "call", return_value=255) as call:
+                self.assertEqual(MODULE.main(args), 255)
+                command = call.call_args[0][0]
+                self.assertEqual(command[-2], "mac-remote")
+                self.assertEqual(shlex.split(command[-1].split("&& exec ")[1]),
+                                 ["ao", "executor", op, "sample", "--machine", "local", *args[4:]])
 
     def test_exec_builds_direct_command(self):
         target = os.path.join(self.temp, "target")
@@ -583,18 +459,6 @@ raise SystemExit(int(os.environ.get("FAKE_CLAUDE_EXEC_RC", "0")))
             os.path.realpath(record["cwd"]),
             os.path.realpath(target),
         )
-
-    def test_create_stores_default_target_directory(self):
-        self.refresh()
-        self.write_custom_presets()
-        target = os.path.join(self.temp, "default-target")
-        os.makedirs(target)
-        process = self.run_cli(
-            "create", "default-target", "--preset", "custom", "--target-dir", target
-        )
-        self.assertEqual(process.returncode, 0, process.stderr)
-        manifest = read_json(os.path.join(self.profiles, "default-target", "manifest.json"))
-        self.assertEqual(manifest["default_target_dir"], os.path.abspath(target))
 
     def test_legacy_flags_do_not_override_client(self):
         self.env["ANTHROPIC_MODEL"] = "old"
@@ -635,7 +499,7 @@ raise SystemExit(int(os.environ.get("FAKE_CLAUDE_EXEC_RC", "0")))
                         AGENTOPS_EXECUTOR_TIMEOUT="0.1", AGENTOPS_ACTOR="executor-test")
         write(self.claude, "#!/bin/sh\nexec sleep 30\n", 0o700)
         record = os.path.join(self.executor_home, "instances", "qa.json")
-        with subprocess.Popen([sys.executable, EXECUTOR, "exec", "qa",
+        with subprocess.Popen([sys.executable, EXECUTOR, "exec", "qa", "--machine", "local",
                                "--target-dir", self.temp], env=self.env) as child:
             try:
                 for _ in range(100):
@@ -643,7 +507,7 @@ raise SystemExit(int(os.environ.get("FAKE_CLAUDE_EXEC_RC", "0")))
                         break
                     time.sleep(0.05)
                 self.assertTrue(os.path.exists(record))
-                result = self.run_cli("rm", "qa")
+                result = self.run_cli("rm", "qa", "--machine", "local")
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertIn("route_removed", result.stdout)
                 child.wait(timeout=3)
@@ -652,7 +516,7 @@ raise SystemExit(int(os.environ.get("FAKE_CLAUDE_EXEC_RC", "0")))
                 self.assertNotIn("current", role)
                 self.assertEqual(len(role["history"]), 1)
                 self.assertTrue(MODULE.role_target_dir("qa"))
-                self.assertIn("No local", self.run_cli("delete", "qa").stdout)
+                self.assertIn("No local", self.run_cli("delete", "qa", "--machine", "local").stdout)
             finally:
                 if child.poll() is None:
                     child.terminate()
