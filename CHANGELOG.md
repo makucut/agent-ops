@@ -2,6 +2,18 @@
 
 All notable changes to `@viqun/agent-ops` are documented here.
 
+## 0.5.16 - 2026-12-21
+
+### Fixed
+
+- Inventory redaction fully replaces 3-5 segment JWT/JWE-shaped values and
+  `userToken`/`access_token` query values (d480795).
+- Task send honors the configured Codex adapter binary (549676a, 7e58e56).
+- Cloud notify is a task-send operation with a validated request body
+  (31010d1).
+- Tasks recorded without action do not wake role routes
+  (1c86120, ee498b1).
+
 ## 0.5.15 - 2026-12-21
 
 ### Fixed
