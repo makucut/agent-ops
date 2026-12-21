@@ -16,11 +16,7 @@ import socket
 import time
 from datetime import datetime, timezone
 
-from agentops_worker_tiers import (
-    TierConfigError,
-    load_tiers,
-    tier_models,
-)
+from agentops_worker_tiers import claude_launch_args
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(SCRIPT_DIR)
@@ -1038,33 +1034,11 @@ def declare_executor_role(role, session):
         raise ExecutorError("could not declare role %s: %s" % (role, detail[:500]))
 
 
-def tier_launch_args(tier, model=""):
-    tier = text(tier).lower()
-    if not tier:
-        return []
-    try:
-        tiers = load_tiers()
-        models = tier_models(tiers, tier)
-    except TierConfigError as exc:
-        raise ExecutorError(str(exc)) from exc
-    selected = text(model) or models[0]
-    if selected not in models:
-        raise ExecutorError(
-            "model %s is not configured for tier %s" % (selected, tier)
-        )
-    return ["--model", selected, "--effort", tier]
-
-
-def launch_environment(manifest):
-    env = os.environ.copy()
-    env.update(auth_environment(manifest))
-    return env
-
-
 def command_exec(args):
     session = text(args.session) or str(uuid.uuid4())
     command = claude_command()
     forwarded = list(args.claude_args)
+    forwarded = claude_launch_args(forwarded)
     if forwarded and forwarded[0] == "--":
         forwarded = forwarded[1:]
     has_session_flag = any(
@@ -1079,9 +1053,12 @@ def command_exec(args):
     if not os.path.isdir(workspace):
         raise ExecutorError("target directory not found: %s" % workspace)
 
-    command.extend(forwarded)
+    command = [command[0], "--permission-mode", "auto", *claude_launch_args(command[1:]), *forwarded]
+    env = {key: value for key, value in os.environ.items()
+           if not (key.startswith(("ANTHROPIC_", "CLAUDE_")) and
+                   ("MODEL" in key or "EFFORT" in key))}
     try:
-        process = subprocess.Popen(command, cwd=workspace)
+        process = subprocess.Popen(command, cwd=workspace, env=env)
         deadline = time.monotonic() + min(process_timeout(), 5.0)
         while process.poll() is None and time.monotonic() < deadline:
             time.sleep(0.1)
@@ -1183,7 +1160,7 @@ def main(argv=None):
         print(
             "Usage: ao executor exec <role> [--target-dir <path>] [--] [claude args...]\n"
             "\n"
-            "Launch Claude directly. The local CC Switch configuration selects\n"
+            "Launch Claude in auto mode. The local CC Switch configuration selects\n"
             "the provider and model."
         )
         return 0

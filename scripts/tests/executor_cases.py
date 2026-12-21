@@ -252,6 +252,7 @@ with open(os.environ["FAKE_CLAUDE_EXEC_LOG"], "w", encoding="utf-8") as handle:
             "args": args,
             "cwd": os.getcwd(),
             "config_dir": os.environ.get("CLAUDE_CONFIG_DIR"),
+            "model": os.environ.get("ANTHROPIC_MODEL"),
             "auth_identity_present": bool(
                 os.environ.get("ANTHROPIC_AUTH_TOKEN")
                 or os.environ.get("ANTHROPIC_API_KEY")
@@ -593,6 +594,16 @@ raise SystemExit(int(os.environ.get("FAKE_CLAUDE_EXEC_RC", "0")))
         self.assertEqual(process.returncode, 0, process.stderr)
         manifest = read_json(os.path.join(self.profiles, "default-target", "manifest.json"))
         self.assertEqual(manifest["default_target_dir"], os.path.abspath(target))
+
+    def test_legacy_flags_do_not_override_client(self):
+        self.env["ANTHROPIC_MODEL"] = "old"
+        result = self.run_cli("exec", "test", "--tier", "high", "--",
+                              "--model=old", "--effort", "max", "-p", "describe --model")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        record = read_json(self.exec_log)
+        self.assertIsNone(record["model"])
+        self.assertEqual(record["args"][:2], ["--permission-mode", "auto"])
+        self.assertEqual(record["args"][4:], ["-p", "describe --model"])
 
     def test_exec_does_not_add_model_or_effort(self):
         process = self.run_cli(

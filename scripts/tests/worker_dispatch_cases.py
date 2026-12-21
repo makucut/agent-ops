@@ -149,86 +149,17 @@ class WorkerDispatchCases(unittest.TestCase):
             check=False,
         )
 
-    def test_profile_and_tier_resolve_model_and_forward_tier(self):
-        result = self.run_dispatch("--profile", "frontend-test", "--tier", "high")
-        self.assertEqual(result.returncode, 0, result.stderr)
-        worker_args = self.worker_log.read_text(encoding="utf-8").strip()
-        tokens = shlex.split(worker_args)
-        self.assertIn("--tier high", worker_args)
-        self.assertIn("--model deepseek-v4.1-flash", worker_args)
-        separator = tokens.index("--")
-        self.assertLess(tokens.index("--tier"), separator)
-        self.assertLess(tokens.index("--model"), separator)
-        self.assertIn("Task ID: ao-x. Read the dispatch comment and execute.", worker_args)
-        self.assertIn("Task ID: ao-x", worker_args)
-        updates = self.log.read_text(encoding="utf-8")
-        self.assertIn("worker_profile=frontend-test", updates)
-        self.assertIn("worker_tier=high", updates)
-        self.assertIn("worker_model=deepseek-v4.1-flash", updates)
-        comment = self.comment.read_text(encoding="utf-8")
-        self.assertIn("worker_profile: frontend-test", comment)
-        self.assertIn("worker_tier: high", comment)
-        self.assertIn("worker_model: deepseek-v4.1-flash", comment)
-
-    def test_profile_dispatch_requires_tier(self):
-        result = self.run_dispatch("--profile", "frontend-test")
-        self.assertEqual(result.returncode, 1)
-        self.assertIn("profile dispatch requires --tier", result.stderr)
-        self.assertFalse(self.worker_log.exists())
-
-    def test_dispatch_explicit_model_with_tier(self):
-        result = self.run_dispatch(
-            "--profile",
-            "frontend-test",
-            "--tier",
-            "high",
-            "--model",
-            "glm-5.3-flash",
-        )
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("--tier high", self.worker_log.read_text(encoding="utf-8"))
-        self.assertIn("--model glm-5.3-flash", self.worker_log.read_text(encoding="utf-8"))
-        updates = self.log.read_text(encoding="utf-8")
-        self.assertIn("worker_tier=high", updates)
-        self.assertIn("worker_model=glm-5.3-flash", updates)
-        self.assertIn("worker_model: glm-5.3-flash", self.comment.read_text(encoding="utf-8"))
-
-    def test_dispatch_model_without_tier(self):
-        result = self.run_dispatch(
-            "--worker",
-            "frontend-test/claude@machine",
-            "--model",
-            "glm-5.3-flash",
-        )
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("--model glm-5.3-flash", self.worker_log.read_text(encoding="utf-8"))
-        self.assertIn("worker_model=glm-5.3-flash", self.log.read_text(encoding="utf-8"))
-
-    def test_dispatch_model_must_belong_to_tier(self):
-        result = self.run_dispatch(
-            "--profile",
-            "frontend-test",
-            "--tier",
-            "high",
-            "--model",
-            "glm-5",
-        )
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("--model glm-5", self.worker_log.read_text(encoding="utf-8"))
-        self.assertIn(
-            "warning: model glm-5 is not configured for tier high",
-            self.comment.read_text(encoding="utf-8"),
-        )
-
-    def test_dispatch_tier_fallback_warns_when_no_healthy_model(self):
-        self.health.write_text(json.dumps({"version": 1, "entries": {}}))
-        result = self.run_dispatch("--profile", "frontend-test", "--tier", "high")
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("--model deepseek-v4.1-flash", self.worker_log.read_text(encoding="utf-8"))
-        self.assertIn(
-            "warning: no healthy model for tier: high",
-            self.comment.read_text(encoding="utf-8"),
-        )
+    def test_claude_leaves_selection_to_client(self):
+        for args in (("--profile", "frontend-test"),
+                     ("--profile", "frontend-test", "--tier", "high", "--model", "old"),
+                     ("--worker", "frontend-test/claude@machine")):
+            result = self.run_dispatch(*args)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            command = self.worker_log.read_text()
+            self.assertIn("Task ID: ao-x", command)
+            self.assertNotIn("--model", command)
+            self.assertNotIn("--tier", command)
+            self.assertNotIn("worker_model=", self.log.read_text())
 
     def test_dispatch_without_session_warns_but_runs(self):
         result = self.run_dispatch("--worker", "frontend-test/claude@machine")

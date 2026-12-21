@@ -94,3 +94,17 @@ def tier_models(tiers, tier):
     if not isinstance(models, list) or not models:
         raise TierConfigError("tier %s has no models" % tier)
     return models
+
+
+def claude_launch_args(values):
+    """Discard legacy selection flags while preserving prompt text."""
+    result = []
+    args = iter(values)
+    for arg in args:
+        key, equals, _ = arg.partition("=")
+        if key in ("--model", "--tier", "--effort", "--fallback-model", "--permission-mode"):
+            if not equals:
+                next(args, None)
+        else:
+            result.append(arg)
+    return result

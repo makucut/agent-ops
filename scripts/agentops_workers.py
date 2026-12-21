@@ -12,6 +12,7 @@ import time
 from datetime import datetime, timezone
 
 from agentops_worker_tiers import (
+    claude_launch_args,
     TIERS,
     TierConfigError,
     load_tiers,
@@ -675,6 +676,7 @@ def adapter_family(client="", signature=""):
     client = text(client).lower()
     aliases = {
         "claude-code": "claude",
+        "claude-profile": "claude",
         "agy": "antigravity",
         "antigravity-cli": "antigravity",
     }
@@ -759,6 +761,11 @@ def worker_command(
             prefix.extend(["--tier", tier])
     if model and "--model" not in prefix:
         prefix.extend(["--model", model])
+    if client == "claude":
+        parts = claude_launch_args(prefix + suffix)
+        if os.path.basename(parts[0]) == "claude":
+            parts[1:1] = ["--permission-mode", "auto"]
+        return parts + [message]
     return prefix + suffix + [message]
 
 
@@ -1069,8 +1076,6 @@ def command_dispatch(args):
         raise CommandError("pass --worker or --profile, not both")
     if not worker_arg and not profile:
         raise CommandError("pass --worker or --profile")
-    if profile and not tier:
-        raise CommandError("profile dispatch requires --tier")
 
     if worker_arg:
         worker_signature = worker_arg
@@ -1089,7 +1094,9 @@ def command_dispatch(args):
     requested_model = text(args.model)
     selected_model = ""
     warnings = []
-    if requested_model and tier:
+    if adapter_family(client, worker_signature) == "claude":
+        tier = ""
+    elif requested_model and tier:
         selected_model = requested_model
         model_warning = tier_model_warning(tier, requested_model)
         if model_warning:
@@ -1352,7 +1359,7 @@ def reply_command(client, session, issue_id):
         return [binary, "queue", "--thread", session, "--message", issue_id]
     if client in ("claude", "claude-code"):
         binary = os.environ.get("AGENTOPS_CLAUDE_BIN", "claude")
-        return [binary, "--resume", session, "-p", issue_id]
+        return [binary, "--permission-mode", "auto", "--resume", session, "-p", issue_id]
     if client in ("agy", "antigravity", "antigravity-cli"):
         binary = os.environ.get("AGENTOPS_AGY_BIN", "agy")
         return [binary, "--conversation", session, "--print", issue_id]

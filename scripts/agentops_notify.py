@@ -296,7 +296,7 @@ def adapter_command(route, issue_id, config=None):
             configured_binary = str(config.get("opencode_bin") or "")
         return [configured_binary or "opencode", "run", "--session", session, issue_id]
     if client in ("claude", "claude-code"):
-        return ["claude", "--resume", session, "-p", issue_id]
+        return ["claude", "--permission-mode", "auto", "--resume", session, "-p", issue_id]
     if client in ("agy", "antigravity", "antigravity-cli"):
         binary = os.environ.get("AGENTOPS_AGY_BIN", "agy")
         return [binary, "--conversation", session, "--print", issue_id]

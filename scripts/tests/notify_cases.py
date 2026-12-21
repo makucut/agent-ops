@@ -223,7 +223,7 @@ class NotifyCases(unittest.TestCase):
         )
         self.assertEqual(
             MODULE.adapter_command(route, "ao-test"),
-            ["claude", "--resume", "session", "-p", "ao-test"],
+            ["claude", "--permission-mode", "auto", "--resume", "session", "-p", "ao-test"],
         )
 
     def test_codex_command_uses_route_config_binary(self):

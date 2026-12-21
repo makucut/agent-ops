@@ -40,7 +40,7 @@ function helpProgram() {
   program.command('handoff').description('legacy coordinator handoff tools');
   program.command('project').description('project registry and project messages');
   program.command('web').description('web service and access maintenance');
-  program.command('executor').description('executor profile maintenance');
+  program.command('executor').description('launch Claude in auto mode');
   program.command('admin').description('authority and worker administration');
   return program;
 }

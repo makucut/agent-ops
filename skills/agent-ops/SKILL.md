@@ -125,9 +125,10 @@ administer projects.
 
 ## Direct Claude executor
 
-`ao executor exec` launches Claude directly for a role. It does not create a
-profile and it does not pass a model or tier. Provider and model selection stay
-with the local CC Switch configuration.
+The executor launches Claude directly without a profile and does not pass a model or tier.
+Claude launches in auto mode. Only the human selects models and providers in
+CC Switch. Never pass model, tier, effort, or model-related environment overrides
+to Claude executors. Claude dispatch skips tier selection and model probes.
 
 ```sh
 ao executor exec <role>

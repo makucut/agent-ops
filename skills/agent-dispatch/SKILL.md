@@ -161,7 +161,10 @@ Use when work requires another machine, browser/GUI, design tooling, research to
 - Create as `kind=task` or `kind=subtask` under a human `main` task
 - Write a clear `handoff dispatch` comment with allow scope and acceptance criteria
 - Use `ao-dev executor exec <role> --target-dir <path>` for a temporary local role session. It does not create a profile or pass a model.
-- AO warns on model/tier or health mismatches, still dispatches, and supports `{session}` in worker commands.
+- AO supports `{session}` in worker commands.
+Claude launches in auto mode. Only the human selects models and providers in
+CC Switch. Never pass model, tier, effort, or model-related environment overrides
+to Claude executors. Claude dispatch skips tier selection and model probes.
 - Send task ID to the external worker
 - These tasks are typically independent and do not require immediate feedback
 - Do NOT block waiting for external task completion; continue other work

@@ -47,6 +47,9 @@ Use the `handoff result` template in `agent-ops`. At minimum, report `task`, `ac
 The executor launches Claude directly with the current local configuration. It
 does not create a profile or choose a model. Provider and model selection remain
 with the local CC Switch configuration.
+Claude launches in auto mode. Only the human selects models and providers in
+CC Switch. Never pass model, tier, effort, or model-related environment overrides
+to Claude executors. Claude dispatch skips tier selection and model probes.
 
 If a task is ambiguous, underscoped, blocked by access, or outside the allow
 scope, do not guess. Write a blocked comment or ask the owner before proceeding.
