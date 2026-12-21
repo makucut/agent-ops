@@ -247,7 +247,10 @@ ownership or an exclusive lock. Lease expiry alone never requires release,
 
 Codex CLI delivery uses `codex queue` for the exact loaded thread and does not force `--resume`; queue acceptance still requires a separate target-session receipt. Use `client=codex-desktop` for a coordinator owned by Codex Desktop. Its message must use the Codex app connector. The managed daemon is a separate route and cannot be reported as Desktop delivery.
 
-For `client=codex-desktop`, `ao task send` writes the board comment and resolves the route through the authority, but its shell adapter cannot invoke the Desktop app connector. When it reports `adapter_not_available`, the sending agent must resolve the declared Desktop thread with the connector's `list_threads` and `read_thread`, then call `send_message_to_thread` with the task ID only. Do not pass `model`, `thinking`, or other delivery overrides. Do not use `codex queue --resume` on a Desktop-held thread; the managed daemon cannot take its writer lock. A connector turn ID is `delivery_unverified` until the target session changes task state, writes a task comment, or records a `handoff result`. Never invent or publish a raw thread ID.
+For `codex-desktop` after `adapter_not_available`, keep the board comment. Before sending, use `list_threads` and `read_thread` to match the target thread’s own successful declaration using its thread ID to both the current `route_id` from `ao role show <role>` and the send result. Never guess from role name, directory, or recency or publish raw thread IDs.
+If the connector is missing, the route changed, or the binding is uncertain, stop and report undelivered with the reason. Never use `codex queue --resume`. Only after verification call `send_message_to_thread` with the task ID only. Do not pass `model`, `thinking`, or other overrides.
+
+Queue acceptance means queued only. A turn ID shows connector acceptance only. Both remain `delivery_unverified`. Report target receipt only on a fresh acknowledgement or claim from the verified target for this notification. Report execution started only with evidence of work performed, such as a progress update or result.
 
 Use `ao wait-human` for a human gate. The human uses ordinary `ao comment` or
 `ao decide`; agents cannot use `ao decide` or notify/reply while waiting.

@@ -114,6 +114,13 @@ contains "$BASE_SKILL" 'receives only the task ID, never the full content' \
   'agent-ops lacks the reply task-ID-only boundary'
 contains "$BASE_SKILL" 'text is not repeated in the wake payload' \
   'agent-ops does not explain task send text semantics'
+for skill in "$BASE_SKILL" "$DISPATCH_SKILL"; do
+  for rule in 'Before sending' 'current `route_id`' 'role name, directory, or recency' \
+    'report undelivered' 'Queue acceptance' 'connector acceptance' \
+    'target receipt' 'execution started'; do
+    contains "$skill" "$rule" "missing delivery rule in $skill: $rule"
+  done
+done
 contains "$BASE_SKILL" 'send_message_to_thread' \
   'agent-ops lacks the Codex Desktop connector fallback'
 contains "$BASE_SKILL" 'Do not pass `model`, `thinking`' \
