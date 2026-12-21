@@ -247,11 +247,6 @@ ownership or an exclusive lock. Lease expiry alone never requires release,
 
 Codex CLI delivery uses `codex queue` for the exact loaded thread and does not force `--resume`; queue acceptance still requires a separate target-session receipt. Use `client=codex-desktop` for a coordinator owned by Codex Desktop. Its message must use the Codex app connector. The managed daemon is a separate route and cannot be reported as Desktop delivery.
 
-`ao task send --ping` creates a signed notification envelope with an ID and sender and recipient roles;
-`human-decision` is false. Each direction allows one pending notification. A duplicate returns
-`duplicate_suppressed` without another adapter call. Only the recipient can answer with `ao task send --from worker
---to-notification --stdin`. Without a route or adapter, AO still records a queued, pollable notification and warns.
-
 Use `ao wait-human` for a human gate. The human uses ordinary `ao comment` or
 `ao decide`; agents cannot use `ao decide` or notify/reply while waiting.
 `handoff end` stops replies. `ao handoff-close` records the closure decision; `ao task close` records the task close and

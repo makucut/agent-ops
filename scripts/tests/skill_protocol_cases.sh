@@ -130,8 +130,10 @@ contains "$BASE_SKILL" 'ao task comment <task-id> --text' \
   'agent-ops lacks the minimal board comment command'
 contains "$BASE_SKILL" 'without waking another session' \
   'agent-ops does not prevent reply loops'
-contains "$BASE_SKILL" 'pollable notification and warns' \
-  'agent-ops lacks soft no-route notification guidance'
+excludes "$BASE_SKILL" 'ao task send --ping' \
+  'agent-ops still advertises unsupported --ping'
+excludes "$BASE_SKILL" 'pollable notification and warns' \
+  'agent-ops still advertises a soft no-route notification fallback'
 contains "$BASE_SKILL" 'Owner-authorized takeover' \
   'agent-ops lacks the blocked-task takeover protocol'
 contains "$BASE_SKILL" '--if-assignee' \
@@ -144,8 +146,6 @@ contains "$BASE_SKILL" 'Raw session IDs belong only to the authority route vault
   'agent-ops lacks session route boundary'
 contains "$BASE_SKILL" 'communication_only: true' \
   'agent-ops lacks communication-only exemption'
-contains "$BASE_SKILL" 'duplicate_suppressed' \
-  'agent-ops lacks pending notification suppression'
 contains "$BASE_SKILL" 'ao decide' \
   'agent-ops lacks explicit human decisions'
 excludes "$BASE_SKILL" 'For detailed protocol' \
