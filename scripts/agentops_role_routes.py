@@ -4,6 +4,8 @@
 from __future__ import annotations
 
 import argparse
+from pathlib import Path
+import uuid
 import json
 import os
 import subprocess
@@ -81,6 +83,29 @@ def task_metadata(task):
     return value if isinstance(value, dict) else {}
 
 
+def claude_workspace(route, local):
+    if not route.get("executor"):
+        return None
+    if route.get("executor_cwd"):
+        return route["executor_cwd"]
+    # Legacy local executors recorded only the session. Never guess by mtime.
+    if local:
+        try:
+            session = str(uuid.UUID(route["session"]))
+            home = Path(os.getenv("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
+            transcript, = (home / "projects").glob("*/" + session + ".jsonl")
+            with transcript.open(encoding="utf-8") as stream:
+                for line in stream:
+                    entry = json.loads(line)
+                    if entry.get("sessionId") == session and entry.get("cwd"):
+                        if os.path.isabs(entry["cwd"]):
+                            return entry["cwd"]
+                        break
+        except (ValueError, OSError, TypeError):
+            pass
+    return None
+
+
 def deliver_route(route, task_id, runner=None, config=None):
     """Run the existing Codex/Claude adapter and return a real delivery state."""
     route_obj = agentops_notify.Route(
@@ -102,12 +127,14 @@ def deliver_route(route, task_id, runner=None, config=None):
     transport = agentops_notify.machine_transport(route_obj.machine, config)
     if not transport:
         return {"status": "adapter_not_available", "command": command}
+    claude = agentops_notify.adapter_family(route_obj.client, route_obj.signature) == "claude"
+    workspace = claude_workspace(route, transport["kind"] == "local") if claude else None
     if transport["kind"] == "ssh":
         command = [
             "ssh", "-T", "-o", "BatchMode=yes", "-o",
             "StrictHostKeyChecking=yes", "-o", "ConnectTimeout=8",
             "--", transport["host"],
-            agentops_notify.remote_command(command, transport["repo"]),
+            agentops_notify.remote_command(command, workspace or transport["repo"]),
         ]
     if runner is not None:
         try:
@@ -127,6 +154,22 @@ def deliver_route(route, task_id, runner=None, config=None):
             "returncode": getattr(result, "returncode", 1),
         }
     try:
+        if claude:
+            env = os.environ.copy()
+            if route.get("executor") and transport["kind"] == "local":
+                env["AO_WORKER"] = route_obj.role
+                env["AGENTOPS_ACTOR"] = route_obj.role
+            process = subprocess.Popen(
+                command, env=env, cwd=(workspace or ROOT) if transport["kind"] == "local" else ROOT,
+                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL, start_new_session=True,
+            )
+            try:
+                rc = process.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                return {"status": "delivery_running", "command": command}
+            return {"status": "delivery_failed" if rc else "adapter_completed",
+                    "command": command, "returncode": rc}
         completed = subprocess.run(
             command, cwd=ROOT, capture_output=True, text=True,
             timeout=10, check=False,
@@ -148,7 +191,7 @@ def deliver_route(route, task_id, runner=None, config=None):
 def command_declare(args):
     emit(public_route(vault.declare_role(
         args.role, args.session, args.client, args.machine, actor(),
-        executor=getattr(args, "executor", False)
+        executor=getattr(args, "executor", False), executor_cwd=args.executor_cwd
     )))
 
 
@@ -296,6 +339,7 @@ def parser():
     declare.add_argument("--client", required=True)
     declare.add_argument("--machine", required=True)
     declare.add_argument("--executor", action="store_true", help=argparse.SUPPRESS)
+    declare.add_argument("--executor-cwd", default="", help=argparse.SUPPRESS)
     declare.set_defaults(handler=command_declare)
 
     remove = commands.add_parser("remove-executor")

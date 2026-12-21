@@ -247,7 +247,7 @@ def role_route_id(role):
     return "rr_" + hashlib.sha256(seed.encode("utf-8")).hexdigest()[:16]
 
 
-def declare_role(role, session, client, machine, actor="", executor=False):
+def declare_role(role, session, client, machine, actor="", executor=False, executor_cwd=""):
     role = normalize_role(role)
     session = text(session)
     client = text(client)
@@ -269,6 +269,10 @@ def declare_role(role, session, client, machine, actor="", executor=False):
         }
         if executor:
             current["executor"] = True
+            if executor_cwd:
+                if not os.path.isabs(executor_cwd):
+                    raise VaultError("executor directory must be absolute")
+                current["executor_cwd"] = executor_cwd
         record.setdefault("history", []).append(dict(current))
         record["current"] = current
         return dict(current)

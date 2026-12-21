@@ -239,6 +239,38 @@ class RoleRouteCases(unittest.TestCase):
         )
         self.assertEqual(missing["status"], "adapter_not_available")
 
+    def test_claude_executor_continues_in_workspace(self):
+        route = vault.declare_role("science", "fake", "claude-code", "local", "actor",
+                                   executor=True, executor_cwd=self.temp.name)
+        self.assertNotIn("executor_cwd", roles.public_route(route))
+        with mock.patch.object(roles.subprocess, "Popen") as launch:
+            child = launch.return_value
+            child.wait.side_effect = subprocess.TimeoutExpired("claude", 10)
+            result = roles.deliver_route(route, "ao-t", config={"machine": "local"})
+            self.assertEqual(result["status"], "delivery_running")
+            self.assertEqual(launch.call_args.kwargs["cwd"], self.temp.name)
+            self.assertEqual(launch.call_args.kwargs["env"]["AO_WORKER"], "science")
+            self.assertTrue(launch.call_args.kwargs["start_new_session"])
+            child.kill.assert_not_called()
+            child.terminate.assert_not_called()
+            child.wait.side_effect = None
+            for rc, expected in [(0, "adapter_completed"), (1, "delivery_failed")]:
+                child.wait.return_value = rc
+                result = roles.deliver_route(route, "ao-t", config={"machine": "local"})
+                self.assertEqual(result["status"], expected)
+
+    def test_legacy_executor_uses_original_directory(self):
+        session = "00000000-0000-4000-8000-000000000001"
+        folder = pathlib.Path(self.temp.name) / "projects" / "test"
+        folder.mkdir(parents=True)
+        (folder / (session + ".jsonl")).write_text(
+            "".join(json.dumps({"sessionId": session, "cwd": cwd}) + "\n"
+                    for cwd in (self.temp.name, "/later")))
+        with mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": self.temp.name}):
+            route = {"session": session, "executor": True}
+            self.assertEqual(roles.claude_workspace(route, True), self.temp.name)
+            self.assertIsNone(roles.claude_workspace(route, False))
+
     def test_ssh_timeout_is_not_queue_acceptance(self):
         route = {"role": "qa", "client": "codex", "session": "synthetic", "machine": "remote"}
         config = {"machine": "local", "ssh": {"remote": {"host": "test-host"}}}

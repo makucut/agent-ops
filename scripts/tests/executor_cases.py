@@ -432,6 +432,14 @@ raise SystemExit(int(os.environ.get("FAKE_CLAUDE_EXEC_RC", "0")))
                 self.assertEqual(shlex.split(command[-1].split("&& exec ")[1]),
                                  ["ao", "executor", op, "sample", "--machine", "local", *args[4:]])
 
+    def test_declaration_passes_workspace_as_one_argument(self):
+        target = os.path.join(self.temp, "worker directory")
+        result = subprocess.CompletedProcess([], 0, '{"route_id":"rr_test"}')
+        with mock.patch.object(MODULE.subprocess, "run", return_value=result) as run:
+            MODULE.declare_executor_role("science", "synthetic", target)
+        args = run.call_args.args[0]
+        self.assertEqual(args[args.index("--executor-cwd") + 1], target)
+
     def test_exec_builds_direct_command(self):
         target = os.path.join(self.temp, "target")
         os.makedirs(target)

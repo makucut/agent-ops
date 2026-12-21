@@ -554,7 +554,7 @@ def command_presets(args):
     return 0
 
 
-def declare_executor_role(role, session):
+def declare_executor_role(role, session, workspace):
     actor = text(os.environ.get("AGENTOPS_ACTOR"))
     if not actor:
         actor = "executor-%s-%s" % (profile_name(role), socket.gethostname())
@@ -563,7 +563,7 @@ def declare_executor_role(role, session):
         [
             ao, "role", "declare", role,
             "--session", session,
-            "--client", "claude-code", "--executor",
+            "--client", "claude-code", "--executor", "--executor-cwd", workspace,
             "--machine", socket.gethostname(),
         ],
         env={**os.environ, "AGENTOPS_ACTOR": actor},
@@ -677,7 +677,7 @@ def command_exec(args):
             return process.returncode
         try:
             with instance_record(args.name) as path:
-                route = declare_executor_role(args.name, session)
+                route = declare_executor_role(args.name, session, workspace)
                 write_json_file(path, {"route_id": route})
                 inode = os.stat(path).st_ino
             while True:
