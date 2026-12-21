@@ -5,7 +5,7 @@ description: >
   Use for project-scoped planning, task creation, dispatch comments, worker
   follow-up, review, and closure.
 metadata:
-  version: "0.5.17"
+  version: "0.5.18"
 ---
 
 # Agent Dispatch
@@ -94,6 +94,8 @@ not ask for release because a lease expired. `handoff end` stops this
 conversation; `ao task close` is a separate closure decision.
 
 `ao task send <task-id> --text "..."` records the supplied text as board explanation first and notifies the current coordinator by default. Use `--to <role>` for team notifications. The target session receives only the task ID, while the text remains in the board comment. Only the task owner may wake the assigned worker through authorized direct delivery. The legacy `--from owner|worker` form remains accepted.
+
+For a `codex-desktop` recipient, `ao task send` cannot inject the message from its shell adapter. When it reports `adapter_not_available`, use the Codex app connector `send_message_to_thread` with the task ID only and verify the target session before reporting dispatch. `comment_written` and `route_resolved` are not delivery evidence.
 `ao task reply <task-id> --text "..."` is the owner/worker reply channel, infers the sender from actor and role metadata, and uses the other route. multiline content use `--stdin`.
 Notification delivery, human gates, and pending-notification rules follow `agent-ops`.
 

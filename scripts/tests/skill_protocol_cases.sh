@@ -114,6 +114,12 @@ contains "$BASE_SKILL" 'receives only the task ID, never the full content' \
   'agent-ops lacks the reply task-ID-only boundary'
 contains "$BASE_SKILL" 'text is not repeated in the wake payload' \
   'agent-ops does not explain task send text semantics'
+contains "$BASE_SKILL" 'send_message_to_thread' \
+  'agent-ops lacks the Codex Desktop connector fallback'
+contains "$BASE_SKILL" 'Do not pass `model`, `thinking`' \
+  'agent-ops lacks the connector delivery override prohibition'
+contains "$BASE_SKILL" 'delivery_unverified' \
+  'agent-ops lacks connector delivery verification semantics'
 contains "$BASE_SKILL" 'must not silently ignore the task' \
   'agent-ops lacks the no-action wake rule'
 contains "$BASE_SKILL" 'CODEX_THREAD_ID' \
@@ -196,6 +202,8 @@ contains "$DISPATCH_SKILL" 'supports `{session}` in worker commands' \
   'agent-dispatch lacks worker command session guidance'
 contains "$DISPATCH_SKILL" 'records the supplied text as board explanation first' \
   'agent-dispatch lacks reply delivery semantics'
+contains "$DISPATCH_SKILL" 'send_message_to_thread' \
+  'agent-dispatch lacks the Codex Desktop connector fallback'
 contains "$DISPATCH_SKILL" 'multiline content use `--stdin`' \
   'agent-dispatch lacks multiline reply guidance'
 contains "$DISPATCH_SKILL" '## Dispatch flow' 'agent-dispatch lacks dispatch flow'

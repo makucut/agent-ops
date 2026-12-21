@@ -2,6 +2,14 @@
 
 All notable changes to `@viqun/agent-ops` are documented here.
 
+## 0.5.18 - 2026-12-21
+
+### Changed
+
+- Documented the Codex Desktop connector fallback for `task send`. The shell
+  adapter cannot invoke the Desktop connector, so agents must use
+  `send_message_to_thread` with only the task ID and verify the target session.
+
 ## 0.5.17 - 2026-12-21
 
 ### Fixed

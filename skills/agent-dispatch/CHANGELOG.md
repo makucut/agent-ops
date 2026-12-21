@@ -3,6 +3,13 @@
 Skill versions align with the `@viqun/agent-ops` CLI package release that last
 changed this skill.
 
+## 0.5.18 - 2026-12-21
+
+### Changed
+
+- Added the Codex Desktop connector fallback for `task send` routes and kept
+  target-session verification separate from board comments.
+
 ## 0.5.17 - 2026-12-21
 
 ### Changed

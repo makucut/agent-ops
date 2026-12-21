@@ -247,6 +247,8 @@ ownership or an exclusive lock. Lease expiry alone never requires release,
 
 Codex CLI delivery uses `codex queue` for the exact loaded thread and does not force `--resume`; queue acceptance still requires a separate target-session receipt. Use `client=codex-desktop` for a coordinator owned by Codex Desktop. Its message must use the Codex app connector. The managed daemon is a separate route and cannot be reported as Desktop delivery.
 
+For `client=codex-desktop`, `ao task send` writes the board comment and resolves the route through the authority, but its shell adapter cannot invoke the Desktop app connector. When it reports `adapter_not_available`, the sending agent must resolve the declared Desktop thread with the connector's `list_threads` and `read_thread`, then call `send_message_to_thread` with the task ID only. Do not pass `model`, `thinking`, or other delivery overrides. Do not use `codex queue --resume` on a Desktop-held thread; the managed daemon cannot take its writer lock. A connector turn ID is `delivery_unverified` until the target session changes task state, writes a task comment, or records a `handoff result`. Never invent or publish a raw thread ID.
+
 Use `ao wait-human` for a human gate. The human uses ordinary `ao comment` or
 `ao decide`; agents cannot use `ao decide` or notify/reply while waiting.
 `handoff end` stops replies. `ao handoff-close` records the closure decision; `ao task close` records the task close and
