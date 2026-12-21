@@ -88,8 +88,8 @@ contains "$BASE_SKILL" 'ao web access register|list|revoke' \
 contains "$BASE_SKILL" 'channel_locked' \
   'agent-ops lacks project message lock semantics'
 contains "$BASE_SKILL" '## Task structure' 'agent-ops lacks task structure'
-contains "$BASE_SKILL" 'ao handoff-inherit' 'agent-ops lacks coordinator inheritance'
-contains "$BASE_SKILL" '```handoff inherit' 'agent-ops lacks the inherit template'
+contains "$BASE_SKILL" 'ao role declare' 'agent-ops lacks declarative role replacement'
+excludes "$BASE_SKILL" 'ao handoff-inherit' 'agent-ops recommends historical inheritance'
 contains "$BASE_SKILL" '### Multi-project coordination' \
   'agent-ops lacks multi-project coordination'
 contains "$BASE_SKILL" 'There is no subtask-level inheritance' \
@@ -178,8 +178,10 @@ contains "$DISPATCH_SKILL" 'Comments on visible tasks are public' \
   'agent-dispatch lacks public-comment guidance'
 contains "$DISPATCH_SKILL" '## Coordinator handoff' \
   'agent-dispatch lacks coordinator handoff'
-contains "$DISPATCH_SKILL" 'ao handoff-inherit' \
-  'agent-dispatch lacks the inheritance command'
+contains "$DISPATCH_SKILL" 'ao role declare <role> --session <session>' \
+  'agent-dispatch lacks declarative role replacement'
+excludes "$DISPATCH_SKILL" 'ao handoff-inherit' \
+  'agent-dispatch recommends historical inheritance'
 contains "$DISPATCH_SKILL" '## Three-party session' \
   'agent-dispatch lacks the three-party session'
 contains "$DISPATCH_SKILL" 'BRIEF' \
