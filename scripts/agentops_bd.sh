@@ -469,7 +469,7 @@ Commands:
   claim        claim or take over a task
   comment      write a task comment
   reply        reply between the owner and worker routes
-  send         notify coordinator by default, or --to a role
+  send         record --text as board explanation and wake a role; target receives only the task ID
   bind         update project and role metadata
   close        close a task with a reason
   heartbeat    refresh the current task lease

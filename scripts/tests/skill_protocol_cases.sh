@@ -112,6 +112,8 @@ contains "$BASE_SKILL" 'content uses `--stdin`' \
   'agent-ops lacks multiline reply input guidance'
 contains "$BASE_SKILL" 'receives only the task ID, never the full content' \
   'agent-ops lacks the reply task-ID-only boundary'
+contains "$BASE_SKILL" 'text is not repeated in the wake payload' \
+  'agent-ops does not explain task send text semantics'
 contains "$BASE_SKILL" 'must not silently ignore the task' \
   'agent-ops lacks the no-action wake rule'
 contains "$BASE_SKILL" 'CODEX_THREAD_ID' \

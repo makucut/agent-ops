@@ -222,7 +222,7 @@ The executor must claim. Claim is its acknowledgement and work window, not
 ownership or an exclusive lock. Lease expiry alone never requires release,
 `handoff end`, or closure. Release is for stopping work or changing route.
 
-`ao task send <task-id> --text "..."` records board evidence first and wakes the current `coordinator` route. Use `--to <role>` for team notifications. Only the task owner may wake the assigned worker through authorized direct delivery. The legacy
+`ao task send <task-id> --text "..."` records the supplied text as board explanation first and wakes the current `coordinator` route. Use `--to <role>` for team notifications. The adapter sends only the task ID to the target session. The text is not repeated in the wake payload. Only the task owner may wake the assigned worker through authorized direct delivery. The legacy
 `--from owner|worker` form remains accepted. The recipient session receives only the task ID, never the full content.
 `ao task reply <task-id> --text "..."` infers owner/worker from `AGENTOPS_ACTOR` and role metadata, then sends to the other current route. No `--from`, `--to`, or raw session ID is required. `--message` is an alias for `--text`; content uses `--stdin`.
 
