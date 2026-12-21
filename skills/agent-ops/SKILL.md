@@ -189,15 +189,18 @@ minimal board receipt when allowed, ask only for a genuine decision, and obey ex
 limited, or test-receipt constraints. A state change acknowledges work; a queued message does not.
 
 When a session receives a task ID and its current role has no authorized action
-to take, it must not silently ignore the task. Record one minimal wake on the
-task board before waiting:
+to take, it must not silently ignore the task. Only when writing is allowed,
+this is the first receipt of that event, and no executable instruction exists,
+record one minimal board receipt before waiting:
 
 ```sh
 ao task comment <task-id> --text "received task ID; no role-scoped action available; waiting"
 ```
 
 This records board evidence without waking another session or creating a reply
-loop. Use `ao task send` only when an actual route wake is required.
+loop. Explicit read-only, no-write, or `handoff end` takes priority: do not
+write, and do not repeat the receipt for the same ID or event. Use `ao task send`
+only when an actual route wake is required.
 
 ## Task lifecycle
 
