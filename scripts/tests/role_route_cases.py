@@ -222,11 +222,11 @@ class RoleRouteCases(unittest.TestCase):
         )
         self.assertEqual(result["status"], "delivery_delivered")
         self.assertEqual(calls[0][:2], ["codex", "queue"])
-        queued = roles.deliver_route(
+        timeout = roles.deliver_route(
             route, "ao-t", runner=lambda command: SimpleNamespace(timed_out=True),
             config={"machine": "synthetic-machine"}
         )
-        self.assertEqual(queued["status"], "delivery_queued")
+        self.assertEqual(timeout["status"], "delivery_timeout")
         failed = roles.deliver_route(
             route, "ao-t", runner=lambda command: SimpleNamespace(returncode=1),
             config={"machine": "synthetic-machine"}
@@ -238,6 +238,15 @@ class RoleRouteCases(unittest.TestCase):
             config={"machine": "synthetic-machine"},
         )
         self.assertEqual(missing["status"], "adapter_not_available")
+
+    def test_ssh_timeout_is_not_queue_acceptance(self):
+        route = {"role": "qa", "client": "codex", "session": "synthetic", "machine": "remote"}
+        config = {"machine": "local", "ssh": {"remote": {"host": "test-host"}}}
+        with mock.patch.object(roles.subprocess, "run", side_effect=subprocess.TimeoutExpired("ssh", 10)) as run:
+            result = roles.deliver_route(route, "ao-t", config=config)
+        self.assertEqual(result["status"], "delivery_timeout")
+        self.assertEqual(result["command"][0], "ssh")
+        run.assert_called_once()
 
     def test_cli_help_exposes_all_role_route_commands(self):
         help_text = roles.parser().format_help()

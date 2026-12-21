@@ -114,10 +114,12 @@ def deliver_route(route, task_id, runner=None, config=None):
             result = runner(command)
         except FileNotFoundError:
             return {"status": "adapter_not_available", "command": command}
+        except subprocess.TimeoutExpired:
+            return {"status": "delivery_timeout", "command": command}
         except Exception as exc:  # test and adapter boundary
             return {"status": "delivery_failed", "command": command, "error": str(exc)}
         if getattr(result, "timed_out", False):
-            return {"status": "delivery_queued", "command": command}
+            return {"status": "delivery_timeout", "command": command}
         if getattr(result, "returncode", 1) == 0:
             return {"status": "delivery_delivered", "command": command}
         return {
@@ -132,7 +134,7 @@ def deliver_route(route, task_id, runner=None, config=None):
     except FileNotFoundError:
         return {"status": "adapter_not_available", "command": command}
     except subprocess.TimeoutExpired:
-        return {"status": "delivery_queued", "command": command}
+        return {"status": "delivery_timeout", "command": command}
     except OSError as exc:
         return {"status": "delivery_failed", "command": command, "error": str(exc)}
     if completed.returncode == 0:
