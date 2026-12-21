@@ -8,6 +8,21 @@ case "$script_path" in
     /*|*/*) ;;
     *) script_path=$(command -v "$script_path") ;;
 esac
+
+# --role is a work-role/scope option and may appear before or after the command.
+role_scan_value=
+for arg do
+    case "$arg" in
+        --role=*) work_role=${arg#--role=} ;;
+        --role) role_scan_value=next ;;
+        *)
+            if [ "$role_scan_value" = next ]; then
+                work_role=$arg
+                role_scan_value=
+            fi
+            ;;
+    esac
+done
 while [ -L "$script_path" ]; do
     link_dir=$(CDPATH='' cd -- "$(dirname -- "$script_path")" && pwd)
     link_target=$(readlink "$script_path")
@@ -510,7 +525,17 @@ EOF
                 list) shift; exec "$script_path" role-route list "$@" ;;
                 history) shift; exec "$script_path" role-route history "$@" ;;
                 show) shift; exec "$script_path" role-route show-role "$@" ;;
-                -h|--help|help) exec "$python_cmd" "$repo_root/scripts/agentops_role_routes.py" --help ;;
+                -h|--help|help)
+                    cat <<'EOF'
+Usage: ao role <command>
+
+Commands:
+  declare     declaratively register a role contact; latest declaration wins
+  list        list current role contacts
+  show        show one current role contact
+  history     show declaration history for a role
+EOF
+                    exit 0 ;;
                 *)
                     echo "Agent Ops: unknown role command: ${1:-}" >&2
                     echo "Did you mean: ao role declare <role>" >&2

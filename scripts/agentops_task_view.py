@@ -111,7 +111,7 @@ def main(argv=None):
     listing = commands.add_parser("list", help="list open tasks")
     listing.add_argument("--status", default="open")
     listing.add_argument("--project")
-    listing.add_argument("--role")
+    listing.add_argument("--role", help="filter by work role/scope")
     listing.add_argument("--limit", type=int, default=50)
     listing.add_argument("--offset", type=int, default=0)
     listing.set_defaults(handler=command_list)
