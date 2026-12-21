@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import email.message
+import hashlib
 import importlib.util
 import json
 import os
@@ -151,7 +152,8 @@ def latest_comment(comments: list[dict[str, Any]]) -> dict[str, Any] | None:
 
 
 def collect_events(
-    ao_bin: str, cursor: str, sent_keys: list[str] | None = None
+    ao_bin: str, cursor: str, sent_keys: list[str] | None = None, last_sent_at: str = "",
+    comment_counts: dict[str, int] | None = None,
 ) -> list[dict[str, str]]:
     rows = normalize_records(
         run_ao(ao_bin, ["--readonly", "list", "--all", "--json", "--limit", "0"])
@@ -159,13 +161,19 @@ def collect_events(
     boundary = parse_time(cursor) if cursor else None
     sent = set(sent_keys or [])
     events: list[dict[str, str]] = []
+    # A new comment does not necessarily advance the issue's updated_at.
+    counts = comment_counts if comment_counts is not None else {}
     for row in rows:
+        task_id = safe_task_id(row.get("id"))
         updated = text(row.get("updated_at") or row.get("created_at"))
         if not updated:
             continue
-        if boundary and parse_time(updated) < boundary:
+        count = int(row.get("comment_count") or 0)
+        previous = counts.get(task_id)
+        counts[task_id] = count
+        changed = count != previous if previous is not None else task_id + "@[redacted]" in sent
+        if boundary and parse_time(updated) < boundary and not changed:
             continue
-        task_id = safe_task_id(row.get("id"))
         detail = run_ao(ao_bin, ["--readonly", "show", task_id, "--json", "--include-comments"])
         if isinstance(detail, list):
             detail = detail[0] if detail else row
@@ -174,6 +182,11 @@ def collect_events(
         comments = detail.get("comments")
         comments = comments if isinstance(comments, list) else []
         comment = latest_comment([item for item in comments if isinstance(item, dict)])
+        commented = text((comment or {}).get("created_at"))
+        if commented and (not updated or parse_time(commented) > parse_time(updated)):
+            updated = commented
+        if not updated or (boundary and parse_time(updated) < boundary):
+            continue
         summary = sanitize(
             (comment or {}).get("text")
             or detail.get("notes")
@@ -185,9 +198,14 @@ def collect_events(
             status.lower() in {"blocked", "in_progress"}
             or any(word in summary.lower() for word in ("human", "decision", "pending", "待决"))
         ) else "否"
-        event_key = sanitize(
-            "%s@%s" % (task_id, text((comment or {}).get("id")) or updated), 180
-        )
+        identity = text((comment or {}).get("id")) or updated
+        legacy = sanitize("%s@%s" % (task_id, identity), 180)
+        event_key = legacy
+        if legacy != "%s@%s" % (task_id, identity):
+            # Old redacted UUID keys cannot distinguish successive comments.
+            event_key = task_id + "@" + hashlib.sha256(identity.encode()).hexdigest()[:24]
+            if previous is None and legacy in sent and last_sent_at and parse_time(updated) <= parse_time(last_sent_at):
+                continue
         if event_key in sent:
             continue
         events.append(
@@ -365,9 +383,12 @@ def send_digest(
             if elapsed < interval:
                 return "interval: no digest sent"
         events = collect_events(
-            ao_bin, text(state.get("cursor")), state.get("sent_keys") or []
+            ao_bin, text(state.get("cursor")), state.get("sent_keys") or [],
+            text(state.get("last_sent_at")), state.setdefault("comment_counts", {}),
         )
         if not events:
+            if not dry_run:
+                save_state(path, state)
             return "no-new-events: no digest sent"
         pending = {
             "events": events,

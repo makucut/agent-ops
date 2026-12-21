@@ -198,6 +198,50 @@ class OfflineDigestCases(unittest.TestCase):
         self.assertNotIn("comments", content)
         self.assertNotIn("session", content.lower())
 
+    def test_new_comments_on_older_tasks_have_distinct_private_keys(self):
+        issue = {"id": "ao-x", "status": "open", "comment_count": 2,
+                 "updated_at": "2026-12-20T03:00:00Z"}
+        cursor = "2026-12-20T04:00:00Z"
+        def collect(number, sent):
+            comment = {"id": "00000000-0000-0000-0000-%012d" % number,
+                       "created_at": "2026-12-20T04:01:00Z", "text": "progress"}
+            with mock.patch.object(digest, "run_ao", side_effect=[
+                [issue], [dict(issue, comments=[comment])]
+            ]):
+                return digest.collect_events("ao", cursor, sent, cursor)
+        legacy = ["ao-x@[redacted]"]
+        first = collect(1, legacy)[0]
+        self.assertNotIn("00000000-", first["key"])
+        self.assertEqual(first["updated_at"], "2026-12-20T04:01:00Z")
+        self.assertEqual(collect(1, legacy + [first["key"]]), [])
+        second = collect(2, legacy + [first["key"]])[0]
+        self.assertNotEqual(first["key"], second["key"])
+
+    def test_count_change_rechecks_an_old_task_without_scanning_history(self):
+        issue = {"id": "ao-x", "updated_at": "2026-12-20T03:00:00Z", "comment_count": 1}
+        counts = {}
+        cursor = "2026-12-20T04:00:00Z"
+        with mock.patch.object(digest, "run_ao", return_value=[issue]) as read:
+            self.assertEqual(digest.collect_events("ao", cursor, comment_counts=counts), [])
+            read.assert_called_once()
+        comment = {"id": "new", "created_at": "2026-12-20T04:30:00Z"}
+        with mock.patch.object(digest, "run_ao", side_effect=[
+            [dict(issue, comment_count=2)], [dict(issue, comments=[comment])]
+        ]):
+            events = digest.collect_events("ao", cursor, comment_counts=counts)
+            self.assertEqual(events[0]["key"], "ao-x@new")
+
+    def test_legacy_key_does_not_replay_already_sent_comment(self):
+        issue = {"id": "ao-x", "updated_at": "2026-12-20T04:00:00Z"}
+        comment = {"id": "00000000-0000-0000-0000-000000000001",
+                   "created_at": "2026-12-20T04:01:00Z"}
+        with mock.patch.object(digest, "run_ao", side_effect=[
+            [issue], [dict(issue, comments=[comment])]
+        ]):
+            self.assertEqual(digest.collect_events(
+                "ao", issue["updated_at"], ["ao-x@[redacted]"], "2026-12-20T04:02:00Z"
+            ), [])
+
     def test_collect_events_reads_read_only_timeline_and_redacts(self):
         list_result = [{
             "id": "ao-x",
