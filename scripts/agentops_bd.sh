@@ -11,6 +11,7 @@ esac
 
 # --role is a work-role/scope option and may appear before or after the command.
 role_scan_value=
+work_role=${AO_WORK_ROLE:-}
 for arg do
     case "$arg" in
         --role=*) work_role=${arg#--role=} ;;
@@ -45,7 +46,6 @@ role=
 ssh_host=
 remote_repo=
 python_cmd=${AGENTOPS_PYTHON_BIN:-python3}
-work_role=${AO_WORK_ROLE:-}
 
 case "${1:-}" in
     --role)
@@ -206,6 +206,17 @@ Commands:
 EOF
             exit 0 ;;
         executor|project|handoff) exec "$script_path" "$2" --help ;;
+        admin)
+            cat <<'EOF'
+Usage: ao admin <command>
+
+Commands:
+  stats            show authority statistics
+  config           show effective configuration
+  workers          inspect worker registry data
+  authority-route  inspect the authority route
+EOF
+            exit 0 ;;
         web)
             cat <<'EOF'
 Usage: ao web <command>
@@ -1022,6 +1033,11 @@ remote="$remote exec /bin/sh ./scripts/agentops_bd.sh --authority"
 for arg do
     remote="$remote $(quote_arg "$arg")"
 done
+if [ "$1" = task ] && [ "${2:-}" = list ] && [ -n "$work_role" ]; then
+    # Older authority wrappers do not derive task-list filtering from
+    # AO_WORK_ROLE. Preserve the explicit option across the SSH boundary.
+    remote="$remote --role $(quote_arg "$work_role")"
+fi
 if [ "$web_local_password" -eq 1 ] && [ "$web_has_stdin" -eq 0 ]; then
     remote="$remote '--stdin'"
 fi
