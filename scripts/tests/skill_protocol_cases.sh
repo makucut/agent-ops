@@ -114,6 +114,12 @@ contains "$BASE_SKILL" 'receives only the task ID, never the full content' \
   'agent-ops lacks the reply task-ID-only boundary'
 contains "$BASE_SKILL" 'must not silently ignore the task' \
   'agent-ops lacks the no-action wake rule'
+contains "$BASE_SKILL" 'CODEX_THREAD_ID' \
+  'agent-ops lacks the Codex session discovery rule'
+contains "$BASE_SKILL" 'derive a session from' \
+  'agent-ops permits fabricated route sessions'
+contains "$BASE_SKILL" 'Do not create a placeholder session' \
+  'agent-ops lacks the placeholder-session prohibition'
 contains "$BASE_SKILL" 'ao task comment <task-id> --text' \
   'agent-ops lacks the minimal board comment command'
 contains "$BASE_SKILL" 'without waking another session' \

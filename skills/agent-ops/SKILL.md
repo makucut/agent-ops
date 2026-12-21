@@ -139,6 +139,33 @@ secrets. Never bypass permissions or install from a preset.
 
 ## Receiving a task ID
 
+## Session identity before declaring a route
+
+A route declaration must use the real current client session identifier. Never
+derive a session from `AGENTOPS_ACTOR`, a role name, a task ID, a title, or a
+hand-written UUID.
+
+For Codex, check the client-provided values first:
+
+```sh
+printf 'CODEX_THREAD_ID=%s\n' "${CODEX_THREAD_ID:-absent}"
+printf 'CODEX_SESSION_ID=%s\n' "${CODEX_SESSION_ID:-absent}"
+printf 'AGENTOPS_SESSION=%s\n' "${AGENTOPS_SESSION:-absent}"
+```
+
+Use `CODEX_THREAD_ID` when it is a valid UUID. `CODEX_SESSION_ID` is the
+fallback when it is a valid UUID. If neither is present, try
+`codex resume --all --include-non-interactive` in a real terminal and select
+the current session UUID. If the client environment and native session list do
+not expose the current UUID, stop and report that this session cannot reliably
+declare an Agent Ops route. Do not create a placeholder session.
+
+Claude and Agy must use the current session identifier supplied by their own
+client. The same no-placeholder rule applies.
+
+After finding a real identifier, declare the role with the matching client and
+machine. Keep the raw session only in the local route vault.
+
 A human-supplied bare task ID is read-only context; inspect it, then wait for
 the human's intent. A routed agent-to-agent task ID means read the latest owner
 instruction and act when scope and intent are clear. Ask the owner when either
