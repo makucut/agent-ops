@@ -135,8 +135,23 @@ ao executor inventory refresh
 ao executor presets list
 ao executor create <name> --preset <preset>
 ao executor doctor <name>
-ao executor exec <name> --target-dir <project> --tier high -- --print "<task>"
+ao executor exec <role> --target-dir <project> --tier high
+ao executor exec <role> --target-dir <project> -- --print "<task>"
 ```
+
+`executor exec` is interactive by default. Add `-- --print "<task>"` for a
+non-interactive instruction. The `--` separates executor options from Claude
+arguments. A default target directory saved at profile creation is used when
+`--target-dir` is omitted, and a later `--target-dir` overrides it.
+
+Claude Code sessions routed through a local LLM proxy may show an auto mode
+classifier notice. The proxy must forward Claude's `anthropic-beta` header and
+`safeguards` body field, and preserve `safeguard_results`, for server-side
+checks to remain eligible. With a non-Claude or non-official provider, the
+notice can remain and classifier requests may continue to be billed as token
+usage. After Claude's announced cutoff, checked actions may ask for approval or
+be denied. Use an explicit permission mode when the gateway cannot provide the
+required server-side checks.
 
 Preset references fail closed. Every profile includes `agent-ops` and
 `agent-worker`. Coordinators choose a profile and `low|high|max` tier, never a
