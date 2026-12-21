@@ -51,8 +51,26 @@ class OfflineDigestCases(unittest.TestCase):
         before = self.path.read_bytes()
         with mock.patch.object(digest, "collect_events", return_value=[]):
             body = digest.send_digest(self.path, "unused", None, dry_run=True)
-        self.assertIn("SMTP", Parser(policy=policy.default).parsestr(body).get_content())
+        self.assertIn("离线摘要测试邮件", Parser(policy=policy.default).parsestr(body).get_content())
         self.assertEqual(self.path.read_bytes(), before)
+
+    def test_bridge_uses_stdin_and_never_falls_back_on_failure(self):
+        digest.offline(self.path, "kaka@example.com", debug=True)
+        bridge = self.path.with_name("bridge")
+        bridge.touch()
+        with mock.patch.object(digest, "DIGEST_SENDER", bridge), mock.patch.object(
+            digest.subprocess, "run"
+        ) as run, mock.patch.object(digest, "load_dev_viewer_sender") as smtp:
+            run.side_effect = OSError()
+            with self.assertRaises(digest.DigestError):
+                digest.send_digest(self.path, "unused", None)
+            self.assertEqual(digest.load_state(self.path)["debug_remaining"], 3)
+            run.side_effect = None
+            digest.send_digest(self.path, "unused", None)
+            self.assertEqual(run.call_args.args[0], [str(bridge), "kaka@example.com"])
+            self.assertIn("Subject:", run.call_args.kwargs["input"])
+            self.assertTrue(run.call_args.kwargs["check"])
+            smtp.assert_not_called()
 
     def test_online_sends_nothing(self):
         called = []

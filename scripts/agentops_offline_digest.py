@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Send a bounded offline AO digest through the existing dev-viewer SMTP sender."""
+"""Send a bounded offline AO digest through the authority's mail sender."""
 
 from __future__ import annotations
 
@@ -19,6 +19,7 @@ from typing import Any, Callable
 
 
 DEFAULT_STATE = Path.home() / ".local/state/agent-ops/offline-digest.json"
+DIGEST_SENDER = Path.home() / ".config/agent-ops/digest-sender"
 DEFAULT_INTERVAL = 15 * 60
 LEGACY_DEBUG_INTERVAL = 3 * 60
 DEBUG_CHECKS = 3
@@ -209,7 +210,7 @@ def digest_message(recipient: str, events: list[dict[str, str]]) -> str:
     lines = [
         "Agent Ops 离线摘要",
         "",
-        "发送成功仅表示 SMTP 接受邮件，不能证明协调人已收到。",
+        "发送成功仅表示 邮件服务接受邮件，不能证明协调人已收到。",
         "",
     ]
     for event in events:
@@ -260,6 +261,17 @@ def authority_command(argv: list[str]) -> list[str] | None:
     )
     return ["ssh", "-T", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes",
             "-o", "ConnectTimeout=8", "--", host, command]
+
+
+def send_mail(message: str, *, to: str) -> None:
+    # Optional authority-local executable. Never retry via SMTP on bridge failure.
+    if os.path.lexists(DIGEST_SENDER):
+        subprocess.run(
+            [str(DIGEST_SENDER), to], input=message, text=True,
+            capture_output=True, timeout=45, check=True,
+        )
+        return
+    load_dev_viewer_sender()(message, to=to)
 
 
 def load_dev_viewer_sender() -> Callable[..., None]:
@@ -338,7 +350,7 @@ def send_digest(
         events = [{
             "task": "offline-debug",
             "status": "debug",
-            "summary": "SMTP 测试邮件，未查询任务板",
+            "summary": "离线摘要测试邮件，未查询任务板",
             "pending": "否",
         }]
     elif pending is not None:
@@ -367,12 +379,12 @@ def send_digest(
         return body
     try:
         if sender is None:
-            sender = load_dev_viewer_sender()
-        sender(body, to=target, smtp_url=None, smtp_credential_file=None)
+            sender = send_mail
+        sender(body, to=target)
     except Exception as exc:  # sender errors must leave pending state intact
         if remaining:
-            raise DigestError("SMTP test failed, debug count unchanged") from exc
-        raise DigestError("SMTP send failed; pending digest retained") from exc
+            raise DigestError("Mail test failed, debug count unchanged") from exc
+        raise DigestError("Mail send failed; pending digest retained") from exc
     if remaining:
         state["debug_remaining"] = remaining - 1
         save_state(path, state)
