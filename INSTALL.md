@@ -74,6 +74,30 @@ cd <checkout>
 
 Do not clone into a directory that already contains user files.
 
+### Use an existing authority with the npm CLI
+
+Keep the existing checkout, database symlink, service account and launcher backup.
+For the authority account, set these lines in ~/.config/agent-ops/agentops.conf:
+
+```ini
+role=authority
+authority_root=~/agent-ops-public
+```
+
+An explicit AGENTOPS_CONFIG selects the file. Otherwise the user file takes
+precedence over config/agentops.conf beside the program. AGENTOPS_ROLE overrides
+role. Only authority mode uses AGENTOPS_AUTHORITY_ROOT, then authority_root,
+then the program checkout. With no role, the original checkout detection still
+applies. Use an absolute path or ~/ with literal spaces and no quotes. Empty,
+relative or missing roots and missing .beads directories fail without fallback
+or initialization. Scripts and dependencies stay with the program. The route
+vault and digest state keep their existing defaults in ~/.local/state/agent-ops.
+
+After upgrading, compare `ao role list`, `ao task list`, `ao board` and digest
+`status` with the previous launcher. Leave client remote_repo pointing to a
+checkout containing the wrapper and digest scripts. Restore the saved launcher
+and configuration to roll back.
+
 ## 3. Check prerequisites
 
 The installer uses POSIX `sh`, Python 3, and Git. An authority also needs

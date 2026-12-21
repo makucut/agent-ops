@@ -12,7 +12,7 @@ from datetime import datetime, timezone
 import agentops_inherit as inherit_ops
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
-ROOT = os.path.dirname(SCRIPT_DIR)
+ROOT = os.environ.get("AGENTOPS_DATA_ROOT") or os.path.dirname(SCRIPT_DIR)
 BD = os.environ.get("AGENTOPS_BD_BIN", "bd")
 PROJECT_ID_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 PROJECT_STATUSES = ("active", "inactive", "retired")

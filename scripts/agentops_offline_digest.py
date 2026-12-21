@@ -252,6 +252,12 @@ ROOT = Path(__file__).resolve().parents[1]
 WRAPPER = ROOT / "scripts/agentops_bd.sh"
 
 
+def check_authority() -> None:
+    # Use the same path validation as CLI reads, including status-only calls.
+    if subprocess.run([str(WRAPPER), "--authority", "role"], stdout=subprocess.DEVNULL).returncode:
+        raise DigestError("remote_repo is not an AO authority")
+
+
 def authority_command(argv: list[str]) -> list[str] | None:
     config = Path.home() / ".config/agent-ops/agentops.conf"
     if not os.access(config, os.R_OK):
@@ -268,8 +274,7 @@ def authority_command(argv: list[str]) -> list[str] | None:
     repo = os.getenv("AGENTOPS_SSH_REPO") or values.get("remote_repo") or "~/agent-ops"
     role = os.getenv("AGENTOPS_ROLE") or values.get("role")
     if role == "authority" or (not role and not host and (ROOT / ".beads").is_dir()):
-        if not (ROOT / ".beads").is_dir():
-            raise DigestError("missing authority checkout")
+        check_authority()
         return None
     if not host:
         raise DigestError("set ssh_host in AO config")
@@ -465,10 +470,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         if args.authority:
-            if not (ROOT / ".beads").is_dir() or subprocess.check_output(
-                [str(WRAPPER), "role"], text=True
-            ).strip() != "authority":
-                raise DigestError("remote_repo is not an AO authority")
+            check_authority()
         else:
             if args.to and not any(a == "--to" or a.startswith("--to=") for a in argv):
                 argv.extend(["--to", args.to])

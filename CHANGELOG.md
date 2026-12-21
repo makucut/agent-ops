@@ -2,6 +2,13 @@
 
 All notable changes to `@viqun/agent-ops` are documented here.
 
+## 0.5.19 - 2026-12-22
+
+### Fixed
+
+- Allow npm CLI and offline digest reads to use an existing authority_root
+  independently of the package location, including SSH authority invocations.
+
 ## 0.5.18 - 2026-12-21
 
 ### Changed
