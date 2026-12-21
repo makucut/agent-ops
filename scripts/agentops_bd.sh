@@ -77,6 +77,32 @@ if [ -r "$conf" ]; then
     done < "$conf"
 fi
 
+# Strip the global work-role option before handing arguments to subcommand
+# parsers. The wrapper has already captured its value in work_role.
+quote_arg() {
+    escaped=$(printf '%s/' "$1" | sed "s/'/'\\''/g")
+    printf "'%s'" "${escaped%/}"
+}
+normalized_args=
+role_argument_value=
+for arg do
+    case "$arg" in
+        --role)
+            role_argument_value=next
+            ;;
+        --role=*)
+            ;;
+        *)
+            if [ "$role_argument_value" = next ]; then
+                role_argument_value=
+            else
+                normalized_args="$normalized_args $(quote_arg "$arg")"
+            fi
+            ;;
+    esac
+done
+eval "set --$normalized_args"
+
 # Environment overrides are useful for diagnostics and isolated tests.
 role=${AGENTOPS_ROLE:-$role}
 ssh_host=${AGENTOPS_SSH_HOST:-$ssh_host}
@@ -161,6 +187,7 @@ Create flags:
 board, --help, stats and --readonly do not require AGENTOPS_ACTOR.
 claim also accepts AO_WORKER when --worker is omitted.
 All commands that can write require a valid AGENTOPS_ACTOR.
+--role <role> sets the work role and may appear before or after a command.
 EOF
 }
 
@@ -178,7 +205,21 @@ Commands:
   history     show declaration history for a role
 EOF
             exit 0 ;;
-        executor|project|web|handoff) exec "$script_path" "$2" --help ;;
+        executor|project|handoff) exec "$script_path" "$2" --help ;;
+        web)
+            cat <<'EOF'
+Usage: ao web <command>
+
+Commands:
+  access    manage read and notify access
+  serve     start the local web bridge
+  connect   save a local web access profile
+  status    show web access status
+  board     read the shared board
+  claim     claim a visible task
+  comment   write a visible task comment
+EOF
+            exit 0 ;;
         ''|*) print_usage; exit 0 ;;
     esac
 fi
@@ -936,13 +977,6 @@ print(data.get("status") or "")
             exec "$bd_cmd" "$@" ;;
     esac
 fi
-
-# OpenSSH joins the remote command arguments. Quote them before transport and
-# append a marker so command substitution preserves trailing newlines.
-quote_arg() {
-    escaped=$(printf '%s/' "$1" | sed "s/'/'\\\\''/g")
-    printf "'%s'" "${escaped%/}"
-}
 
 # Keep these values literal until they are expanded by the remote shell.
 if [ -z "$remote_repo" ]; then
