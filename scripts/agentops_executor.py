@@ -645,7 +645,7 @@ def write_profile_component(path, value):
     write_json_file(path, value)
 
 
-def create_profile(name, preset_id):
+def create_profile(name, preset_id, target_dir=""):
     name = profile_name(name)
     inventory = load_inventory()
     presets_data = load_presets()
@@ -654,6 +654,12 @@ def create_profile(name, preset_id):
     if not isinstance(preset, dict):
         raise ExecutorError("preset not found: %s" % preset_id)
     selected = validate_preset(preset_id, preset, inventory)
+
+    target_dir = text(target_dir)
+    if target_dir:
+        target_dir = os.path.abspath(os.path.expanduser(target_dir))
+        if not os.path.isdir(target_dir):
+            raise ExecutorError("target directory not found: %s" % target_dir)
 
     destination = profile_path(name)
     if os.path.lexists(destination):
@@ -710,6 +716,7 @@ def create_profile(name, preset_id):
             "mcp_config": "mcp.json",
             "settings": "claude-config/settings.json",
             "workspace": "workspace",
+            "default_target_dir": target_dir,
             "skills": skills_manifest,
             "plugins": selected["plugins"],
             "mcp_servers": [
@@ -946,7 +953,7 @@ def command_presets(args):
 
 
 def command_create(args):
-    path = create_profile(args.name, args.preset)
+    path = create_profile(args.name, args.preset, args.target_dir)
     print("profile: %s" % path)
     return 0
 
@@ -1055,10 +1062,11 @@ def command_exec(args):
         command.extend(["--session-id", session])
     declare_executor_role(args.name, session)
     command.extend(tier_launch_args(args.tier, args.model))
-    workspace = configured_workdir(workspace)
-    if args.target_dir:
-        target = os.path.abspath(os.path.expanduser(args.target_dir))
-        if not os.path.isdir(target):
+    selected_target = args.target_dir or text(manifest.get("default_target_dir"))
+    workspace = configured_workdir(selected_target or workspace)
+    if selected_target:
+        target = os.path.abspath(os.path.expanduser(selected_target))
+        if args.target_dir and not os.path.isdir(target):
             raise ExecutorError("target directory not found: %s" % target)
         command.extend(["--add-dir", target])
 
@@ -1097,6 +1105,7 @@ def build_parser():
     create = commands.add_parser("create", help="create an isolated profile")
     create.add_argument("name")
     create.add_argument("--preset", required=True)
+    create.add_argument("--target-dir", help="default project directory for exec")
 
     doctor = commands.add_parser("doctor", help="verify a profile")
     doctor.add_argument("name")

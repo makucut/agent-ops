@@ -605,6 +605,18 @@ raise SystemExit(int(os.environ.get("FAKE_CLAUDE_EXEC_RC", "0")))
             os.path.realpath(neutral),
         )
 
+    def test_create_stores_default_target_directory(self):
+        self.refresh()
+        self.write_custom_presets()
+        target = os.path.join(self.temp, "default-target")
+        os.makedirs(target)
+        process = self.run_cli(
+            "create", "default-target", "--preset", "custom", "--target-dir", target
+        )
+        self.assertEqual(process.returncode, 0, process.stderr)
+        manifest = read_json(os.path.join(self.profiles, "default-target", "manifest.json"))
+        self.assertEqual(manifest["default_target_dir"], os.path.abspath(target))
+
     def test_exec_tier_adds_model_and_effort(self):
         self.refresh()
         self.write_custom_presets()
