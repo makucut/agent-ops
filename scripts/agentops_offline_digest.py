@@ -25,6 +25,7 @@ DIGEST_SENDER = Path.home() / ".config/agent-ops/digest-sender"
 DEFAULT_INTERVAL = 15 * 60
 LEGACY_DEBUG_INTERVAL = 3 * 60
 DEBUG_CHECKS = 3
+BRIEF_THRESHOLD = 5
 TASK_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 SESSION = re.compile(r"(?i)\b(?:rt_[a-z0-9]+|nt_[a-z0-9]+|[0-9a-f]{8}-[0-9a-f-]{27,})\b")
 SECRET = re.compile(
@@ -187,12 +188,21 @@ def collect_events(
             updated = commented
         if not updated or (boundary and parse_time(updated) < boundary):
             continue
-        summary = sanitize(
-            (comment or {}).get("text")
-            or detail.get("notes")
-            or detail.get("description")
-            or "状态有更新"
-        )
+        report = text((comment or {}).get("text") or detail.get("notes")
+                      or detail.get("description") or "状态有更新")
+        summary = sanitize(report)
+        fields = dict(re.findall(
+            r"(?im)^[ \t]*(error_summary|blocked_reason|next_action|notes|evidence|goal|summary):[ \t]*(.+)$",
+            report,
+        ))
+        fields = {key.lower(): value.strip() for key, value in fields.items()
+                  if value.strip().lower() not in {"", "none", "n/a", "无"}}
+        result = (fields.get("error_summary") or fields.get("blocked_reason") or fields.get("summary")
+                  or fields.get("notes") or fields.get("evidence") or fields.get("goal"))
+        action = fields.get("next_action")
+        brief = sanitize(result or action or summary, 80)
+        if result and action:
+            brief = sanitize(result, 38) + " → " + sanitize(action, 38)
         status = sanitize(detail.get("status") or "unknown", 80)
         pending = "是" if (
             status.lower() in {"blocked", "in_progress"}
@@ -214,6 +224,7 @@ def collect_events(
                 "task": task_id,
                 "status": status,
                 "summary": summary,
+                "brief": brief,
                 "pending": pending,
                 "updated_at": updated,
             }
@@ -232,7 +243,16 @@ def digest_message(recipient: str, events: list[dict[str, str]], trace_id: str =
         "发送成功仅表示 邮件服务接受邮件，不能证明协调人已收到。",
         "",
     ]
+    compact = len(events) >= BRIEF_THRESHOLD
+    if compact:
+        events = list({event["task"]: event for event in events}.values())
+        lines.append(f"任务简报 · {len(events)} 项")
     for event in events:
+        if compact:
+            pending = " · 待决" if event["pending"] == "是" else ""
+            brief = sanitize(event.get("brief") or event["summary"], 80)
+            lines.append(f'{event["task"]} [{event["status"]}{pending}] {brief}')
+            continue
         lines.extend(
             [
                 "任务: %s" % event["task"],
@@ -430,6 +450,18 @@ def send_digest(
     return "sent: %d event(s)" % len(pending["events"])
 
 
+def state_summary(state: dict[str, Any]) -> str:
+    pending = state.get("pending") or {}
+    last = state.get("last_accepted") or {}
+    return json.dumps({
+        "status": state["status"], "recipient": state.get("recipient", ""),
+        "interval_seconds": state.get("interval_seconds"), "debug_remaining": state.get("debug_remaining", 0),
+        "pending_events": len(pending.get("events", [])),
+        "last_sent_at": last.get("at") or state.get("last_sent_at"),
+        "last_trace_id": last.get("trace_id"),
+    }, ensure_ascii=False)
+
+
 def send_report(path: Path, ao_bin: str, recipient: str) -> int:
     trace_id = "ao-" + secrets.token_hex(8)
     state = load_state(path)
@@ -443,11 +475,18 @@ def send_report(path: Path, ao_bin: str, recipient: str) -> int:
         status = "accepted" if detail.startswith("sent:") else "skipped"
     zone = timezone(timedelta(hours=8))
     timestamp = parse_time(now_text()).astimezone(zone).isoformat()
-    output = f"time={timestamp} status={status} trace_id={trace_id} {detail}"
+    if status == "skipped":
+        reason = detail.split(":", 1)[0]
+        output = f"{timestamp} | status=skipped | {reason}"
+    else:
+        if status == "accepted":
+            detail = re.sub(r"^sent: (\d+) event\(s\)$", r"\1 条事件", detail)
+        output = f"{timestamp} | status={status} trace_id={trace_id} | {detail}"
     if status != "accepted":
         last = previous.get("at") or state.get("last_sent_at")
-        last_at = parse_time(last).astimezone(zone).isoformat() if last else "none"
-        output += f" last_sent_at={last_at} last_trace_id={previous.get('trace_id') or 'unknown'}"
+        if last:
+            last_at = parse_time(last).astimezone(zone).strftime("%m-%d %H:%M:%S")
+            output += f" | 上次受理 {last_at} last_trace_id={previous.get('trace_id') or 'unknown'}"
     print(output, file=sys.stderr if status == "failed" else sys.stdout)
     return 2 if status == "failed" else 0
 
@@ -476,11 +515,11 @@ def main(argv: list[str] | None = None) -> int:
             if remote:
                 return subprocess.run(remote, check=False).returncode
         if args.command == "status":
-            print(json.dumps(load_state(args.state_file), ensure_ascii=True, sort_keys=True))
+            print(state_summary(load_state(args.state_file)))
         elif args.command == "offline":
-            print(json.dumps(offline(args.state_file, args.to, args.debug), ensure_ascii=True, sort_keys=True))
+            print(state_summary(offline(args.state_file, args.to, args.debug)))
         elif args.command == "online":
-            print(json.dumps(online(args.state_file), ensure_ascii=True, sort_keys=True))
+            print(state_summary(online(args.state_file)))
         elif args.dry_run:
             print(send_digest(args.state_file, args.ao_bin, None, args.to, dry_run=True))
         else:

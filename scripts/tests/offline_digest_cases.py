@@ -33,6 +33,47 @@ class OfflineDigestCases(unittest.TestCase):
         state = digest.online(self.path)
         self.assertEqual(state["status"], "online")
 
+    def test_cli_summarizes_state_without_dumping_history(self):
+        state = digest.offline(self.path, "test@example.invalid")
+        state.update(comment_counts={str(i): i for i in range(500)}, sent_keys=["hidden"],
+                     pending={"events": [{"summary": "hidden"}]})
+        digest.save_state(self.path, state)
+        with mock.patch.object(digest, "authority_command", return_value=None), mock.patch("builtins.print") as log:
+            for command in ("offline", "status", "online"):
+                self.assertEqual(digest.main([command, "--state-file", str(self.path)]), 0)
+                line = log.call_args.args[0]
+                self.assertLess(len(line), 300)
+                self.assertNotIn("hidden", line)
+                self.assertNotIn("comment_counts", line)
+                self.assertEqual(json.loads(line)["pending_events"], 1)
+        self.assertEqual(len(digest.load_state(self.path)["comment_counts"]), 500)
+
+    def test_batch_briefs_keep_decisions_without_command_transcripts(self):
+        items = [{"id": f"ao-{i}", "updated_at": "2026-12-20T04:01:00Z",
+                  "status": "blocked", "notes": "cmd: " + "noise " * 100 +
+                  "\nerror_summary: timeout\nnext_action: retry token=secret"} for i in range(47)]
+        with mock.patch.object(digest, "run_ao", side_effect=[items, *items]):
+            events = digest.collect_events("unused", "")
+        events.append(dict(events[-1], brief="newest"))
+        raw = digest.digest_message("test@example.invalid", events)
+        body = Parser(policy=policy.default).parsestr(raw).get_content()
+        self.assertEqual(body.count("ao-"), 47)
+        self.assertIn("timeout → retry", body)
+        self.assertIn("newest", body)
+        self.assertNotIn("secret", body)
+        self.assertNotIn("noise", body)
+        self.assertNotIn("最新回报", body)
+        self.assertIn("待决", body)
+
+    def test_brief_threshold_and_legacy_pending(self):
+        events = [{"task": f"ao-{i}", "status": "open", "summary": "x" * 300,
+                   "pending": "否"} for i in range(5)]
+        for count in (4, 5):
+            raw = digest.digest_message("test@example.invalid", events[:count])
+            body = Parser(policy=policy.default).parsestr(raw).get_content()
+            self.assertEqual("x" * 100 in body, count == 4)
+            self.assertEqual(body.count("ao-"), count)
+
     def test_client_forwards_all_commands_without_local_state(self):
         config = self.path.with_name("ao.conf")
         config.write_text("role=coordinator\nssh_host=demo\nremote_repo=~/my repo\n")
