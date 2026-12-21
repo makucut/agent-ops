@@ -236,6 +236,16 @@ class NotifyCases(unittest.TestCase):
             ["/opt/codex", "queue", "--thread", "session", "--message", "ao-test"],
         )
 
+    def test_opencode_command_uses_route_config_binary(self):
+        route = MODULE.Route(
+            "pm", "opencode/pm@MacBook-Air.local", "session", "opencode",
+            "MacBook-Air.local", "rr_test",
+        )
+        self.assertEqual(
+            MODULE.adapter_command(route, "ao-test", {"opencode_bin": "/opt/opencode"}),
+            ["/opt/opencode", "run", "--session", "session", "ao-test"],
+        )
+
     def test_pending_notification_suppresses_duplicate_delivery(self):
         issue = json.loads(
             (self.issue_dir / "ao-n1.json").read_text(encoding="utf-8")

@@ -1,6 +1,7 @@
 {
   "machine": "this-machine",
   "codex_bin": "codex",
+  "opencode_bin": "opencode",
   "ssh": {
     "another-machine": {
       "host": "agent-ops-client",

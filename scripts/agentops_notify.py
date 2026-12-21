@@ -291,7 +291,10 @@ def adapter_command(route, issue_id, config=None):
         # must deliver the message instead of the managed CLI daemon.
         return None
     if client == "opencode":
-        return ["opencode", "run", "--session", session, issue_id]
+        configured_binary = os.environ.get("AGENTOPS_OPENCODE_BIN", "")
+        if not configured_binary and isinstance(config, dict):
+            configured_binary = str(config.get("opencode_bin") or "")
+        return [configured_binary or "opencode", "run", "--session", session, issue_id]
     if client in ("claude", "claude-code"):
         return ["claude", "--resume", session, "-p", issue_id]
     if client in ("agy", "antigravity", "antigravity-cli"):
