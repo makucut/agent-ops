@@ -190,7 +190,7 @@ contains "$DISPATCH_SKILL" 'overrides the tier priority list' \
   'agent-dispatch lacks model-over-tier guidance'
 contains "$DISPATCH_SKILL" 'supports `{session}` in worker commands' \
   'agent-dispatch lacks worker command session guidance'
-contains "$DISPATCH_SKILL" 'records board evidence first' \
+contains "$DISPATCH_SKILL" 'records the supplied text as board explanation first' \
   'agent-dispatch lacks reply delivery semantics'
 contains "$DISPATCH_SKILL" 'multiline content use `--stdin`' \
   'agent-dispatch lacks multiline reply guidance'
