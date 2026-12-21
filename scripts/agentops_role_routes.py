@@ -88,9 +88,6 @@ def deliver_route(route, task_id, runner=None, config=None):
         route.get("session", ""), route.get("client", ""),
         route.get("machine", ""), route.get("route_id", ""),
     )
-    command = agentops_notify.adapter_command(route_obj, task_id)
-    if not command:
-        return {"status": "adapter_not_available", "command": []}
     if config is None:
         config_path = os.environ.get(
             "AGENTOPS_ROUTE_CONFIG", agentops_notify.DEFAULT_CONFIG
@@ -98,7 +95,10 @@ def deliver_route(route, task_id, runner=None, config=None):
         try:
             config = agentops_notify.load_route_config(config_path)
         except (OSError, RuntimeError):
-            return {"status": "adapter_not_available", "command": command}
+            config = {}
+    command = agentops_notify.adapter_command(route_obj, task_id, config=config)
+    if not command:
+        return {"status": "adapter_not_available", "command": []}
     transport = agentops_notify.machine_transport(route_obj.machine, config)
     if not transport:
         return {"status": "adapter_not_available", "command": command}

@@ -268,14 +268,17 @@ def machine_transport(machine, config):
     return {"kind": "ssh", "host": host, "repo": repo}
 
 
-def adapter_command(route, issue_id):
+def adapter_command(route, issue_id, config=None):
     client = adapter_family(route.client, route.signature)
     session = route.session
     if not session:
         return None
     if client == "codex":
+        configured_binary = os.environ.get("AGENTOPS_CODEX_BIN", "")
+        if not configured_binary and isinstance(config, dict):
+            configured_binary = str(config.get("codex_bin") or "")
         return [
-            os.environ.get("AGENTOPS_CODEX_BIN", "codex"),
+            configured_binary or "codex",
             "queue",
             "--thread",
             session,

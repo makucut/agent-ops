@@ -226,6 +226,16 @@ class NotifyCases(unittest.TestCase):
             ["claude", "--resume", "session", "-p", "ao-test"],
         )
 
+    def test_codex_command_uses_route_config_binary(self):
+        route = MODULE.Route(
+            "coordinator", "codex/coordinator@MacBook-Air.local", "session",
+            "codex", "MacBook-Air.local", "rr_test",
+        )
+        self.assertEqual(
+            MODULE.adapter_command(route, "ao-test", {"codex_bin": "/opt/codex"}),
+            ["/opt/codex", "queue", "--thread", "session", "--message", "ao-test"],
+        )
+
     def test_pending_notification_suppresses_duplicate_delivery(self):
         issue = json.loads(
             (self.issue_dir / "ao-n1.json").read_text(encoding="utf-8")

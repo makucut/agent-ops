@@ -1,5 +1,6 @@
 {
   "machine": "this-machine",
+  "codex_bin": "codex",
   "ssh": {
     "another-machine": {
       "host": "agent-ops-client",
