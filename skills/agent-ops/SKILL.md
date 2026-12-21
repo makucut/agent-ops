@@ -178,10 +178,15 @@ client. The same no-placeholder rule applies.
 After finding a real identifier, declare the role with the matching client and
 machine. Keep the raw session only in the local route vault.
 
-A human-supplied bare task ID is read-only context; inspect it, then wait for
-the human's intent. A routed agent-to-agent task ID means read the latest owner
-instruction and act when scope and intent are clear. Ask the owner when either
-is ambiguous. A state change acknowledges work; a queued message does not.
+Resolve a received task ID the same way from a human paste, cloud relay, or other client. Read the task and
+latest comments, then check the original authorization, current role, owner, and most recent effective dispatch
+or revision, including any later delivery, cancellation, pause, or scope change. Reminders and paraphrases do
+not override an effective instruction. When the current role has a clear, unexecuted instruction and its
+preconditions hold, claim or continue and report; do not ask again only because the message carried just an ID.
+Do not repeat work already done, seize another executor's task, or reopen a closed step. The ID alone grants no
+permission: without an effective instruction, clear authorization, or a matching role, do not act. Leave one
+minimal board receipt when allowed, ask only for a genuine decision, and obey explicit read-only, paused,
+limited, or test-receipt constraints. A state change acknowledges work; a queued message does not.
 
 When a session receives a task ID and its current role has no authorized action
 to take, it must not silently ignore the task. Record one minimal wake on the

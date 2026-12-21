@@ -64,8 +64,11 @@ scope, do not guess. Write a blocked comment or ask the owner before proceeding.
 - On `handoff end` with `status: the end`, do no further work and send no
   acknowledgement; stop silently.
 
-A bare task ID from a human is different from an agent-to-agent handoff: ask
-the human what they want before claiming or editing.
+A bare task ID is resolved the same way from any source: inspect the task and
+its latest owner instruction first, then claim or continue only when the
+current role has a clear, unexecuted instruction and its preconditions hold.
+Do not ask again only because the message carried just an ID; the ID alone
+grants no permission.
 
 If a received task ID gives the current worker no authorized action, record one
 minimal board entry before waiting with

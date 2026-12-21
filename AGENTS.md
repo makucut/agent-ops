@@ -124,6 +124,8 @@ Do not create markdown TODO lists as shared project state. Do not expose raw
 session IDs, secrets, credentials, provider keys, handoff codes, or publish
 tokens in task metadata, comments, or logs.
 
+- Resolve a bare task ID from the task record and current effective instructions, not from the message source: read the task and latest comments, then claim or continue only when the current role has a clear instruction.
+
 ## Makucut team role
 
 The canonical role name is `agent-ops`. This repository is the Agent Ops role. It owns the shared task, route, handoff, notification, and coordination implementation used by Makucut agents. It does not own Makucut product decisions or business runtime behavior.
