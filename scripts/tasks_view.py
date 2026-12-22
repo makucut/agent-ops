@@ -25,7 +25,7 @@ for _p in ("/opt/homebrew/bin", "/usr/local/bin"):
         os.environ["PATH"] = _p + ":" + os.environ.get("PATH", "")
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
-ROOT = os.path.dirname(SCRIPT_DIR)
+ROOT = os.environ.get("AGENTOPS_DATA_ROOT") or os.path.dirname(SCRIPT_DIR)
 OUT_PATH = os.path.abspath(
     os.environ.get("AGENTOPS_TASKS", os.path.join(ROOT, "TASKS.md"))
 )

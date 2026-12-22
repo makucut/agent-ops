@@ -6,6 +6,7 @@ ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 WRAPPER="$ROOT/scripts/agentops_bd.sh"
 REAL_PYTHON=$(command -v python3)
 TMP=$(mktemp -d "${TMPDIR:-/tmp}/agentops-cli.XXXXXX")
+TMP=$(cd "$TMP" && pwd)
 BIN="$TMP/bin"
 AUTH="$TMP/authority"
 CLIENT="$TMP/client"
@@ -188,7 +189,7 @@ JSON
 
 cat >"$BIN/python" <<SH
 #!/bin/sh
-if [ "\${1:-}" = scripts/tasks_view.py ]; then
+if [ "\${1:-}" = "$AUTH/scripts/tasks_view.py" ]; then
   printf '%s\n' "\$*" >>"\$FAKE_BOARD_LOG"
   printf '%s\n' "BOARD OUTPUT"
   exit 0
@@ -359,7 +360,7 @@ reset_authority
 RC=$(run_rc auth_env -u AGENTOPS_ACTOR "$AUTH_WRAPPER" board)
 expect_rc 0 "$RC" "authority board works without actor"
 if [ "$(cat "$TMP/output")" = "BOARD OUTPUT" ] &&
-   [ "$(cat "$BOARD_LOG")" = "scripts/tasks_view.py --stdout" ]; then
+   [ "$(cat "$BOARD_LOG")" = "$AUTH/scripts/tasks_view.py --stdout" ]; then
   ok "authority board runs tasks_view.py --stdout"
 else
   fail "authority board routing is incorrect"

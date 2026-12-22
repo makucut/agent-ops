@@ -33,6 +33,7 @@ while [ -L "$script_path" ]; do
     esac
 done
 script_dir=$(CDPATH='' cd -- "$(dirname -- "$script_path")" && pwd)
+script_path="$script_dir/${script_path##*/}"
 repo_root=$(CDPATH='' cd -- "$script_dir/.." && pwd)
 conf=${AGENTOPS_CONFIG:-}
 if [ -z "$conf" ]; then
@@ -43,6 +44,7 @@ if [ -z "$conf" ]; then
     fi
 fi
 role=
+unset authority_root
 ssh_host=
 remote_repo=
 python_cmd=${AGENTOPS_PYTHON_BIN:-python3}
@@ -71,6 +73,7 @@ if [ -r "$conf" ]; then
         value=$(printf '%s' "$value" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')
         case "$key" in
             role) role=$value ;;
+            authority_root) authority_root=$value ;;
             ssh_host) ssh_host=$value ;;
             remote_repo) remote_repo=$value ;;
         esac
@@ -131,6 +134,33 @@ if [ "${1:-}" = --authority ]; then
         exit 69
     fi
     shift
+    # The digest probes this entry even for state-only operations.
+    if [ "$#" -eq 1 ] && [ "$1" = role ]; then
+        authority_root=${authority_root-$repo_root}
+    fi
+fi
+
+# Keep package code separate from the existing authority workspace.
+unset AGENTOPS_DATA_ROOT
+if [ "${AGENTOPS_AUTHORITY_ROOT+set}" = set ]; then
+    authority_root=$AGENTOPS_AUTHORITY_ROOT
+fi
+if [ "$role" = authority ] && [ "${authority_root+set}" = set ]; then
+    case "$authority_root" in
+        /*) ;;
+        '~/'*) authority_root="$HOME/${authority_root#??}" ;;
+        *) echo "Agent Ops: authority_root requires an absolute or ~/ path" >&2; exit 69 ;;
+    esac
+    if [ ! -d "$authority_root/.beads" ]; then
+        echo "Agent Ops: authority_root has no .beads directory: $authority_root" >&2
+        exit 69
+    fi
+    export AGENTOPS_DATA_ROOT="$authority_root"
+    export PYTHONDONTWRITEBYTECODE=1
+    case "$conf" in
+        /*|'') ;;
+        *) export AGENTOPS_CONFIG="$PWD/$conf" ;;
+    esac
 fi
 
 if [ "$#" -eq 1 ] && [ "$1" = role ]; then
@@ -433,6 +463,9 @@ dispatch_has_parent() {
 case "$1" in
     brief)
         shift
+        if [ "$role" = authority ]; then
+            export AGENTOPS_AO_BIN="${AGENTOPS_AO_BIN:-$repo_root/scripts/agentops_bd.sh}"
+        fi
         exec "$python_cmd" "$repo_root/scripts/agentops_brief.py" "$@"
         ;;
     authority-route)
@@ -502,7 +535,7 @@ extract_child_id() {
 }
 
 if [ "$role" = authority ] || [ "$role" = worker ]; then
-    cd "$repo_root" || exit 1
+    cd "${AGENTOPS_DATA_ROOT:-$repo_root}" || exit 1
     if [ ! -d .beads ]; then
         echo "Agent Ops: no .beads directory in the authority checkout" >&2
         exit 69
@@ -657,7 +690,7 @@ EOF
             ;;
         route-vault)
             shift
-            exec "$python_cmd" scripts/agentops_route_vault.py "$@"
+            exec "$python_cmd" "$repo_root/scripts/agentops_route_vault.py" "$@"
             ;;
         role-route)
             shift
@@ -686,13 +719,13 @@ EOF
         show|list|children)
             read_command=$1
             shift
-            AGENTOPS_BD_BIN="$bd_cmd" exec "$python_cmd" scripts/agentops_show.py "$read_command" "$@"
+            AGENTOPS_BD_BIN="$bd_cmd" exec "$python_cmd" "$repo_root/scripts/agentops_show.py" "$read_command" "$@"
             ;;
         --readonly)
             if [ "${2:-}" = show ] || [ "${2:-}" = list ] || [ "${2:-}" = children ]; then
                 read_command=$2
                 shift 2
-                AGENTOPS_BD_BIN="$bd_cmd" exec "$python_cmd" scripts/agentops_show.py "$read_command" "$@"
+                AGENTOPS_BD_BIN="$bd_cmd" exec "$python_cmd" "$repo_root/scripts/agentops_show.py" "$read_command" "$@"
             else
                 exec "$bd_cmd" "$@"
             fi
@@ -703,7 +736,7 @@ EOF
                 print_usage >&2
                 exit 2
             fi
-            exec "$python_cmd" scripts/tasks_view.py --stdout ;;
+            exec "$python_cmd" "$repo_root/scripts/tasks_view.py" --stdout ;;
         claim)
             shift
             issue_id=
@@ -941,7 +974,7 @@ print(data.get("status") or "")
             exit 0 ;;
         heartbeat-safe)
             shift
-            exec /bin/sh scripts/agentops_heartbeat.sh "$@" ;;
+            exec /bin/sh "$repo_root/scripts/agentops_heartbeat.sh" "$@" ;;
         handoff-check|handoff-close|handoff-inherit)
             gate=$1
             shift

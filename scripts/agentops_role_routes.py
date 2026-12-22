@@ -14,7 +14,7 @@ import sys
 import agentops_route_vault as vault
 import agentops_notify
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ROOT = os.environ.get("AGENTOPS_DATA_ROOT") or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BD = os.environ.get("AGENTOPS_BD_BIN", "bd")
 
 

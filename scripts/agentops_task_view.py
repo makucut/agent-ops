@@ -10,7 +10,7 @@ import re
 import subprocess
 import sys
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ROOT = os.environ.get("AGENTOPS_DATA_ROOT") or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BD = os.environ.get("AGENTOPS_BD_BIN", "bd")
 SESSION_KEYS = {"coordinator_session", "worker_session", "reviewer_session", "session", "session_id"}
 
