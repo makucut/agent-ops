@@ -2,6 +2,49 @@
 
 All notable changes to `@viqun/agent-ops` are documented here.
 
+## 0.5.21 - 2026-12-22
+
+### Changed
+
+- Added compact task, role and incremental board reads. Use `ao board --compact`
+  then `--since MARKER`. Continue with the returned marker, snapshot and offset.
+  On restart, discard the drifting page and repeat from offset zero.
+- Added advisory handoff feedback and short offline decision digests.
+- Role sends now queue finite attempts. Reuse the same idempotency key for
+  the same instruction. Inspect `ao task delivery TASK` before any recovery.
+  A queued job, timeout or command exit cannot confirm receipt.
+- Upgrade the authority scripts together before clients. Keep pending jobs
+  intact and allow workers to finish before replacing or rolling back scripts.
+  Only the current target can acknowledge an identifiable notification using
+  its real session on stdin. Older clients may leave delivery unconfirmed.
+  See skills/agent-ops/delivery.md for acknowledgement and recovery.
+- Update CLI launchers separately from the three skills. The skills installer
+  reads the public repository, so publish the matching skill sources there
+  before refreshing local skills. The dispatch toolbox includes a read-only
+  overview of blocked and active work.
+
+## 0.5.20 - 2026-12-22
+
+### Changed
+
+- The board defaults to unclosed work, including deferred tasks. Select closed
+  or all for history. Filter by Now, Next, Later or unset and P0–P4. Children
+  inherit roadmap stages unless overridden. Cards show progress and blockers.
+- Use `ao stats --brief [--project NAME] [--json]` for authority-side counts.
+  Total and status counts include history. Priorities cover unclosed work.
+  The ready count is an estimate of open leaf tasks without unresolved blocking
+  edges. Incomplete dependency lists are excluded. Native Beads ready scheduling
+  rules are not evaluated. Existing route statistics are unchanged.
+- Offline digests summarize batches of five or more events by task and show
+  compact delivery logs and state summaries.
+
+## 0.5.19 - 2026-12-22
+
+### Fixed
+
+- Allow npm CLI and offline digest reads to use an existing authority_root
+  independently of the package location, including SSH authority invocations.
+
 ## 0.5.18 - 2026-12-21
 
 ### Changed

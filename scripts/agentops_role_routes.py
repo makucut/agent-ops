@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import errno
 from pathlib import Path
 import uuid
 import json
@@ -14,7 +15,7 @@ import sys
 import agentops_route_vault as vault
 import agentops_notify
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ROOT = os.environ.get("AGENTOPS_DATA_ROOT") or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BD = os.environ.get("AGENTOPS_BD_BIN", "bd")
 
 
@@ -106,7 +107,7 @@ def claude_workspace(route, local):
     return None
 
 
-def deliver_route(route, task_id, runner=None, config=None):
+def deliver_route(route, task_id, runner=None, config=None, detached=False):
     """Run the existing Codex/Claude adapter and return a real delivery state."""
     route_obj = agentops_notify.Route(
         route.get("role", ""), route.get("signature", ""),
@@ -154,9 +155,9 @@ def deliver_route(route, task_id, runner=None, config=None):
             "returncode": getattr(result, "returncode", 1),
         }
     try:
-        if claude:
+        if claude or detached:
             env = os.environ.copy()
-            if route.get("executor") and transport["kind"] == "local":
+            if claude and route.get("executor") and transport["kind"] == "local":
                 env["AO_WORKER"] = route_obj.role
                 env["AGENTOPS_ACTOR"] = route_obj.role
             process = subprocess.Popen(
@@ -179,6 +180,10 @@ def deliver_route(route, task_id, runner=None, config=None):
     except subprocess.TimeoutExpired:
         return {"status": "delivery_timeout", "command": command}
     except OSError as exc:
+        if detached and isinstance(exc, PermissionError):
+            return {"status": "adapter_not_available"}
+        if detached and exc.errno in (errno.EAGAIN, errno.ENOMEM):
+            return {"status": "not_started_temporary"}
         return {"status": "delivery_failed", "command": command, "error": str(exc)}
     if completed.returncode == 0:
         return {"status": "delivery_delivered", "command": command}
@@ -267,6 +272,9 @@ def command_send(args):
     recipient_role = recipient_role or "coordinator"
     if not recipient_role:
         recipient_role = "unbound"
+    if getattr(args, "background", False):
+        from agentops_delivery import submit
+        return submit(args, task, recipient_role, sender_arg or actor())
     route = None
     if recipient_role != "unbound":
         try:
@@ -301,6 +309,9 @@ def command_send(args):
         result["adapter"] = delivery["command"][0]
     if delivery.get("returncode") is not None:
         result["adapter_rc"] = delivery["returncode"]
+    if getattr(args, "compact", False):
+        result = {k: result[k] for k in ("task", "to_role", "status", "adapter_rc") if k in result}
+        result["next"] = "verify receipt" if states[-1] in ("delivery_queued", "delivery_delivered") else "check route and adapter"
     emit(result)
 
 
@@ -324,12 +335,27 @@ def command_list(args):
     for role, record in sorted((vault.load().get("role_routes") or {}).items()):
         current = record.get("current") if isinstance(record, dict) else None
         rows.append(public_route(current or {"role": role}))
+    if getattr(args, "compact", False):
+        from collections import Counter
+        from agentops_web import metadata_of
+        try:
+            issues = json.loads(bd_run(["list", "--status", "in_progress", "--brief", "--flat", "--limit", "0", "--json"]).stdout)
+        except ValueError as exc:
+            raise vault.VaultError("invalid in-progress task list") from exc
+        if not isinstance(issues, list):
+            raise vault.VaultError("missing in-progress task list")
+        counts = Counter(metadata_of(issue).get("workerRole") or metadata_of(issue).get("worker_role")
+                         for issue in issues)
+        rows = [dict(role=r["role"], client=r["client"], machine=r["machine"],
+                     in_progress=counts[r["role"]]) for r in rows]
     emit({"items": rows})
 
 
 def parser():
     root = argparse.ArgumentParser(prog="ao role")
     commands = root.add_subparsers(dest="command", required=True)
+    from agentops_delivery import add_commands
+    add_commands(commands)
 
     declare = commands.add_parser(
         "declare", help="declaratively register the current contact; latest declaration wins"
@@ -371,6 +397,9 @@ def parser():
     send.add_argument("--from", dest="sender", choices=("owner", "worker"))
     send.add_argument("--to", dest="to", default="")
     send.add_argument("--text", required=True)
+    send.add_argument("--compact", action="store_true")
+    send.add_argument("--idempotency-key")
+    send.add_argument("--background", action="store_true", help=argparse.SUPPRESS)
     send.set_defaults(handler=command_send)
 
     show = commands.add_parser("show")
@@ -384,6 +413,7 @@ def parser():
     show_role.add_argument("role")
     show_role.set_defaults(handler=command_show_role)
     listing = commands.add_parser("list", help="list current role contacts")
+    listing.add_argument("--compact", action="store_true")
     listing.set_defaults(handler=command_list)
     return root
 

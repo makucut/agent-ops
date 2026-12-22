@@ -13,7 +13,7 @@ from datetime import datetime, timezone
 import agentops_route_vault as route_vault
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
-ROOT = os.path.dirname(SCRIPT_DIR)
+ROOT = os.environ.get("AGENTOPS_DATA_ROOT") or os.path.dirname(SCRIPT_DIR)
 BD = os.environ.get("AGENTOPS_BD_BIN", "bd")
 
 

@@ -16,6 +16,74 @@ import agentops_offline_digest as digest
 
 
 class OfflineDigestCases(unittest.TestCase):
+    def test_delayed_window_and_recovery(self):
+        event = dict(task="ao-a", status="blocked", pending="是", role="qa", summary="等待授权")
+        recovered = dict(event, status="open", pending="否", summary="已恢复")
+        review = dict(recovered, task="ao-b", kind="review", summary="候选待验收")
+        blocked = dict(event, task="ao-c")
+        raw = digest.digest_message("test@example.invalid", [review, event, recovered, blocked],
+                                    "trace", "2026-12-20T15:15:00Z", "2026-12-20T16:55:00Z")
+        msg = Parser(policy=policy.default).parsestr(raw)
+        self.assertIn("12-20 23:15:00–12-21 00:55:00 +08:00", str(msg["Subject"]))
+        self.assertIn("3 项 · 待决 1", str(msg["Subject"]))
+        body = msg.get_content()
+        self.assertLess(body.index("ao-c"), body.index("ao-b"))
+        self.assertLess(body.index("ao-b"), body.index("ao-a"))
+        self.assertIn("已恢复", body)
+        self.assertEqual(body.count("ao-a"), 1)
+
+    def test_partial_batch_does_not_advance(self):
+        digest.offline(self.path, "test@example.invalid")
+        original = self.path.read_bytes()
+        with mock.patch.object(digest, "run_ao", side_effect=[[dict(id="ao-a", updated_at=digest.now_text())], []]):
+            with self.assertRaises(digest.DigestError):
+                digest.send_digest(self.path, "unused", None, dry_run=True)
+        self.assertEqual(self.path.read_bytes(), original)
+
+    def test_session_redaction_across_outputs(self):
+        from agentops_progress import card, work_rows
+        from agentops_web_read import clean
+        for token in ("ses_abcdef123456", "SeS_Example_12-x", "SES_Test9"):
+            value = f"任务（{token}），完成。ao-ses_example cases_ok"
+            event = dict(task="ao-demo", status="open", role=token, summary=value, pending="否")
+            raw = digest.digest_message("test@example.invalid", [event])
+            msg = Parser(policy=policy.default).parsestr(raw)
+            row = dict(id="ao-demo", title=value, comments=[dict(text=value)])
+            for output in (digest.sanitize(value), clean(value), msg.get_content(),
+                           str(card(*next(work_rows([row]))))):
+                self.assertNotIn(token, output)
+                self.assertIn("完成。ao-ses_example cases_ok", output)
+            self.assertNotIn(token, str(msg["Subject"]))
+            self.assertNotIn("ses_", digest.sanitize("X " + token, 7).lower())
+            self.assertNotIn(token, digest.sanitize(token))
+
+    def test_waiting_note_preserves_result(self):
+        row = dict(id="ao-demo", status="open", updated_at=digest.now_text(), comments=[
+            dict(id="a", text="handoff result\nnotes: ready for review", created_at=digest.now_text()),
+            dict(id="b", text="等待", created_at=digest.now_text())])
+        with mock.patch.object(digest, "run_ao", side_effect=[[row], [row]]):
+            event, = digest.collect_events("unused", "")
+        self.assertEqual(event["kind"], "review")
+        self.assertIn("ready for review", event["brief"])
+
+    def test_waiting_context_keeps_outcome_and_decision(self):
+        for note, pending in (("等待人工确认", "是"), ("Waiting for decision", "是"),
+                              ("等待测试环境", "否"), ("等待解除阻塞", "否")):
+            for prior in (True, False):
+                comments = [{"id": "n", "text": note, "created_at": digest.now_text()}]
+                if prior:
+                    comments.insert(0, {"id": "r", "text": "handoff result\nnotes: ready for review",
+                                        "created_at": digest.now_text()})
+                row = dict(id="ao-a", status="open", updated_at=digest.now_text(), comments=comments)
+                with mock.patch.object(digest, "run_ao", side_effect=[[row], [row]]):
+                    event, = digest.collect_events("unused", "")
+                self.assertEqual(event["kind"], "review" if prior else "note")
+                self.assertEqual(event["pending"], pending)
+                body = Parser(policy=policy.default).parsestr(
+                    digest.digest_message("qa@example.invalid", [event])).get_content()
+                self.assertEqual("ready for review" in body, prior)
+                self.assertIn(note, body)
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.path = pathlib.Path(self.temp.name) / "state.json"
@@ -32,6 +100,47 @@ class OfflineDigestCases(unittest.TestCase):
         self.assertEqual(digest.load_state(self.path)["recipient"], "kaka@example.com")
         state = digest.online(self.path)
         self.assertEqual(state["status"], "online")
+
+    def test_cli_summarizes_state_without_dumping_history(self):
+        state = digest.offline(self.path, "test@example.invalid")
+        state.update(comment_counts={str(i): i for i in range(500)}, sent_keys=["hidden"],
+                     pending={"events": [{"summary": "hidden"}]})
+        digest.save_state(self.path, state)
+        with mock.patch.object(digest, "authority_command", return_value=None), mock.patch("builtins.print") as log:
+            for command in ("offline", "status", "online"):
+                self.assertEqual(digest.main([command, "--state-file", str(self.path)]), 0)
+                line = log.call_args.args[0]
+                self.assertLess(len(line), 300)
+                self.assertNotIn("hidden", line)
+                self.assertNotIn("comment_counts", line)
+                self.assertEqual(json.loads(line)["pending_events"], 1)
+        self.assertEqual(len(digest.load_state(self.path)["comment_counts"]), 500)
+
+    def test_batch_briefs_keep_decisions_without_command_transcripts(self):
+        items = [{"id": f"ao-{i}", "updated_at": "2026-12-20T04:01:00Z",
+                  "status": "blocked", "notes": "cmd: " + "noise " * 100 +
+                  "\nerror_summary: timeout\nnext_action: retry token=secret"} for i in range(47)]
+        with mock.patch.object(digest, "run_ao", side_effect=[items, items[:40], items[40:]]):
+            events = digest.collect_events("unused", "")
+        events.append(dict(events[-1], brief="newest"))
+        raw = digest.digest_message("test@example.invalid", events)
+        body = Parser(policy=policy.default).parsestr(raw).get_content()
+        self.assertEqual(body.count("ao-"), 47)
+        self.assertIn("timeout → retry", body)
+        self.assertIn("newest", body)
+        self.assertNotIn("secret", body)
+        self.assertNotIn("noise", body)
+        self.assertNotIn("最新回报", body)
+        self.assertIn("待决", body)
+
+    def test_brief_threshold_and_legacy_pending(self):
+        events = [{"task": f"ao-{i}", "status": "open", "summary": "x" * 300,
+                   "pending": "否"} for i in range(5)]
+        for count in (1, 4, 5):
+            raw = digest.digest_message("test@example.invalid", events[:count])
+            body = Parser(policy=policy.default).parsestr(raw).get_content()
+            self.assertNotIn("x" * 100, body)
+            self.assertEqual(body.count("ao-"), count)
 
     def test_client_forwards_all_commands_without_local_state(self):
         config = self.path.with_name("ao.conf")
@@ -194,7 +303,7 @@ class OfflineDigestCases(unittest.TestCase):
         message = Parser(policy=policy.default).parsestr(body)
         content = message.get_content()
         self.assertIn("任务: ao-x", content)
-        self.assertIn("最新回报: latest", content)
+        self.assertIn("latest", content)
         self.assertNotIn("comments", content)
         self.assertNotIn("session", content.lower())
 

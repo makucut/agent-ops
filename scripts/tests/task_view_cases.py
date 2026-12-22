@@ -15,6 +15,107 @@ import agentops_task_view as view
 
 
 class TaskViewCases(unittest.TestCase):
+    def test_projection(self):
+        from agentops_progress import card, work_rows
+        row = dict(id="ao-x", status="open", description="goal", metadata={"brief": "old"},
+                   comments=[dict(id="a", text="handoff dispatch\ngoal: ship", created_at="2026-01-01T23:59:00Z"),
+                             dict(id="b", text="handoff result\nnotes: " + "x" * 200, created_at="2026-01-02T00:00:00Z"),
+                             dict(id="c", text="plain"), dict(id="d", text="heartbeat: ok")])
+        item = card(*next(work_rows([row])))
+        self.assertEqual(item["brief"], "old")
+        self.assertEqual([e["ref"] for e in item["progress"]], ["b", "a"])
+        self.assertTrue(item["progress"][0]["text"].endswith("…"))
+        self.assertEqual(card(*next(work_rows([dict(id="ao-y")])))["progress"], [])
+
+    def test_compact(self):
+        rows = self.rows + [dict(id="ao-4", status="blocked", metadata={"workerRole": "qa"}),
+                            dict(id="ao-5", status="deferred")]
+        def read(args, **kwargs):
+            return rows
+        def output(*args):
+            with mock.patch.object(view, "run", read), mock.patch("builtins.print") as out:
+                view.main(args)
+                return json.loads(out.call_args.args[0])
+        self.assertEqual(output("list", "--compact")["total"], 4)
+        self.assertEqual(output("list", "--compact", "--status", "open")["total"], 2)
+        self.assertEqual(output("list", "--compact", "--role", "qa")["total"], 1)
+        self.assertEqual(output("list", "--compact", "--limit", "1")["next_offset"], 1)
+        self.assertEqual(len(output("show", "ao-4", "ao-5")), 2)
+        with tempfile.TemporaryDirectory() as home, mock.patch.dict(os.environ, HOME=home):
+            self.assertEqual(output("board", "--compact")["items"][0][0], "ao-4")
+        with self.assertRaises(SystemExit):
+            output("show", "ao-missing", "--compact")
+
+    def test_since_comments_and_maintenance(self):
+        from agentops_progress import focus, work_rows
+        rows = [dict(id=f"ao-{i}", status="open", comment_count=0, comments=[]) for i in range(81)]
+        def board(token=None):
+            return focus(list(work_rows(rows)), 0, 10, lambda args: rows, token)
+        with tempfile.TemporaryDirectory() as home, mock.patch.dict(os.environ, HOME=home):
+            initial = board("expired")
+            self.assertTrue(initial["reset"])
+            for i, row in enumerate(rows):
+                row["comments"].append(dict(id="one", text="PM maintenance: project", created_at="2026-01-01T00:00:00Z"))
+                row["comment_count"] = 1
+            rows[-1]["comments"].extend(dict(id=ref, text="阻塞 " + ref, created_at="2026-01-01T00:00:00Z")
+                                        for ref in ("two", "three"))
+            rows[-1]["comment_count"] = 3
+            changes = board(initial["marker"])
+            self.assertEqual(changes["maintenance"], 80)
+            self.assertEqual(changes["total"], 1)
+            self.assertEqual(changes, board(initial["marker"]))
+            self.assertIn("two", str(changes["items"]))
+            self.assertIn("three", str(changes["items"]))
+            self.assertEqual(board(changes["marker"])["total"], 1)
+            rows[-1]["comments"].append(dict(id="four", text="已恢复", created_at="2026-01-01T00:00:01Z"))
+            rows[-1]["comment_count"] += 1
+            resolved = board(changes["marker"])
+            self.assertEqual(board(resolved["marker"])["total"], 0)
+
+    def test_transitions_and_expired_heartbeat(self):
+        from agentops_progress import focus, work_rows
+        rows = [dict(id="ao-a", status="blocked", comment_count=0, metadata={}),
+                dict(id="ao-b", status="in_progress", comment_count=0,
+                     metadata={"last_heartbeat_at": "2020-01-02T00:00:00Z"})]
+        with tempfile.TemporaryDirectory() as home, mock.patch.dict(os.environ, HOME=home):
+            before = focus(list(work_rows(rows)), 0, 10, None, None)
+            rows[0].update(status="open", priority=0, metadata={"roadmap": "Now", "workerRole": "qa"})
+            after = focus(list(work_rows(rows)), 0, 10, None, before["marker"])
+            for term in ("解阻", "进入 Now", "升 P0", "改派", "心跳过期待核"):
+                self.assertIn(term, str(after["items"]))
+
+    def test_insert_before_page_does_not_advance(self):
+        from agentops_progress import focus, work_rows
+        for mode in ("P0", "report"):
+            with tempfile.TemporaryDirectory() as home, mock.patch.dict(os.environ, HOME=home):
+                rows = [dict(id=f"ao-{i}", status="open", comment_count=0, comments=[]) for i in range(4)]
+                def read(mark=None, offset=0, **kwargs):
+                    return focus(list(work_rows(rows)), offset, 2, lambda args: rows, mark, **kwargs)
+                base = read()["marker"]
+                for row in rows[1:]:
+                    row.update(comment_count=1, comments=[dict(id="note", text="change")])
+                first = read(base)
+                self.assertEqual(first["next_offset"], 2)
+                if mode == "P0":
+                    rows[0].update(priority=0)
+                else:
+                    rows[0].update(comment_count=2, comments=[
+                        dict(id="one", text="handoff result\nstatus: blocked\nnotes: blocked evidence"),
+                        dict(id="two", text="等待")])
+                second = read(base, 2)
+                self.assertTrue(second.get("restart"))
+                self.assertEqual(second["marker"], base)
+                self.assertIn("ao-0", str(read(second["marker"])["items"]))
+                drift = read(base, 2, snapshot_id=first["snapshot"])
+                self.assertTrue(drift["restart"])
+                retry = read(drift["marker"])
+                if mode == "report":
+                    self.assertIn("blocked evidence", str(retry["items"]))
+                end = read(base, 2, snapshot_id=retry["snapshot"])
+                self.assertIsNone(end["next_offset"])
+                self.assertNotEqual(end["marker"], base)
+                self.assertNotIn("ao-3", str(read(end["marker"])["items"]))
+
     def setUp(self):
         self.rows = [
             {"id": "ao-open-1", "title": "Open 1", "status": "open", "updated_at": "2026-01-02", "metadata": {"project": "demo"}},
