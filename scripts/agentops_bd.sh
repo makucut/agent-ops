@@ -209,7 +209,7 @@ Usage:
   agentops_bd.sh web serve|connect|status|board|claim|comment [...]
   agentops_bd.sh wait-human <issue-id> --gate <name>
   agentops_bd.sh decide <issue-id> --decision approve|reject|pause [--scope <name>]
-  agentops_bd.sh stats
+  agentops_bd.sh stats [--brief [--project NAME] [--json]]
   agentops_bd.sh release <issue-id> --reason <reason>
   agentops_bd.sh heartbeat-safe <issue-id>
   agentops_bd.sh handoff-check <issue-id>
@@ -506,10 +506,14 @@ esac
 
 case "$1" in
     wait-human|decide|stats)
-        command=$1
-        shift
-        exec "$python_cmd" "$repo_root/scripts/agentops_notify.py" "$command" \
-            --ao "$script_path" "$@"
+        case "$* " in
+            stats*" --brief "*) ;; # Aggregate on the authority.
+            *)
+                command=$1
+                shift
+                exec "$python_cmd" "$repo_root/scripts/agentops_notify.py" "$command" \
+                    --ao "$script_path" "$@" ;;
+        esac
         ;;
 esac
 
@@ -545,6 +549,7 @@ if [ "$role" = authority ] || [ "$role" = worker ]; then
     bd_cmd=${AGENTOPS_BD_BIN:-bd}
     export AGENTOPS_BD_BIN="$bd_cmd"
     case "$1" in
+        stats) shift; exec "$python_cmd" "$repo_root/scripts/agentops_work.py" "$@" ;;
         task)
             shift
             case "${1:-}" in

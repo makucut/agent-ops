@@ -41,6 +41,7 @@ function helpProgram() {
   program.command('project').description('project registry and project messages');
   program.command('web').description('web service and access maintenance');
   program.command('executor').description('launch Claude in auto mode');
+  program.command('stats').description('route statistics or --brief [--project NAME] [--json] for task counts');
   program.command('admin').description('authority and worker administration');
   return program;
 }
