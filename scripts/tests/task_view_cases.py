@@ -118,6 +118,28 @@ class TaskViewCases(unittest.TestCase):
                 self.assertNotEqual(end["marker"], base)
                 self.assertNotIn("ao-3", str(read(end["marker"])["items"]))
 
+    def test_pending_decisions_on_cold_and_warm_pages(self):
+        rows = [dict(id=f"ao-{i}", status="open" if i < 87 else "closed", priority=3,
+                     metadata={"roadmap": "Now"}, comment_count=3) for i in range(885)]
+        rows[10]["metadata"]["pending_decision"] = "confirm"
+        rows[11]["metadata"]["wait_human"] = True
+        rows[87]["metadata"]["wait_human"] = True
+        with tempfile.TemporaryDirectory() as home, mock.patch.dict(os.environ, HOME=home), \
+                mock.patch.object(view, "run", return_value=rows) as read, mock.patch("builtins.print") as out:
+            token = None
+            for flags in (["--json"], ["--compact", "--text"]):
+                for warm in (False, True):
+                    read.reset_mock()
+                    view.main(["board", *flags, *(["--since", token] if warm else [])])
+                    page = out.call_args.args[0]
+                    self.assertEqual(read.call_count, 1)
+                    self.assertEqual(page.count("待决"), 2)
+                    self.assertIn("ao-10", page)
+                    self.assertIn("ao-11", page)
+                    self.assertNotIn("ao-87", page)
+                    if not warm and "--json" in flags:
+                        token = json.loads(page)["marker"]
+
     def test_board_cold_read(self):
         rows = [dict(id=f"ao-{i}", status="closed" if i >= 87 else "open", priority=3,
                      comment_count=4, title="示例", metadata={"brief": "摘要"}) for i in range(885)]

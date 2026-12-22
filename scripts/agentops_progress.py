@@ -176,11 +176,15 @@ def focus(pairs, offset, limit, read, since, snapshot_id=None, browse=False):
         before = old.get(key, {})
         after = snapshot[key]
         previous, current = before.get("f"), after["f"]
+        meta = metadata_of(row)
+        pending = meta.get("wait_human") or meta.get("pending_decision")
         if overview:
             if info["status"] == "closed":
                 continue
             item = task(row, info)
             entry = [item[k] for k in ("id", "roadmap", "priority", "status", "project", "worker")] + [clip(item["title"], 48)]
+            if pending:
+                entry.append("待决")
             if item["reason"] or info["status"] == "blocked":
                 entry.append("阻塞原因：" + (item["reason"] or "原因待补"))
             for dep in filter(None, info["blockers"].split(", ")):
@@ -189,7 +193,7 @@ def focus(pairs, offset, limit, read, since, snapshot_id=None, browse=False):
             if item["brief"]:
                 entry.append(clip(item["brief"], 60))
             stage = {"Now": 0, "Next": 1, "Later": 2}.get(info["roadmap"], 3)
-            urgent = info["status"] == "blocked" or info["priority"] == "P0" or bool(info["blockers"])
+            urgent = pending or info["status"] == "blocked" or info["priority"] == "P0" or bool(info["blockers"])
             buckets.append(((not urgent, stage, info["priority"]), entry))
             continue
         events = list(evidence(records[key])) if key in records else []
@@ -218,8 +222,7 @@ def focus(pairs, offset, limit, read, since, snapshot_id=None, browse=False):
                 changes.append("改派")
         if info["status"] == "closed" and not changes and not any(e["kind"] in ("review", "attention", "verdict") for e in fresh):
             continue
-        meta = metadata_of(row)
-        if meta.get("wait_human") or meta.get("pending_decision"):
+        if pending:
             changes.append("待决")
         active = []
         for event in events:
