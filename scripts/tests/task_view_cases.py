@@ -139,6 +139,18 @@ class TaskViewCases(unittest.TestCase):
             view.main(["show", "ao-85", "--compact"])
             self.assertEqual(json.loads(out.call_args.args[0])["blocked_reason"], "缺少授权")
 
+    def test_new_blocker_precedes_standing_priorities(self):
+        from agentops_progress import focus, work_rows
+        rows = [dict(id=f"ao-{i}", status="open", priority=0, comment_count=0) for i in range(15)]
+        rows[-1]["priority"] = 2
+        with tempfile.TemporaryDirectory() as home, mock.patch.dict(os.environ, HOME=home):
+            first = focus(list(work_rows(rows)), 0, 5, None, None, browse=True)
+            second = focus(list(work_rows(rows)), 5, 5, None, first["marker"], first["snapshot"], browse=True)
+            self.assertNotIn("restart", second)
+            rows[-1]["status"] = "blocked"
+            delta = focus(list(work_rows(rows)), 0, 5, None, first["marker"], browse=True)
+            self.assertEqual(delta["items"][0][0], "ao-14")
+
     def test_closed_changes_follow_active_changes(self):
         from agentops_progress import focus, work_rows
         rows = [dict(id=f"ao-{i}", status="open", comment_count=0) for i in range(20)]

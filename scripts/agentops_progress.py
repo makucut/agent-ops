@@ -253,7 +253,10 @@ def focus(pairs, offset, limit, read, since, snapshot_id=None, browse=False):
         if info["status"] == "closed":
             history.append(entry)
         elif urgent or notes or changes:
-            buckets.append((0 if urgent else 1, entry))
+            rank = 0 if urgent else 1
+            if old and (fresh or previous != current):
+                rank -= 2
+            buckets.append((rank, entry))
         elif info["roadmap"] == "Now":
             buckets.append((2, entry))
         elif info["roadmap"] == "Next":
