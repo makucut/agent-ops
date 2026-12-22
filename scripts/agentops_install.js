@@ -62,7 +62,7 @@ if (fs.existsSync(destination) || fs.lstatSync(destination, { throwIfNoEntry: fa
   }
 }
 
-const launcher = `#!/bin/sh\nset -eu\nprefix="\${AGENTOPS_NPX_PREFIX:-\$HOME/.local/state/agent-ops/npx}"\nmkdir -p "$prefix"\nexec npm exec --prefix "$prefix" --yes --package=${packageName}@${packageVersion} -- ao "$@"\n`;
+const launcher = `#!/bin/sh\nset -eu\nprefix="\${AGENTOPS_NPX_PREFIX:-\$HOME/.local/state/agent-ops/npx}"\nmkdir -p "$prefix"\nexec npm exec --prefix "$prefix" --loglevel=warn --yes --package=${packageName}@${packageVersion} -- ao "$@"\n`;
 const temporary = `${destination}.tmp.${process.pid}`;
 fs.writeFileSync(temporary, launcher, { mode: 0o755 });
 fs.renameSync(temporary, destination);

@@ -301,6 +301,9 @@ def command_send(args):
         result["adapter"] = delivery["command"][0]
     if delivery.get("returncode") is not None:
         result["adapter_rc"] = delivery["returncode"]
+    if getattr(args, "compact", False):
+        result = {k: result[k] for k in ("task", "to_role", "status", "adapter_rc") if k in result}
+        result["next"] = "verify receipt" if states[-1] in ("delivery_queued", "delivery_delivered") else "check route and adapter"
     emit(result)
 
 
@@ -324,6 +327,19 @@ def command_list(args):
     for role, record in sorted((vault.load().get("role_routes") or {}).items()):
         current = record.get("current") if isinstance(record, dict) else None
         rows.append(public_route(current or {"role": role}))
+    if getattr(args, "compact", False):
+        from collections import Counter
+        from agentops_web import metadata_of
+        try:
+            issues = json.loads(bd_run(["list", "--status", "in_progress", "--brief", "--flat", "--limit", "0", "--json"]).stdout)
+        except ValueError as exc:
+            raise vault.VaultError("invalid in-progress task list") from exc
+        if not isinstance(issues, list):
+            raise vault.VaultError("missing in-progress task list")
+        counts = Counter(metadata_of(issue).get("workerRole") or metadata_of(issue).get("worker_role")
+                         for issue in issues)
+        rows = [dict(role=r["role"], client=r["client"], machine=r["machine"],
+                     in_progress=counts[r["role"]]) for r in rows]
     emit({"items": rows})
 
 
@@ -371,6 +387,7 @@ def parser():
     send.add_argument("--from", dest="sender", choices=("owner", "worker"))
     send.add_argument("--to", dest="to", default="")
     send.add_argument("--text", required=True)
+    send.add_argument("--compact", action="store_true")
     send.set_defaults(handler=command_send)
 
     show = commands.add_parser("show")
@@ -384,6 +401,7 @@ def parser():
     show_role.add_argument("role")
     show_role.set_defaults(handler=command_show_role)
     listing = commands.add_parser("list", help="list current role contacts")
+    listing.add_argument("--compact", action="store_true")
     listing.set_defaults(handler=command_list)
     return root
 

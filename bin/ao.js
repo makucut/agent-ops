@@ -20,8 +20,8 @@ function helpProgram() {
   const task = program.command('task').description('Beads-backed task operations');
   for (const [name, description] of [
     ['create <title>', 'create a task with optional project and role metadata'],
-    ['list', 'list tasks, defaulting to open with pagination'],
-    ['show <task-id>', 'show a brief or --detail task view'],
+    ['list', 'list open tasks; --compact lists ten unclosed tasks'],
+    ['show <task-id>', '--compact [--last N | --evidence ID], batch IDs or --detail'],
     ['claim <task-id>', 'claim or take over the current worker assignment'],
     ['comment <task-id>', 'write Beads evidence'],
     ['reply <task-id>', 'reply between owner and worker routes'],
@@ -41,6 +41,7 @@ function helpProgram() {
   program.command('project').description('project registry and project messages');
   program.command('web').description('web service and access maintenance');
   program.command('executor').description('launch Claude in auto mode');
+  program.command('board').description('full board or --compact for coordinator focus');
   program.command('stats').description('route statistics or --brief [--project NAME] [--json] for task counts');
   program.command('admin').description('authority and worker administration');
   return program;

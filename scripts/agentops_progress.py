@@ -66,3 +66,88 @@ def card(row, info, last=2):
                 brief=clip(item["brief"]) if meta.get("brief") or not row.get("description") else "",
                 brief_source=clean(meta.get("brief_source")), brief_at=clean(meta.get("brief_at")),
                 progress=selected, detail="ao task show " + item["id"] + " --detail")
+
+
+def line(row, info):
+    item = task(row, info)
+    return [item[k] for k in ("id", "roadmap", "priority", "status", "project", "worker")] + [clip(item["title"], 48)]
+
+
+def page(rows, offset, limit):
+    end = offset + limit
+    return dict(items=rows[offset:end], total=len(rows), next_offset=end if end < len(rows) else None)
+
+
+def index(read):
+    rows = read(["list", "--all", "--brief", "--flat", "--json", "--limit", "0"])
+    if not isinstance(rows, list):
+        raise SystemExit("compact: invalid list response")
+    return list(work_rows(rows))
+
+
+def details(read, ids):
+    result = {}
+    for start in range(0, len(ids), 40):
+        chunk = ids[start:start + 40]
+        rows = read(["show", *chunk, "--include-comments", "--json"])
+        if isinstance(rows, dict):
+            rows = [rows]
+        for row in rows or []:
+            if row.get("id") in chunk:
+                result[row["id"]] = row
+        if not set(chunk).issubset(result):
+            raise SystemExit("compact: incomplete task read")
+    return result
+
+
+def focus(pairs, offset, limit):
+    selected, later = [], []
+    for row, info in pairs:
+        if info["status"] == "closed":
+            continue
+        if info["status"] == "blocked" or info["priority"] == "P0" or info["blockers"]:
+            selected.append((0, line(row, info)))
+        elif info["roadmap"] == "Now":
+            selected.append((1, line(row, info)))
+        elif info["roadmap"] == "Next":
+            later.append((2, line(row, info)))
+    selected.sort(key=lambda pair: pair[0])
+    return page([entry for _, entry in selected + later[:3]], offset, limit) | {"more_next": max(0, len(later) - 3)}
+
+
+def compact(args, read):
+    import json
+    from agentops_work import project_key
+    pairs = index(read)
+    if args.command == "show":
+        ids = list(dict.fromkeys(args.task))
+        records = details(read, ids)
+        lookup = {row["id"]: info for row, info in pairs}
+        output = []
+        for key in ids:
+            row = records[key]
+            if args.evidence:
+                match = next((c for c in row.get("comments", []) if str(c.get("id")) == args.evidence), None)
+                if not match:
+                    raise SystemExit("compact: evidence not found")
+                output.append(dict(task=key, ref=args.evidence, text=clean(match.get("text"))))
+            else:
+                output.append(card(row, lookup.get(key) or next(work_rows([row]))[1], args.last))
+        result = output[0] if len(ids) == 1 else output
+    elif args.command == "board":
+        result = focus(pairs, args.offset, args.limit)
+    else:
+        rows = []
+        for row, info in pairs:
+            if args.status == "unclosed" and info["status"] == "closed":
+                continue
+            if args.status not in ("unclosed", "all", info["status"]):
+                continue
+            if args.project and project_key(args.project) != info["project"]:
+                continue
+            if args.role and args.role not in (task(row, info)["owner"], task(row, info)["worker"]):
+                continue
+            rows.append(line(row, info))
+        rows.sort(key=lambda r: (r[3] not in ("blocked", "in_progress"), r[2], r[0]))
+        result = page(rows, args.offset, args.limit)
+    print(json.dumps(result, ensure_ascii=False, separators=(",", ":")))

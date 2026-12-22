@@ -27,6 +27,24 @@ class TaskViewCases(unittest.TestCase):
         self.assertTrue(item["progress"][0]["text"].endswith("…"))
         self.assertEqual(card(*next(work_rows([dict(id="ao-y")])))["progress"], [])
 
+    def test_compact(self):
+        rows = self.rows + [dict(id="ao-4", status="blocked", metadata={"workerRole": "qa"}),
+                            dict(id="ao-5", status="deferred")]
+        def read(args, **kwargs):
+            return rows
+        def output(*args):
+            with mock.patch.object(view, "run", read), mock.patch("builtins.print") as out:
+                view.main(args)
+                return json.loads(out.call_args.args[0])
+        self.assertEqual(output("list", "--compact")["total"], 4)
+        self.assertEqual(output("list", "--compact", "--status", "open")["total"], 2)
+        self.assertEqual(output("list", "--compact", "--role", "qa")["total"], 1)
+        self.assertEqual(output("list", "--compact", "--limit", "1")["next_offset"], 1)
+        self.assertEqual(len(output("show", "ao-4", "ao-5")), 2)
+        self.assertEqual(output("board", "--compact")["items"][0][0], "ao-4")
+        with self.assertRaises(SystemExit):
+            output("show", "ao-missing", "--compact")
+
     def setUp(self):
         self.rows = [
             {"id": "ao-open-1", "title": "Open 1", "status": "open", "updated_at": "2026-01-02", "metadata": {"project": "demo"}},
