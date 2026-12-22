@@ -119,7 +119,7 @@ def main(argv=None):
     listing.add_argument("--limit", type=int)
     listing.add_argument("--offset", type=int, default=0)
     listing.set_defaults(handler=command_list)
-    board = commands.add_parser("board")
+    board = commands.add_parser("board", allow_abbrev=False)
     board.add_argument("--since")
     board.add_argument("--snapshot", help="continuation from the previous board page")
     board.add_argument("--limit", type=int)

@@ -740,12 +740,8 @@ EOF
             ;;
         board)
             shift
-            if [ "${1:-}" = --compact ] || [ "${1:-}" = --since ]; then
+            if [ "$#" -gt 0 ]; then
                 exec "$python_cmd" "$repo_root/scripts/agentops_task_view.py" board "$@"
-            fi
-            if [ "$#" -ne 0 ]; then
-                print_usage >&2
-                exit 2
             fi
             exec "$python_cmd" "$repo_root/scripts/tasks_view.py" --stdout ;;
         claim)

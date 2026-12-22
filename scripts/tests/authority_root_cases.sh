@@ -40,7 +40,12 @@ for mode in local remote; do
   if [[ $mode == remote ]]; then flag=--authority; fi
   "$ao" $flag role list | grep rr_probe
   "$ao" $flag task list | grep ao-probe
-  "$ao" $flag board | grep ao-probe
+  "$ao" $flag board | grep '| ao-probe |'
+  "$ao" $flag board --snapshot missing --since initial --offset 2 --compact --limit 2 | grep '"restart":true'
+  "$ao" $flag board --limit 2 --compact | grep '"items"'
+  "$ao" $flag board --offset 0 --since initial | grep '"items"'
+  if "$ao" $flag board --invalid >out 2>err; then exit 1; fi
+  if "$ao" $flag board --limit -1 >out 2>err; then exit 1; fi
   "$ao" $flag brief authority --project demo --task ao-probe | grep ao-probe
   python3 "$digest" $flag send --dry-run |
     python3 -c 'import email,sys; print(email.message_from_file(sys.stdin).get_payload(decode=True))' | grep ao-probe
