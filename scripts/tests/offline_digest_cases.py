@@ -40,6 +40,23 @@ class OfflineDigestCases(unittest.TestCase):
                 digest.send_digest(self.path, "unused", None, dry_run=True)
         self.assertEqual(self.path.read_bytes(), original)
 
+    def test_session_redaction_across_outputs(self):
+        from agentops_progress import card, work_rows
+        from agentops_web_read import clean
+        for token in ("ses_abcdef123456", "SeS_Example_12-x", "SES_Test9"):
+            value = f"任务（{token}），完成。ao-ses_example cases_ok"
+            event = dict(task="ao-demo", status="open", role=token, summary=value, pending="否")
+            raw = digest.digest_message("test@example.invalid", [event])
+            msg = Parser(policy=policy.default).parsestr(raw)
+            row = dict(id="ao-demo", title=value, comments=[dict(text=value)])
+            for output in (digest.sanitize(value), clean(value), msg.get_content(),
+                           str(card(*next(work_rows([row]))))):
+                self.assertNotIn(token, output)
+                self.assertIn("完成。ao-ses_example cases_ok", output)
+            self.assertNotIn(token, str(msg["Subject"]))
+            self.assertNotIn("ses_", digest.sanitize("X " + token, 7).lower())
+            self.assertNotIn(token, digest.sanitize(token))
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.path = pathlib.Path(self.temp.name) / "state.json"

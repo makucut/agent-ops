@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import email.message
 from agentops_progress import evidence
+from agentops_web_read import SESSION_TOKEN
 from agentops_web import metadata_of
 import hashlib
 import importlib.util
@@ -67,7 +68,7 @@ def text(value: Any) -> str:
 
 
 def sanitize(value: Any, limit: int = 360) -> str:
-    result = SESSION.sub("[redacted]", text(value))
+    result = SESSION.sub("[redacted]", SESSION_TOKEN.sub("[redacted]", text(value)))
     result = SECRET.sub("[redacted]", result)
     result = PRIVATE_PATH.sub("[private-path]", result)
     result = re.sub(r"\s+", " ", result).strip()
@@ -297,7 +298,7 @@ def digest_message(recipient: str, events: list[dict[str, str]], trace_id: str =
         label = "待决" if event["pending"] == "是" else "待验" if event.get("kind") == "review" else "进展"
         brief = sanitize(event.get("brief") or event["summary"], 240 if event.get("brief") and label != "进展" else 80)
         role = sanitize(event.get("role") or "未指定", 40)
-        lines.append(f'任务: {event["task"]} [{label} · {event["status"]} · {role}] {brief}')
+        lines.append(f'任务: {event["task"]} [{label} · {sanitize(event["status"])} · {role}] {brief}')
     if maintenance:
         lines.append("维护 " + str(len(maintenance)) + " 项 · " + " ".join(maintenance))
     if trace_id:

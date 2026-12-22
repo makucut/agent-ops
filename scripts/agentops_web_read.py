@@ -72,16 +72,17 @@ def response_html(status, title, body, extra_headers=None):
 
 STATES = {"open": "待办", "in_progress": "进行中", "blocked": "阻塞", "deferred": "暂缓", "closed": "已关闭", "unknown": "未知"}
 PAGE = 30
+SESSION_TOKEN = re.compile(r"(?<![A-Za-z0-9_-])ses_[A-Za-z0-9_-]+", re.I | re.ASCII)
 SENSITIVE = re.compile(
     r"(?i)-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)"
-    r"|\b(?:[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}|(?:ses|rt|rr|nt|sk|ghp|github_pat|xox[baprs])[_-][\w.-]+)"
+    r"|\b(?:[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}|(?:ses-|(?:rt|rr|nt|sk|ghp|github_pat|xox[baprs])[_-])[\w.-]+)"
     r"|(?:session(?:[_-]?id)?|cookie|authorization|thread[_-]?id|token|password|secret|api[_-]?key|handoff[_-]?code)"
     r"""["']?\s*[:=]\s*["']?(?:(?:bearer|basic)\s+)?[^\s,"']+|(?:bearer|basic)\s+[\w+/=.-]+"""
 )
 
 
 def clean(value):
-    return SENSITIVE.sub("[已隐藏]", agentops_web.text(value))
+    return SENSITIVE.sub("[已隐藏]", SESSION_TOKEN.sub("[已隐藏]", agentops_web.text(value)))
 
 
 def stamp(value):
