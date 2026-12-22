@@ -11,7 +11,7 @@ metadata:
 # Agent Dispatch
 
 Load `agent-ops` first for task commands and handoff-template syntax. This skill
-defines coordinator behavior only. The coordinator is the human's operational
+links to the [toolbox and read-only overview](tools.md). The coordinator is the human's operational
 delegate for one human-owned `main` task, reports conclusions to the human, and
 owns first-level subtasks that it creates.
 
@@ -96,7 +96,7 @@ conversation; `ao task close` is a separate closure decision.
 `ao task send <task-id> --text "..."` records the supplied text as board explanation first and notifies the current coordinator by default. Use `--to <role>` for team notifications. The target session receives only the task ID, while the text remains in the board comment. Only the task owner may wake the assigned worker through authorized direct delivery. The legacy `--from owner|worker` form remains accepted.
 
 For `codex-desktop` after `adapter_not_available`, follow the agent-ops connector procedure. Before sending, match the target thread’s own declaration to the current `route_id` and send result. Never guess from role name, directory, or recency. If the connector is missing or the match is uncertain, stop and report undelivered with the reason. Only then, with a verified match, use `send_message_to_thread` with the task ID only and no overrides.
-Queue acceptance and connector acceptance (turn ID) each leave delivery unverified. Report target receipt on a fresh target acknowledgement for this event and execution started only on evidence of actual work.
+Queue acceptance and connector acceptance (turn ID) each leave delivery unverified. Report target receipt for numbered sends only on a matching received record and execution started only on evidence of actual work.
 `ao task reply <task-id> --text "..."` is the owner/worker reply channel, infers the sender from actor and role metadata, and uses the other route. multiline content use `--stdin`.
 Notification delivery, human gates, and pending-notification rules follow `agent-ops`.
 
