@@ -183,7 +183,8 @@ Usage:
   agentops_bd.sh admin stats|config|workers|authority-route [...]
   Task show defaults to a brief summary; add --detail for full history.
   Task list defaults to open tasks; use --limit and --offset for pagination.
-  agentops_bd.sh board
+  agentops_bd.sh board [--compact] [--text|--json] [--since MARKER] [--offset N --snapshot TOKEN]
+  agentops_bd.sh board --detail   full Markdown including closed history
   agentops_bd.sh --readonly <bd-command ...>
   agentops_bd.sh <bd-command ...>
   agentops_bd.sh create|new [--id <issue-id>] [...]
@@ -281,6 +282,14 @@ esac
 if [ "${1:-}" = help ]; then
     print_usage
     exit 0
+fi
+
+# Preserve caller terminal intent across non-interactive SSH.
+if [ "${1:-}" = board ] && [ -t 1 ]; then
+    case " $* " in
+        *" --json "*|*" --text "*|*" --since "*|*" --snapshot "*|*" --detail "*) ;;
+        *" --compact "*) set -- "$@" --text ;;
+    esac
 fi
 
 if [ "$#" -eq 0 ]; then
@@ -746,10 +755,10 @@ EOF
             ;;
         board)
             shift
-            if [ "$#" -gt 0 ]; then
-                exec "$python_cmd" "$repo_root/scripts/agentops_task_view.py" board "$@"
+            if [ "$#" -eq 1 ] && [ "$1" = --detail ]; then
+                exec "$python_cmd" "$repo_root/scripts/tasks_view.py" --stdout
             fi
-            exec "$python_cmd" "$repo_root/scripts/tasks_view.py" --stdout ;;
+            exec "$python_cmd" "$repo_root/scripts/agentops_task_view.py" board "$@" ;;
         claim)
             shift
             issue_id=

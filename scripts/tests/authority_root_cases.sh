@@ -40,7 +40,8 @@ for mode in local remote; do
   if [[ $mode == remote ]]; then flag=--authority; fi
   "$ao" $flag role list | grep rr_probe
   "$ao" $flag task list | grep ao-probe
-  "$ao" $flag board | grep '| ao-probe |'
+  "$ao" $flag board | grep 未关闭
+  "$ao" $flag board --detail | grep '| ao-probe |'
   "$ao" $flag board --snapshot missing --since initial --offset 2 --compact --limit 2 | grep '"restart":true'
   "$ao" $flag board --limit 2 --compact | grep '"items"'
   "$ao" $flag board --offset 0 --since initial | grep '"items"'

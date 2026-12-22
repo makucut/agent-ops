@@ -72,6 +72,7 @@ def card(row, info, last=2):
     return dict(id=item["id"], title=clip(item["title"]), status=item["status"],
                 project=item["project"], roadmap=item["roadmap"], priority=item["priority"],
                 owner=item["owner"], worker=item["worker"], blockers=item["blockers"],
+                blocked_reason=item["reason"] or ("原因待补" if item["status"] == "blocked" else ""),
                 goal=clip(row.get("description")), updated=item["updated"],
                 brief=clip(item["brief"]) if meta.get("brief") or not row.get("description") else "",
                 brief_source=clean(meta.get("brief_source")), brief_at=clean(meta.get("brief_at")),
@@ -139,9 +140,11 @@ def marker_state(token, state=None):
     return token
 
 
-def focus(pairs, offset, limit, read, since, snapshot_id=None):
+def focus(pairs, offset, limit, read, since, snapshot_id=None, browse=False):
     import agentops_route_vault as vault
-    old = marker_state(since)
+    first_page = bool(snapshot_id and snapshot_id.startswith("first-"))
+    old = marker_state(since) if since else {}
+    overview = browse and (not old or first_page)
     notifications = {}
     for job in vault.load().get("role_notifications", {}).values():
         per_role = notifications.setdefault(job["task"], {})
@@ -161,21 +164,44 @@ def focus(pairs, offset, limit, read, since, snapshot_id=None):
         snapshot[key] = {"f": fingerprint}
         if info["status"] == "closed" and (not old or before.get("f") == fingerprint):
             continue
-        if row.get("comment_count") != 0 and (not before or (before.get("f") or [])[:7] != fingerprint[:7]
-                                               or before.get("watch") or row.get("comment_count") is None):
+        changed = (before.get("f") or [])[:7] != fingerprint[:7]
+        if not overview and row.get("comment_count") != 0 and (
+                changed or before.get("watch") or row.get("comment_count") is None):
             fetch.append(key)
     records = details(read, fetch)
-    buckets, maintenance, next_rows = [], [], []
+    buckets, maintenance, next_rows, history = [], [], [], []
+    titles = {row["id"]: clip(row.get("title"), 36) for row, _ in pairs}
     for row, info in pairs:
         key = row["id"]
         before = old.get(key, {})
         after = snapshot[key]
         previous, current = before.get("f"), after["f"]
+        if overview:
+            if info["status"] == "closed":
+                continue
+            item = task(row, info)
+            entry = [item[k] for k in ("id", "roadmap", "priority", "status", "project", "worker")] + [clip(item["title"], 48)]
+            if item["reason"] or info["status"] == "blocked":
+                entry.append("阻塞原因：" + (item["reason"] or "原因待补"))
+            for dep in filter(None, info["blockers"].split(", ")):
+                entry.append("等待 #" + clean(dep) + " " + (titles.get(dep) or "待核"))
+            entry.extend(" ".join(d) for d in current[7:] if d[2] != "received")
+            if item["brief"]:
+                entry.append(clip(item["brief"], 60))
+            stage = {"Now": 0, "Next": 1, "Later": 2}.get(info["roadmap"], 3)
+            urgent = info["status"] == "blocked" or info["priority"] == "P0" or bool(info["blockers"])
+            buckets.append(((not urgent, stage, info["priority"]), entry))
+            continue
         events = list(evidence(records[key])) if key in records else []
         def identity(event):
             return hashlib.sha256(str(event).encode()).hexdigest()[:16]
         seen = before.get("ids", [])
         fresh = [e for e in events if identity(e) not in seen] if old else []
+        if previous and not seen and isinstance(previous[0], int) and isinstance(current[0], int):
+            # A cold page has counts but no comment IDs. Ignore only the known prefix.
+            comments = records.get(key, {}).get("comments") or []
+            if 0 < previous[0] < current[0] == len(comments):
+                fresh = list(evidence({"comments": comments[previous[0]:]}))
         after["ids"] = [identity(e) for e in events] if key in records else seen
         changes = []
         for delivery in current[7:]:
@@ -218,37 +244,62 @@ def focus(pairs, offset, limit, read, since, snapshot_id=None):
         if active and active[0] not in notes:
             notes.append(active[0])
         notes.sort(key=lambda e: e["kind"] not in ("attention", "review"))
+        if info["status"] == "blocked":
+            changes.append("阻塞原因：" + (task(records.get(key, row), info)["reason"] or "原因待补"))
         entry = line(row, info) + changes
         entry.extend([e["kind"], e["ref"], e["at"], e["source"], e["text"], e["next"]] for e in notes[:3])
         if len(notes) > 3:
             entry.append(f"+{len(notes)-3} · --detail")
-        if urgent or notes or changes:
+        if info["status"] == "closed":
+            history.append(entry)
+        elif urgent or notes or changes:
             buckets.append((0 if urgent else 1, entry))
         elif info["roadmap"] == "Now":
             buckets.append((2, entry))
         elif info["roadmap"] == "Next":
             next_rows.append(entry)
     buckets.sort(key=lambda pair: pair[0])
-    entries = [e for _, e in buckets] + next_rows[:3]
+    entries = [e for _, e in buckets] + next_rows[:3] + history
     result = page(entries, offset, limit)
     # Bind the continuation to the original baseline, page boundary and ordered output.
     token = marker_state(None, snapshot)
-    baseline = since if old else "initial"
+    baseline = since if old and not overview else "initial"
 
     def continuation(position):
         data = (baseline, token, position, entries)
-        return hashlib.sha256(repr(data).encode()).hexdigest()[:24]
+        return ("first-" if overview else "") + hashlib.sha256(repr(data).encode()).hexdigest()[:24]
 
     if offset and snapshot_id != continuation(offset):
         result.update(restart=True, reason="snapshot changed or missing; repeat from offset 0",
                       marker=baseline, next_offset=None, reset=True)
     elif result["next_offset"] is not None:
-        result.update(marker=baseline, snapshot=continuation(result["next_offset"]))
+        result.update(marker=token if overview else baseline, snapshot=continuation(result["next_offset"]))
     else:
         result["marker"] = token
-    result.update(reset=result.get("reset", not bool(old)),
+    result.update(reset=result.get("reset", overview or not bool(old)),
                   maintenance=len(maintenance), more_next=max(0, len(next_rows)-3))
     return result
+
+
+def board_text(result, short):
+    from agentops_web_read import STATES
+    if result.get("restart"):
+        return "数据已变化，请从第 1 页重读 · " + result["marker"]
+    heading = "未关闭" if result["reset"] else "本轮变化与重点"
+    lines = [f"{heading} · {result['total']} 项"]
+    for key, stage, priority, status, project, worker, title, *extras in result["items"]:
+        tags = [s for s in (stage, priority) if s != "unset"]
+        fields = [*tags, STATES.get(status, status), key, project or "未分类", worker, title]
+        lines.append((" " if short else " · ").join(fields))
+        for extra in extras:
+            if isinstance(extra, list):
+                extra = " → ".join(filter(None, extra[-2:]))
+            lines.append("  " + clip(extra, 38 if short else 140))
+    if result["next_offset"] is not None:
+        lines.append(f"还有 {result['total'] - result['next_offset']} 项 · --text --offset {result['next_offset']} --snapshot {result['snapshot']}")
+    if result["maintenance"] or result["more_next"]:
+        lines.append(f"维护 {result['maintenance']} 项 · Next 另有 {result['more_next']} 项")
+    return "\n".join(lines)
 
 
 def compact(args, read):
@@ -271,7 +322,10 @@ def compact(args, read):
                 output.append(card(row, lookup.get(key) or next(work_rows([row]))[1], args.last))
         result = output[0] if len(ids) == 1 else output
     elif args.command == "board":
-        result = focus(pairs, args.offset, args.limit, read, args.since, getattr(args, "snapshot", None))
+        result = focus(pairs, args.offset, args.limit, read, args.since, getattr(args, "snapshot", None), browse=True)
+        if getattr(args, "text", False):
+            print(board_text(result, args.compact))
+            return
     else:
         rows = []
         for row, info in pairs:

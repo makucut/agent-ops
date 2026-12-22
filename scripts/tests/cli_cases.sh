@@ -189,7 +189,7 @@ JSON
 
 cat >"$BIN/python" <<SH
 #!/bin/sh
-if [ "\${1:-}" = "$AUTH/scripts/tasks_view.py" ]; then
+if [ "\${1:-}" = "$AUTH/scripts/agentops_task_view.py" ]; then
   printf '%s\n' "\$*" >>"\$FAKE_BOARD_LOG"
   printf '%s\n' "BOARD OUTPUT"
   exit 0
@@ -360,8 +360,8 @@ reset_authority
 RC=$(run_rc auth_env -u AGENTOPS_ACTOR "$AUTH_WRAPPER" board)
 expect_rc 0 "$RC" "authority board works without actor"
 if [ "$(cat "$TMP/output")" = "BOARD OUTPUT" ] &&
-   [ "$(cat "$BOARD_LOG")" = "$AUTH/scripts/tasks_view.py --stdout" ]; then
-  ok "authority board runs tasks_view.py --stdout"
+   [ "$(cat "$BOARD_LOG")" = "$AUTH/scripts/agentops_task_view.py board" ]; then
+  ok "authority board uses the task view"
 else
   fail "authority board routing is incorrect"
 fi

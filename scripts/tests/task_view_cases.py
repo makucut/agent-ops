@@ -118,6 +118,40 @@ class TaskViewCases(unittest.TestCase):
                 self.assertNotEqual(end["marker"], base)
                 self.assertNotIn("ao-3", str(read(end["marker"])["items"]))
 
+    def test_board_cold_read(self):
+        rows = [dict(id=f"ao-{i}", status="closed" if i >= 87 else "open", priority=3,
+                     comment_count=4, title="示例", metadata={"brief": "摘要"}) for i in range(885)]
+        rows[85].update(status="blocked", blocked_reason="缺少授权", priority=0,
+                        dependencies=[{"type": "blocks", "depends_on_id": "ao-86"}])
+        with tempfile.TemporaryDirectory() as home, mock.patch.dict(os.environ, HOME=home), \
+                mock.patch.object(view, "run", return_value=rows) as read, mock.patch("builtins.print") as out:
+            view.main(["board", "--compact", "--json"])
+            result = json.loads(out.call_args.args[0])
+            self.assertEqual(result["total"], 87)
+            self.assertEqual(result["items"][0][0], "ao-85")
+            self.assertNotIn("closed", str(result["items"]))
+            self.assertIn("缺少授权", str(result["items"]))
+            self.assertEqual(read.call_count, 1)
+            view.main(["board", "--text"])
+            self.assertIn("等待 #ao-86", out.call_args.args[0])
+            self.assertIn("未关闭", out.call_args.args[0])
+            self.assertEqual(view.summary(rows[85])["blocked_reason"], "缺少授权")
+            view.main(["show", "ao-85", "--compact"])
+            self.assertEqual(json.loads(out.call_args.args[0])["blocked_reason"], "缺少授权")
+
+    def test_closed_changes_follow_active_changes(self):
+        from agentops_progress import focus, work_rows
+        rows = [dict(id=f"ao-{i}", status="open", comment_count=0) for i in range(20)]
+        with tempfile.TemporaryDirectory() as home, mock.patch.dict(os.environ, HOME=home):
+            base = focus(list(work_rows(rows)), 0, 10, None, None, browse=True)
+            for row in rows[:-1]:
+                row["status"] = "closed"
+            rows[-1]["status"] = "blocked"
+            delta = focus(list(work_rows(rows)), 0, 1, None, base["marker"], browse=True)
+            self.assertEqual(delta["items"][0][0], "ao-19")
+            self.assertEqual(delta["next_offset"], 1)
+            self.assertEqual(delta["total"], 20)
+
     def setUp(self):
         self.rows = [
             {"id": "ao-open-1", "title": "Open 1", "status": "open", "updated_at": "2026-01-02", "metadata": {"project": "demo"}},

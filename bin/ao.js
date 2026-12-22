@@ -44,7 +44,7 @@ function helpProgram() {
   program.command('project').description('project registry and project messages');
   program.command('web').description('web service and access maintenance');
   program.command('executor').description('launch Claude in auto mode');
-  program.command('board').description('full board or --compact [--since MARKER] [--offset N]');
+  program.command('board').description('open work [--compact] [--text|--json] [--since MARKER] [--offset N --snapshot TOKEN]; --detail for Markdown history');
   program.command('stats').description('route statistics or --brief [--project NAME] [--json] for task counts');
   program.command('admin').description('authority and worker administration');
   return program;
