@@ -33,6 +33,7 @@ while [ -L "$script_path" ]; do
     esac
 done
 script_dir=$(CDPATH='' cd -- "$(dirname -- "$script_path")" && pwd)
+script_path="$script_dir/${script_path##*/}"
 repo_root=$(CDPATH='' cd -- "$script_dir/.." && pwd)
 conf=${AGENTOPS_CONFIG:-}
 if [ -z "$conf" ]; then
@@ -43,6 +44,7 @@ if [ -z "$conf" ]; then
     fi
 fi
 role=
+unset authority_root
 ssh_host=
 remote_repo=
 python_cmd=${AGENTOPS_PYTHON_BIN:-python3}
@@ -71,6 +73,7 @@ if [ -r "$conf" ]; then
         value=$(printf '%s' "$value" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')
         case "$key" in
             role) role=$value ;;
+            authority_root) authority_root=$value ;;
             ssh_host) ssh_host=$value ;;
             remote_repo) remote_repo=$value ;;
         esac
@@ -131,6 +134,33 @@ if [ "${1:-}" = --authority ]; then
         exit 69
     fi
     shift
+    # The digest probes this entry even for state-only operations.
+    if [ "$#" -eq 1 ] && [ "$1" = role ]; then
+        authority_root=${authority_root-$repo_root}
+    fi
+fi
+
+# Keep package code separate from the existing authority workspace.
+unset AGENTOPS_DATA_ROOT
+if [ "${AGENTOPS_AUTHORITY_ROOT+set}" = set ]; then
+    authority_root=$AGENTOPS_AUTHORITY_ROOT
+fi
+if [ "$role" = authority ] && [ "${authority_root+set}" = set ]; then
+    case "$authority_root" in
+        /*) ;;
+        '~/'*) authority_root="$HOME/${authority_root#??}" ;;
+        *) echo "Agent Ops: authority_root requires an absolute or ~/ path" >&2; exit 69 ;;
+    esac
+    if [ ! -d "$authority_root/.beads" ]; then
+        echo "Agent Ops: authority_root has no .beads directory: $authority_root" >&2
+        exit 69
+    fi
+    export AGENTOPS_DATA_ROOT="$authority_root"
+    export PYTHONDONTWRITEBYTECODE=1
+    case "$conf" in
+        /*|'') ;;
+        *) export AGENTOPS_CONFIG="$PWD/$conf" ;;
+    esac
 fi
 
 if [ "$#" -eq 1 ] && [ "$1" = role ]; then
@@ -179,7 +209,7 @@ Usage:
   agentops_bd.sh web serve|connect|status|board|claim|comment [...]
   agentops_bd.sh wait-human <issue-id> --gate <name>
   agentops_bd.sh decide <issue-id> --decision approve|reject|pause [--scope <name>]
-  agentops_bd.sh stats
+  agentops_bd.sh stats [--brief [--project NAME] [--json]]
   agentops_bd.sh release <issue-id> --reason <reason>
   agentops_bd.sh heartbeat-safe <issue-id>
   agentops_bd.sh handoff-check <issue-id>
@@ -433,6 +463,9 @@ dispatch_has_parent() {
 case "$1" in
     brief)
         shift
+        if [ "$role" = authority ]; then
+            export AGENTOPS_AO_BIN="${AGENTOPS_AO_BIN:-$repo_root/scripts/agentops_bd.sh}"
+        fi
         exec "$python_cmd" "$repo_root/scripts/agentops_brief.py" "$@"
         ;;
     authority-route)
@@ -473,10 +506,14 @@ esac
 
 case "$1" in
     wait-human|decide|stats)
-        command=$1
-        shift
-        exec "$python_cmd" "$repo_root/scripts/agentops_notify.py" "$command" \
-            --ao "$script_path" "$@"
+        case "$* " in
+            stats*" --brief "*) ;; # Aggregate on the authority.
+            *)
+                command=$1
+                shift
+                exec "$python_cmd" "$repo_root/scripts/agentops_notify.py" "$command" \
+                    --ao "$script_path" "$@" ;;
+        esac
         ;;
 esac
 
@@ -502,7 +539,7 @@ extract_child_id() {
 }
 
 if [ "$role" = authority ] || [ "$role" = worker ]; then
-    cd "$repo_root" || exit 1
+    cd "${AGENTOPS_DATA_ROOT:-$repo_root}" || exit 1
     if [ ! -d .beads ]; then
         echo "Agent Ops: no .beads directory in the authority checkout" >&2
         exit 69
@@ -512,9 +549,12 @@ if [ "$role" = authority ] || [ "$role" = worker ]; then
     bd_cmd=${AGENTOPS_BD_BIN:-bd}
     export AGENTOPS_BD_BIN="$bd_cmd"
     case "$1" in
+        stats) shift; exec "$python_cmd" "$repo_root/scripts/agentops_work.py" "$@" ;;
         task)
             shift
             case "${1:-}" in
+                delivery|ack|resume-delivery)
+                    exec "$python_cmd" "$repo_root/scripts/agentops_role_routes.py" "$@" ;;
                 show|list)
                     command=$1
                     shift
@@ -551,6 +591,9 @@ if [ "$role" = authority ] || [ "$role" = worker ]; then
                                 fi
                                 comment_text=$2
                                 shift 2
+                                if [ "$#" -eq 1 ] && [ "$1" = --force ]; then
+                                    exec "$script_path" comment "$issue_id" "$comment_text" --force
+                                fi
                                 if [ "$#" -ne 0 ]; then
                                     echo "Agent Ops: task comment received unexpected arguments" >&2
                                     exit 2
@@ -576,7 +619,8 @@ if [ "$role" = authority ] || [ "$role" = worker ]; then
                             fi
                             exec "$script_path" close "$@"
                             ;;
-                        send|bind) exec "$script_path" role-route "$command" "$@" ;;
+                        send) exec "$script_path" role-route send --background "$@" ;;
+                        bind) exec "$script_path" role-route "$command" "$@" ;;
                         heartbeat) exec "$script_path" heartbeat-safe "$@" ;;
                         notify) exec "$script_path" notify "$@" ;;
                     esac
@@ -593,12 +637,15 @@ Commands:
   comment      write a task comment
   reply        reply between the owner and worker routes
   send         record --text as board explanation and wake a role; target receives only the task ID
+  delivery     read notification states [--notification ID] [--to ROLE]
+  ack          acknowledge a received task --to ROLE [--notification ID] with the session on stdin
+  resume-delivery  reconcile a notification --notification ID
   bind         update project and role metadata
   close        close a task with a reason
   heartbeat    refresh the current task lease
 
 Examples:
-  ao task send <task-id> --text "please review"
+  ao task send <task-id> --text "please review" [--idempotency-key KEY]
   ao task reply <task-id> --text "work is complete"
 EOF
                     exit 0
@@ -657,7 +704,7 @@ EOF
             ;;
         route-vault)
             shift
-            exec "$python_cmd" scripts/agentops_route_vault.py "$@"
+            exec "$python_cmd" "$repo_root/scripts/agentops_route_vault.py" "$@"
             ;;
         role-route)
             shift
@@ -686,24 +733,23 @@ EOF
         show|list|children)
             read_command=$1
             shift
-            AGENTOPS_BD_BIN="$bd_cmd" exec "$python_cmd" scripts/agentops_show.py "$read_command" "$@"
+            AGENTOPS_BD_BIN="$bd_cmd" exec "$python_cmd" "$repo_root/scripts/agentops_show.py" "$read_command" "$@"
             ;;
         --readonly)
             if [ "${2:-}" = show ] || [ "${2:-}" = list ] || [ "${2:-}" = children ]; then
                 read_command=$2
                 shift 2
-                AGENTOPS_BD_BIN="$bd_cmd" exec "$python_cmd" scripts/agentops_show.py "$read_command" "$@"
+                AGENTOPS_BD_BIN="$bd_cmd" exec "$python_cmd" "$repo_root/scripts/agentops_show.py" "$read_command" "$@"
             else
                 exec "$bd_cmd" "$@"
             fi
             ;;
         board)
             shift
-            if [ "$#" -ne 0 ]; then
-                print_usage >&2
-                exit 2
+            if [ "$#" -gt 0 ]; then
+                exec "$python_cmd" "$repo_root/scripts/agentops_task_view.py" board "$@"
             fi
-            exec "$python_cmd" scripts/tasks_view.py --stdout ;;
+            exec "$python_cmd" "$repo_root/scripts/tasks_view.py" --stdout ;;
         claim)
             shift
             issue_id=
@@ -941,7 +987,7 @@ print(data.get("status") or "")
             exit 0 ;;
         heartbeat-safe)
             shift
-            exec /bin/sh scripts/agentops_heartbeat.sh "$@" ;;
+            exec /bin/sh "$repo_root/scripts/agentops_heartbeat.sh" "$@" ;;
         handoff-check|handoff-close|handoff-inherit)
             gate=$1
             shift
@@ -961,6 +1007,11 @@ print(data.get("status") or "")
                     --force) comment_force=1 ;;
                 esac
             done
+            if [ "$#" -eq 3 ] && [ "$3" != --stdin ] && [ "$3" != --force ]; then
+                printf '%s' "$3" | "$python_cmd" "$repo_root/scripts/handoff_submit_check.py" >&2 || true
+            elif [ "$#" -eq 4 ] && [ "$4" = --force ] && [ "$3" != --stdin ]; then
+                exec "$bd_cmd" --actor "$actor" comment "$issue_id" "$3"
+            fi
             if [ "$comment_stdin" -eq 1 ] && [ -n "$issue_id" ]; then
                 comment_file=$(mktemp "${TMPDIR:-/tmp}/agentops-comment.XXXXXX")
                 trap 'rm -f "$comment_file"' EXIT HUP INT TERM

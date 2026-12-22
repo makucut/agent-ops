@@ -10,7 +10,7 @@ import re
 import subprocess
 import sys
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ROOT = os.environ.get("AGENTOPS_DATA_ROOT") or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BD = os.environ.get("AGENTOPS_BD_BIN", "bd")
 SESSION_KEYS = {"coordinator_session", "worker_session", "reviewer_session", "session", "session_id"}
 
@@ -25,7 +25,7 @@ def sanitize(value):
     return value
 
 
-def run(arguments):
+def run(arguments, strict=False):
     process = subprocess.run([BD, *arguments], cwd=ROOT, capture_output=True, text=True, check=False)
     if process.returncode != 0:
         sys.stderr.write(process.stderr or process.stdout)
@@ -33,6 +33,8 @@ def run(arguments):
     try:
         return json.loads(process.stdout)
     except ValueError:
+        if strict:
+            raise SystemExit("compact: invalid storage response")
         sys.stdout.write(process.stdout)
         return None
 
@@ -105,19 +107,44 @@ def main(argv=None):
     parser = argparse.ArgumentParser(prog="ao task")
     commands = parser.add_subparsers(dest="command", required=True)
     show = commands.add_parser("show", help="show a task summary")
-    show.add_argument("task")
+    show.add_argument("task", nargs="+")
+    show.add_argument("--last", type=int)
+    show.add_argument("--evidence")
     show.add_argument("--detail", action="store_true")
     show.set_defaults(handler=command_show)
     listing = commands.add_parser("list", help="list open tasks")
-    listing.add_argument("--status", default="open")
+    listing.add_argument("--status")
     listing.add_argument("--project")
     listing.add_argument("--role", help="filter by work role/scope")
-    listing.add_argument("--limit", type=int, default=50)
+    listing.add_argument("--limit", type=int)
     listing.add_argument("--offset", type=int, default=0)
     listing.set_defaults(handler=command_list)
+    board = commands.add_parser("board", allow_abbrev=False)
+    board.add_argument("--since")
+    board.add_argument("--snapshot", help="continuation from the previous board page")
+    board.add_argument("--limit", type=int)
+    board.add_argument("--offset", type=int, default=0)
+    for command in (listing, show, board):
+        command.add_argument("--compact", action="store_true")
     args = parser.parse_args(argv)
-    if args.command == "list" and (args.limit < 1 or args.limit > 200 or args.offset < 0):
-        parser.error("limit must be 1..200 and offset must be non-negative")
+    if args.command == "show":
+        args.compact |= args.last is not None or bool(args.evidence) or len(args.task) > 1
+        if args.compact and args.detail:
+            parser.error("use --detail for a single full task")
+        args.last = 2 if args.last is None else args.last
+        if len(args.task) > 10 or not 0 <= args.last <= 20:
+            parser.error("at most ten tasks and 0..20 comments")
+        if not args.compact:
+            args.task = args.task[0]
+    else:
+        args.limit = args.limit if args.limit is not None else (10 if args.compact else 50)
+        if not 1 <= args.limit <= 200 or args.offset < 0:
+            parser.error("limit must be 1..200 and offset must be non-negative")
+        if args.command == "list":
+            args.status = args.status if args.status is not None else ("unclosed" if args.compact else "open")
+    if args.compact or args.command == "board":
+        from agentops_progress import compact
+        return compact(args, lambda argv: run(argv, strict=True))
     return args.handler(args) or 0
 
 

@@ -20,12 +20,15 @@ function helpProgram() {
   const task = program.command('task').description('Beads-backed task operations');
   for (const [name, description] of [
     ['create <title>', 'create a task with optional project and role metadata'],
-    ['list', 'list tasks, defaulting to open with pagination'],
-    ['show <task-id>', 'show a brief or --detail task view'],
+    ['list', 'list open tasks; --compact lists ten unclosed tasks'],
+    ['show <task-id>', '--compact [--last N | --evidence ID], batch IDs or --detail'],
     ['claim <task-id>', 'claim or take over the current worker assignment'],
     ['comment <task-id>', 'write Beads evidence'],
     ['reply <task-id>', 'reply between owner and worker routes'],
-    ['send <task-id>', 'write a comment and deliver through a role route'],
+    ['send <task-id>', 'queue one role notification [--idempotency-key KEY]'],
+    ['delivery <task-id>', 'inspect notification states [--notification ID] [--to ROLE]'],
+    ['ack <task-id>', 'confirm receipt --to ROLE [--notification ID], session on stdin'],
+    ['resume-delivery <task-id>', 'reconcile one interrupted job --notification ID'],
     ['bind <task-id>', 'update project and role metadata'],
     ['close <task-id>', 'close a task with --reason'],
     ['heartbeat <task-id>', 'refresh a task heartbeat'],
@@ -41,6 +44,8 @@ function helpProgram() {
   program.command('project').description('project registry and project messages');
   program.command('web').description('web service and access maintenance');
   program.command('executor').description('launch Claude in auto mode');
+  program.command('board').description('full board or --compact [--since MARKER] [--offset N]');
+  program.command('stats').description('route statistics or --brief [--project NAME] [--json] for task counts');
   program.command('admin').description('authority and worker administration');
   return program;
 }

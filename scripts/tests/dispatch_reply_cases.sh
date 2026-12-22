@@ -7,6 +7,7 @@ WRAPPER="$ROOT/scripts/agentops_bd.sh"
 HELPER="$ROOT/scripts/agentops_workers.py"
 REAL_PYTHON=$(command -v python3)
 TMP=$(mktemp -d "${TMPDIR:-/tmp}/agentops-dispatch.XXXXXX")
+TMP=$(cd "$TMP" && pwd)
 BIN="$TMP/bin"
 AUTH="$TMP/authority"
 PASS=0
@@ -98,7 +99,7 @@ chmod +x "$BIN/bd"
 
 cat >"$BIN/python" <<FAKE_PYTHON_EOF
 #!/bin/sh
-if [ "\${1:-}" = scripts/tasks_view.py ]; then
+if [ "\${1:-}" = "$AUTH/scripts/tasks_view.py" ]; then
   exit 0
 fi
 exec "$REAL_PYTHON" "\$@"

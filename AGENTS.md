@@ -26,6 +26,16 @@ style, decision boundaries, delegation preference, and explicit non-goals.
 Keep `SOUL.md` as the single non-technical agreement; do not copy its contents
 into every Markdown file.
 
+## Human task board
+
+The web board is for the human owner. Make every project and task browsable,
+including unclassified work and closed history. Never split projects into
+public and private lists or require registration, a main task or `web_access`
+for display. Project names and labels only organize and filter work.
+Show status, owner, worker, brief and discussion in readable pages without
+requiring JSON or CLI access. If requested later, protect the whole site
+with Basic Auth. Keep secrets out of task records.
+
 ## Repository structure
 
 | Path | Purpose |

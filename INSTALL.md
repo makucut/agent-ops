@@ -1,58 +1,28 @@
 # Install Agent Ops
 
-This is the canonical installation runbook for an AI agent acting with a human.
-Read it completely before proposing commands.
+Read this entire runbook before proposing installation commands to the human.
 
 ## Permission gate
 
-Do not clone, install, initialize a database, change configuration, create
-links, or load background services until the human has approved a concrete plan.
+Even a general installation request requires approval of a concrete plan. For an information-only request, explain the steps without running them.
 
-Before asking for approval:
+1. Ask one question at a time to establish the role, machine layout, checkout path and SSH target.
+2. Show the exact commands, affected files, services, packages, database changes and rollback steps for each durable change.
+3. Wait for an explicit answer such as "yes, run those commands."
 
-1. Ask one question at a time until the role, machine layout, checkout path,
-   and SSH target are known.
-2. Run no installation command yet.
-3. Show the exact commands you intend to run.
-4. List the files, services, package installs, and database changes involved.
-5. Explain how to undo each durable change.
-6. Wait for an explicit answer such as "yes, run those commands."
-
-If the human only asks what installation would do, answer without executing it.
-A general request to "install Agent Ops" still requires the concrete plan and
-approval described above.
-
-Never ask for an npm token, SSH private key, password, cookie, or other secret in
-chat. Use an existing authenticated tool or stop and ask the human to complete
-the credential step.
+Until approval, do not clone, install, initialize a database, edit configuration, create links or load services.
+Never request secrets in chat. Use authenticated tools or ask the human to complete the credential step.
 
 ## What the README already installed
 
-The README command installs the Agent Ops skills. This runbook installs the
-`ao` command, machine-local configuration, optional local task authority, and
-the selected role skill links.
-
-If the skills are missing, ask for permission before running:
-
-```sh
-npx skills add makucut/agent-ops
-```
+The README installs skills. This runbook adds the `ao` command, local configuration, optional authority and selected role skill links.
+If skills are missing, obtain permission before running `npx skills add makucut/agent-ops`.
 
 ## 1. Choose the machine layout
 
-Ask:
-
-> Will this run on one machine, or across several machines?
-
-For one machine, this host is the authority and uses one local database.
-
-For several machines, ask:
-
-> Is this machine the authority that owns the shared task database, or a client
-> that reaches the authority through SSH?
-
-An authority is responsible for the `.beads` database, maintenance jobs, and
-all clients. A client has no local task database.
+Ask whether Agent Ops will run on one machine or several.
+A single machine is the authority. For multiple machines, ask whether this host is the authority or an SSH client.
+The authority owns the shared `.beads` database and maintenance jobs for all clients. Clients have no local task database.
 
 Ask separately which skills the human needs:
 
@@ -73,6 +43,26 @@ cd <checkout>
 ```
 
 Do not clone into a directory that already contains user files.
+
+### Use an existing authority with the npm CLI
+
+Keep the existing checkout, database symlink, service account and launcher backup.
+For the authority account, set these lines in ~/.config/agent-ops/agentops.conf:
+
+```ini
+role=authority
+authority_root=~/agent-ops-public
+```
+
+- `AGENTOPS_CONFIG` selects the file. Otherwise the user file takes precedence over the program’s `config/agentops.conf`.
+- `AGENTOPS_ROLE` overrides `role`. Without either, legacy checkout detection applies.
+- Authority data lookup uses `AGENTOPS_AUTHORITY_ROOT`, then `authority_root`, then the program checkout.
+- Use an absolute path or `~/` with literal spaces and no quotes. Empty, relative or missing roots and missing `.beads` fail without fallback or initialization.
+- Scripts and dependencies stay with the program. The route vault and digest state retain their defaults under `~/.local/state/agent-ops`.
+
+Keep client `remote_repo` pointing to a checkout with the wrapper and digest scripts.
+Compare `ao role list`, `ao task list`, `ao board` and digest `status` before and after upgrading.
+Restore the saved launcher and configuration to roll back.
 
 ## 3. Check prerequisites
 

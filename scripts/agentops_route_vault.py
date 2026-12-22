@@ -124,6 +124,7 @@ def write(value):
             json.dump(value, handle, ensure_ascii=True, indent=2, sort_keys=True)
             handle.write("\n")
             handle.flush()
+            os.fsync(handle.fileno())
             os.chmod(temporary, 0o600)
         os.replace(temporary, path)
     except OSError as exc:
