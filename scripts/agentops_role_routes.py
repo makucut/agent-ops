@@ -354,6 +354,8 @@ def command_list(args):
 def parser():
     root = argparse.ArgumentParser(prog="ao role")
     commands = root.add_subparsers(dest="command", required=True)
+    from agentops_delivery import add_commands
+    add_commands(commands)
 
     declare = commands.add_parser(
         "declare", help="declaratively register the current contact; latest declaration wins"

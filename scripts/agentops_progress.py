@@ -141,7 +141,14 @@ def marker_state(token, state=None):
 
 def focus(pairs, offset, limit, read, since, snapshot_id=None):
     import time
+    import agentops_route_vault as vault
     old = marker_state(since)
+    notifications = {}
+    for job in vault.load().get("role_notifications", {}).values():
+        per_role = notifications.setdefault(job["task"], {})
+        role = job["to_role"]
+        if role not in per_role or job["start"] > per_role[role]["start"]:
+            per_role[role] = job
     snapshot, fetch = {}, []
     for row, info in pairs:
         key = row["id"]
@@ -149,11 +156,13 @@ def focus(pairs, offset, limit, read, since, snapshot_id=None):
         fingerprint = [row.get("comment_count"), row.get("updated_at"), info["status"],
                        info["priority"], info["roadmap"], bool(info["blockers"]),
                        clip(meta.get("workerRole") or row.get("assignee"))]
+        for role, job in sorted(notifications.get(key, {}).items()):
+            fingerprint.append([role, job["notification_id"], job["status"]])
         before = old.get(key, {})
         snapshot[key] = {"f": fingerprint}
         if info["status"] == "closed" and (not old or before.get("f") == fingerprint):
             continue
-        if row.get("comment_count") != 0 and (not before or before.get("f") != fingerprint
+        if row.get("comment_count") != 0 and (not before or (before.get("f") or [])[:7] != fingerprint[:7]
                                                or before.get("watch") or row.get("comment_count") is None):
             fetch.append(key)
     records = details(read, fetch)
@@ -170,6 +179,9 @@ def focus(pairs, offset, limit, read, since, snapshot_id=None):
         fresh = [e for e in events if identity(e) not in seen] if old else []
         after["ids"] = [identity(e) for e in events] if key in records else seen
         changes = []
+        for delivery in current[7:]:
+            if delivery[2] != "received" or (previous and delivery not in previous[7:]):
+                changes.append(" ".join(delivery))
         if previous:
             for col, value, label in ((2, "closed", "关闭"), (2, "deferred", "暂缓"),
                                       (3, "P0", "升 P0"), (4, "Now", "进入 Now")):

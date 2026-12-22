@@ -164,5 +164,77 @@ class JobCases(unittest.TestCase):
 ORIGINAL_SPAWN = jobs.spawn
 
 
+class PackagedCases(unittest.TestCase):
+    def test_detached_client_and_exact_ack(self):
+        import time
+        with tempfile.TemporaryDirectory() as folder:
+            base = Path(folder)
+            (base / ".beads").mkdir()
+            store = base / "storage"
+            store.write_text("""#!/bin/sh
+case "$1" in
+show) echo '{"id":"ao-test","status":"open"}' ;;
+comment) cat >> "$HOME/comments" ;;
+*) exit 99 ;;
+esac
+""")
+            client = base / "client"
+            client.write_text("""#!/bin/sh
+set -eu
+test "$5" = ao-test
+echo "$5" >> "$HOME/inbox"
+for i in 1 2 3 4 5 6 7 8 9 10; do
+  test ! -f "$HOME/release" || break
+  sleep 1
+done
+echo done > "$HOME/finished"
+""")
+            for executable in (store, client):
+                executable.chmod(0o755)
+            env = dict(HOME=folder, PATH=os.environ["PATH"], AGENTOPS_ROLE="authority",
+                       AGENTOPS_AUTHORITY_ROOT=folder, AGENTOPS_BD_BIN=str(store),
+                       AGENTOPS_CODEX_BIN=str(client), AGENTOPS_ACTOR="test",
+                       AGENTOPS_MACHINE="fixture", AGENTOPS_CONFIG=str(base / "config"),
+                       PYTHONDONTWRITEBYTECODE="1")
+            ao = Path(__file__).resolve().parents[2] / "bin/ao.js"
+            def call(*args, stdin="", fail=False):
+                result = subprocess.run([str(ao), *args], text=True, capture_output=True,
+                                        input=stdin, env=env, cwd=folder, timeout=6)
+                self.assertEqual(result.returncode != 0, fail, result.stderr)
+                self.assertNotIn("synthetic-private", result.stdout + result.stderr)
+                return None if fail else json.loads(result.stdout)
+
+            def wait_for(name):
+                for _ in range(60):
+                    if (base / name).exists():
+                        return
+                    time.sleep(.05)
+                self.fail(name)
+
+            call("role", "declare", "qa", "--machine", "fixture", "--client", "codex",
+                 "--session", "synthetic-private")
+            args = ("task", "send", "ao-test", "--to", "qa", "--text", "inspect",
+                    "--idempotency-key", "same")
+            start = time.monotonic()
+            result = call(*args)
+            print("queue ms", round((time.monotonic() - start) * 1000))
+            self.assertEqual(result["status"], "queued")
+            ident = result["notification_id"]
+            wait_for("inbox")
+            self.assertFalse((base / "finished").exists())
+            self.assertTrue(call(*args)["duplicate"])
+            self.assertEqual((base / "comments").read_text().count("inspect"), 1)
+            self.assertEqual((base / "inbox").read_text(), "ao-test\n")
+            ack = ("task", "ack", "ao-test", "--to", "qa", "--notification", ident)
+            call(*ack, stdin="other", fail=True)
+            self.assertEqual(call(*ack, stdin="synthetic-private")["status"], "received")
+            (base / "release").touch()
+            wait_for("finished")
+            events = call("task", "delivery", "ao-test", "--notification", ident)["events"]
+            self.assertEqual(events[-1]["status"], "received")
+            self.assertNotIn("inspect", str(events))
+            print("stages", [e["status"] for e in events])
+
+
 if __name__ == "__main__":
     unittest.main()

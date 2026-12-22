@@ -240,5 +240,33 @@ def resume(task, identifier):
     return report(row)
 
 
+def command(args):
+    if args.operation == "ack":
+        if sys.stdin.isatty():
+            raise vault.VaultError("pipe the receiving session identifier via stdin")
+        routes.emit(acknowledge(args.task, args.to, args.notification, sys.stdin.readline().strip()))
+    elif args.operation == "resume-delivery":
+        return resume(args.task, args.notification)
+    else:
+        rows = find(vault.load(), args.task, args.to, args.notification)
+        if args.notification and not rows:
+            raise vault.VaultError("unknown notification")
+        rows.sort(key=lambda r: r["start"], reverse=True)
+        result = {"total": len(rows), "items": [public(r) for r in rows[:10]]}
+        if args.notification:
+            result["events"] = rows[0]["events"]
+        routes.emit(result)
+
+
+def add_commands(commands):
+    for name in ("delivery", "ack", "resume-delivery"):
+        parser = commands.add_parser(name)
+        parser.add_argument("task")
+        parser.add_argument("--notification", required=name == "resume-delivery")
+        if name != "resume-delivery":
+            parser.add_argument("--to", required=name == "ack")
+        parser.set_defaults(handler=command, operation=name)
+
+
 if __name__ == "__main__":
     work(sys.argv[1])

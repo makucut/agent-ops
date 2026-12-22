@@ -250,7 +250,7 @@ Codex CLI delivery uses `codex queue` for the exact loaded thread and does not f
 For `codex-desktop` after `adapter_not_available`, keep the board comment. Before sending, use `list_threads` and `read_thread` to match the target thread’s own successful declaration using its thread ID to both the current `route_id` from `ao role show <role>` and the send result. Never guess from role name, directory, or recency or publish raw thread IDs.
 If the connector is missing, the route changed, or the binding is uncertain, stop and report undelivered with the reason. Never use `codex queue --resume`. Only after verification call `send_message_to_thread` with the task ID only. Do not pass `model`, `thinking`, or other overrides.
 
-Queue acceptance means queued only. A turn ID shows connector acceptance only. Both remain `delivery_unverified`. Report target receipt only on a fresh acknowledgement or claim from the verified target for this notification. Report execution started only with evidence of work performed, such as a progress update or result.
+Queue acceptance means queued only. A turn ID shows connector acceptance only. Both remain `delivery_unverified`. For numbered sends, report target receipt only on a matching received record. Follow [receipt and recovery](delivery.md). Claims, comments and process exit cannot confirm a notification. Report execution started only with evidence of work performed, such as a progress update or result.
 
 Use `ao wait-human` for a human gate. The human uses ordinary `ao comment` or
 `ao decide`; agents cannot use `ao decide` or notify/reply while waiting.

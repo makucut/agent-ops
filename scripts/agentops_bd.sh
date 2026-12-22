@@ -553,6 +553,8 @@ if [ "$role" = authority ] || [ "$role" = worker ]; then
         task)
             shift
             case "${1:-}" in
+                delivery|ack|resume-delivery)
+                    exec "$python_cmd" "$repo_root/scripts/agentops_role_routes.py" "$@" ;;
                 show|list)
                     command=$1
                     shift
@@ -635,12 +637,15 @@ Commands:
   comment      write a task comment
   reply        reply between the owner and worker routes
   send         record --text as board explanation and wake a role; target receives only the task ID
+  delivery     read notification states [--notification ID] [--to ROLE]
+  ack          acknowledge a received task --to ROLE [--notification ID] with the session on stdin
+  resume-delivery  reconcile a notification --notification ID
   bind         update project and role metadata
   close        close a task with a reason
   heartbeat    refresh the current task lease
 
 Examples:
-  ao task send <task-id> --text "please review"
+  ao task send <task-id> --text "please review" [--idempotency-key KEY]
   ao task reply <task-id> --text "work is complete"
 EOF
                     exit 0

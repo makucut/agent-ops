@@ -28,7 +28,7 @@ The worker is accountable for truthful evidence, not for the owner's closure dec
 ## Worker loop
 
 1. Receive only the task ID.
-2. Inspect it read-only with `show`.
+2. Inspect it read-only with `show`. For numbered notifications, follow the agent-ops delivery guide to acknowledge only an unambiguous receipt from this session when writes are allowed.
 3. Read the latest owner instruction, project scope, allowed paths, and acceptance command.
 4. Claim with the visible worker signature when the scope and intent are clear.
 5. Execute within the allowed paths and project scope, recording safe activity on a long-running step.
@@ -42,7 +42,7 @@ ao task heartbeat ao-subtask
 ao task comment ao-subtask --stdin
 ```
 
-Use the `handoff result` template in `agent-ops`. At minimum, report `task`, `actor`, `status`, `files`, a command containing `rc=`, and concise notes. A successful claim or other task-state change acknowledges an agent-to-agent task ID; a queued message does not.
+Use the `handoff result` template in `agent-ops`. At minimum, report `task`, `actor`, `status`, `files`, a command containing `rc=`, and concise notes. A claim records work ownership. Only a matching acknowledgement confirms a numbered notification.
 
 The executor launches Claude directly with the current local configuration. It
 does not create a profile or choose a model. Provider and model selection remain
