@@ -30,32 +30,9 @@ def fields_from(body: str) -> dict[str, str]:
 
 def advise(messages: list[str]) -> int:
     """Print format diagnostics without claiming acceptance or success."""
-    print("Agent Ops handoff result diagnostic:", file=sys.stderr)
-    for message in messages:
-        print("- %s" % message, file=sys.stderr)
-    print(
-        "Use a fenced block:\n"
-        "```handoff result\n"
-        "task: <issue-id>\n"
-        "actor: <visible-worker>\n"
-        "status: ok\n"
-        "sha: <pure-hash-or-omit>\n"
-        "files: <changed-files>\n"
-        "cmd: <command> | rc=0\n"
-        "notes: <short-result>\n"
-        "```",
-        file=sys.stderr,
-    )
-    print(
-        "The comment will be submitted unchanged; this diagnostic does not "
-        "mark acceptance or success.",
-        file=sys.stderr,
-    )
-    print(
-        "Fix the fields and retry, or use ao task comment <task-id> --stdin "
-        "--force to bypass this advisory.",
-        file=sys.stderr,
-    )
+    print("Agent Ops handoff result diagnostic: " + "; ".join(messages)
+          + ". Submitted unchanged; this does not mark acceptance or success. Use --force to skip.",
+          file=sys.stderr)
     return 0
 
 
@@ -76,7 +53,12 @@ def check(text: str) -> int:
     missing = [field for field in REQUIRED if not fields.get(field, "").strip()]
     if missing:
         messages.append("missing fields: %s" % ", ".join(missing))
-    if fields.get("status", "").lower() != "ok":
+    if fields.get("notes", "").lower() in {"", "-", "todo", "n/a", "无"}:
+        messages.append("state the outcome or blocker in notes")
+    if fields.get("status", "").lower() in ("failed", "blocked"):
+        if not fields.get("next_action"):
+            messages.append("add next_action for the blocker")
+    elif fields.get("status", "").lower() != "ok":
         messages.append("status must be ok for a completed result")
     if "command" in fields and not fields.get("cmd"):
         messages.append("use cmd, not command")

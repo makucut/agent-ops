@@ -119,6 +119,18 @@ class HandoffSubmitCheckCases(unittest.TestCase):
         self.assertEqual(self.calls.read_text(encoding="utf-8"), text)
         self.assertEqual(self.call_count.read_text(encoding="utf-8").strip(), "1")
 
+    def test_text_and_force(self):
+        env = dict(os.environ, AGENTOPS_ROLE="authority", AGENTOPS_ACTOR="probe",
+                   AGENTOPS_BD_BIN=str(self.fake_bd), FAKE_BD_RC="77")
+        for i, flags in enumerate(([], ["--force"]), 1):
+            process = subprocess.run([str(self.repo / "scripts/agentops_bd.sh"), "task", "comment",
+                                      "ao-x", "--text", BARE_NONSTANDARD, *flags],
+                                     env=env, capture_output=True, text=True)
+            self.assertEqual(process.returncode, 77)
+            self.assertEqual(process.stderr.count("diagnostic"), int(not flags))
+            self.assertIn("authority write failed", process.stderr)
+            self.assertEqual(int(self.call_count.read_text()), i)
+
     def test_standard_result_is_forwarded_unchanged_without_diagnostic(self):
         process = self.submit(STANDARD)
         self.assertEqual(process.returncode, 0, process.stderr)

@@ -15,6 +15,18 @@ import agentops_task_view as view
 
 
 class TaskViewCases(unittest.TestCase):
+    def test_projection(self):
+        from agentops_progress import card, work_rows
+        row = dict(id="ao-x", status="open", description="goal", metadata={"brief": "old"},
+                   comments=[dict(id="a", text="handoff dispatch\ngoal: ship", created_at="2026-01-01T23:59:00Z"),
+                             dict(id="b", text="handoff result\nnotes: " + "x" * 200, created_at="2026-01-02T00:00:00Z"),
+                             dict(id="c", text="plain"), dict(id="d", text="heartbeat: ok")])
+        item = card(*next(work_rows([row])))
+        self.assertEqual(item["brief"], "old")
+        self.assertEqual([e["ref"] for e in item["progress"]], ["b", "a"])
+        self.assertTrue(item["progress"][0]["text"].endswith("…"))
+        self.assertEqual(card(*next(work_rows([dict(id="ao-y")])))["progress"], [])
+
     def setUp(self):
         self.rows = [
             {"id": "ao-open-1", "title": "Open 1", "status": "open", "updated_at": "2026-01-02", "metadata": {"project": "demo"}},

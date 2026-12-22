@@ -589,6 +589,9 @@ if [ "$role" = authority ] || [ "$role" = worker ]; then
                                 fi
                                 comment_text=$2
                                 shift 2
+                                if [ "$#" -eq 1 ] && [ "$1" = --force ]; then
+                                    exec "$script_path" comment "$issue_id" "$comment_text" --force
+                                fi
                                 if [ "$#" -ne 0 ]; then
                                     echo "Agent Ops: task comment received unexpected arguments" >&2
                                     exit 2
@@ -999,6 +1002,11 @@ print(data.get("status") or "")
                     --force) comment_force=1 ;;
                 esac
             done
+            if [ "$#" -eq 3 ] && [ "$3" != --stdin ] && [ "$3" != --force ]; then
+                printf '%s' "$3" | "$python_cmd" "$repo_root/scripts/handoff_submit_check.py" >&2 || true
+            elif [ "$#" -eq 4 ] && [ "$4" = --force ] && [ "$3" != --stdin ]; then
+                exec "$bd_cmd" --actor "$actor" comment "$issue_id" "$3"
+            fi
             if [ "$comment_stdin" -eq 1 ] && [ -n "$issue_id" ]; then
                 comment_file=$(mktemp "${TMPDIR:-/tmp}/agentops-comment.XXXXXX")
                 trap 'rm -f "$comment_file"' EXIT HUP INT TERM
