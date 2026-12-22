@@ -21,6 +21,64 @@ from agentops_web_http import make_handler
 from agentops_web_read import ReadApplication
 
 
+class HumanBoardCases(unittest.TestCase):
+    def setUp(self):
+        self.rows = [
+            {"id": f"ao-{i}", "title": f"任务 {i}", "status": status,
+             "metadata": {"project": "Agent Ops" if i % 2 else "agent-ops"}}
+            for i, status in enumerate(["open", "in_progress", "blocked", "deferred", "closed"] * 14)
+        ]
+        self.rows += [{"id": "ao-other", "title": "未归类任务", "labels": ["agent-ops"]},
+                      {"id": "ao-cn", "title": "校对", "description": "正文简述", "status": "closed",
+                       "metadata": {"project": "文档", "ownerRole": "pm", "worker": "editor",
+                                    "owner": "fallback", "web_slug": "docs"}}]
+        self.app = ReadApplication(self)
+
+    def list_issues(self):
+        return self.rows
+
+    def comments(self, task):
+        return [{"text": "讨论 <script> token=hidden ses_abcdef123456 api_key: secret123"}]
+
+    def page(self, url):
+        response = self.app.handle("GET", url, {}, b"")
+        self.assertEqual(response.status, 200)
+        return response.body.decode()
+
+    def test_counts_and_filters(self):
+        home = self.page("/")
+        self.assertIn("全部工作 · 72", home)
+        self.assertEqual(home.count('class="task"'), 30)
+        project = self.page("/p/agent-ops?status=closed")
+        self.assertIn("Agent Ops · 70", project)
+        for label in ("待办", "进行中", "阻塞", "暂缓", "已关闭"):
+            self.assertIn(label + " 14", project)
+        self.assertEqual(project.count('class="task"'), 14)
+        self.assertEqual(self.page("/p/Agent%20Ops?page=3").count('class="task"'), 10)
+        self.assertIn("清除筛选", project)
+        self.assertIn("未指定", self.page("/p/~"))
+        self.assertIn("未归类任务", self.page("/p/~"))
+
+    def test_card_fields_and_global_totals(self):
+        self.rows[0].update(created_at="2026-12-01T00:00:00Z", updated_at="2026-12-01T10:00:00+08:00")
+        self.rows[0]["metadata"].update(brief="优先摘要", workerRole="qa", worker="hidden-agent")
+        page = self.page("/?q=优先摘要")
+        for part in ("已关闭 15", "未知 1", "优先摘要", "执行 · qa", "08:00 +08:00", "10:00 +08:00"):
+            self.assertIn(part, page)
+        self.assertNotIn("hidden-agent", page)
+        self.assertEqual(page.count('class="task"'), 1)
+        self.assertIn("已关闭 1", self.page("/p/docs"))
+
+    def test_detail_and_redaction(self):
+        page = self.page("/p/docs/tasks/ao-cn")
+        for value in ("正文简述", "pm", "editor", "讨论", "&lt;script&gt;"):
+            self.assertIn(value, page)
+        for value in ("fallback", "hidden", "ses_abcdef", "secret123"):
+            self.assertNotIn(value, page)
+        self.assertIn("校对", self.page("/p/%E6%96%87%E6%A1%A3"))
+        self.assertEqual(self.app.handle("POST", "/", {}, b"").status, 405)
+
+
 class WebHttpCases(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()

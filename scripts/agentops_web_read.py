@@ -2,24 +2,32 @@
 """Read-only HTML application served on port 8787."""
 
 import html
-import os
-from urllib.parse import parse_qs, quote, unquote, urlsplit
+import re
+from collections import Counter
+from datetime import datetime, timedelta, timezone
+from urllib.parse import parse_qs, quote, unquote, urlencode, urlsplit
 
 import agentops_web
 from agentops_web_http import WebResponse
 
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 STYLE = """
-:root { color-scheme: light dark; font-family: ui-sans-serif, system-ui, sans-serif; }
-body { max-width: 72rem; margin: 0 auto; padding: 2rem; line-height: 1.55; }
-header { border-bottom: 1px solid #8884; margin-bottom: 2rem; }
-nav a, .task a { margin-right: 1rem; }
-.task, .project, .comment { border: 1px solid #8884; border-radius: .6rem; padding: 1rem; margin: 1rem 0; }
-.meta { color: #777; font-size: .9rem; }
-.label { display: inline-block; border: 1px solid #8886; border-radius: 99rem; padding: .1rem .5rem; margin: .1rem; }
-input, select { padding: .45rem; margin-right: .5rem; }
-code { overflow-wrap: anywhere; }
+body { max-width:68rem; margin:auto; padding:1.2rem; font:16px/1.6 system-ui,sans-serif; color:#203348; background:#f4f7fa; overflow-wrap:anywhere }
+a,b { color:#09675f; text-decoration:none }
+a:hover { text-decoration:underline }
+h1 { font-size:1.65rem }
+h2 { margin:.3rem 0; font-size:1.15rem }
+p { margin:.55rem 0 }
+.projects { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,25rem),1fr)); gap:.6rem }
+article,.projects a { background:white; border:1px solid #d7e0e8; border-radius:.65rem; padding:.9rem 1.1rem }
+.projects [aria-current=page] { background:#e2f5ef; border-color:#168475 }
+small,.meta { display:block; color:#526578; font-size:.85rem }
+article,form { margin:.85rem 0 }
+form { display:flex; gap:.6rem; align-items:center; flex-wrap:wrap }
+input,select,button { font:inherit; border-radius:.4rem; padding:.5rem; border:1px solid #adbbc6; min-width:0 }
+button { background:#09675f; color:white; padding-inline:1rem }
+.meta time { display:inline-block }
+.comment p { white-space:pre-wrap }
 """.strip()
 
 
@@ -29,7 +37,7 @@ def escape(value):
 
 def layout(title, body):
     return """<!doctype html>
-<html lang="en">
+<html lang="zh-CN">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -37,7 +45,7 @@ def layout(title, body):
 <style>%s</style>
 </head>
 <body>
-<header><nav><a href="/">Agent Ops task board</a></nav></header>
+<header><nav><a href="/">Agent Ops · 工作看板</a></nav></header>
 <main>%s</main>
 </body>
 </html>
@@ -61,134 +69,131 @@ def response_html(status, title, body, extra_headers=None):
     )
 
 
-def labels_html(labels):
-    return "".join(
-        '<span class="label">%s</span>' % escape(label) for label in labels or []
-    )
+STATES = {"open": "待办", "in_progress": "进行中", "blocked": "阻塞", "deferred": "暂缓", "closed": "已关闭"}
+PAGE = 30
+SENSITIVE = re.compile(
+    r"(?i)-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)"
+    r"|\b(?:[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}|(?:ses|rt|rr|nt|sk|ghp|github_pat|xox[baprs])[_-][\w.-]+)"
+    r"|(?:session(?:[_-]?id)?|cookie|authorization|thread[_-]?id|token|password|secret|api[_-]?key|handoff[_-]?code)"
+    r"""["']?\s*[:=]\s*["']?(?:(?:bearer|basic)\s+)?[^\s,"']+|(?:bearer|basic)\s+[\w+/=.-]+"""
+)
 
 
-def project_picker(projects):
-    if not projects:
-        content = "<p>No projects have been published.</p>"
-    else:
-        content = "".join(
-            (
-                '<article class="project"><h2><a href="/p/%s">%s</a></h2>'
-                '<p>%s</p><p class="meta">Project: <code>%s</code></p></article>'
-            )
-            % (
-                escape(project["slug"]),
-                escape(project["title"]),
-                escape(project["summary"]),
-                escape(project["project"]),
-            )
-            for project in projects
-        )
-    return response_html(
-        200,
-        "Projects",
-        "<h1>Published projects</h1>%s" % content,
-    )
+def clean(value):
+    return SENSITIVE.sub("[已隐藏]", agentops_web.text(value))
 
 
-def task_cards(tasks):
-    if not tasks:
-        return "<p>No matching public tasks.</p>"
-    cards = []
-    for task in tasks:
-        cards.append(
-            (
-                '<article class="task"><h2><a href="%s">%s</a></h2>'
-                '<p>%s</p><p class="meta">%s · %s · updated %s</p>'
-                "<p>%s</p></article>"
-            )
-            % (
-                escape(urlsplit(task["links"]["web"]).path),
-                escape(task["title"]),
-                escape(task["external_summary"]),
-                escape(task["kind"]),
-                escape(task["status"]),
-                escape(task["updated_at"]),
-                labels_html(task["labels"]),
-            )
-        )
-    return "".join(cards)
+def stamp(value):
+    try:
+        dt = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except ValueError:
+        return "未记录"
+    if not dt.tzinfo:
+        return dt.strftime("%Y-%m-%d %H:%M") + " 时区未知"
+    return dt.astimezone(timezone(timedelta(hours=8))).strftime("%Y-%m-%d %H:%M +08:00")
 
 
-def project_page(project, issues, query="", status=""):
-    tasks = [
-        agentops_web.public_task(project, issue)
-        for issue in agentops_web.project_tasks(issues, project)
-    ]
-    tasks = agentops_web.filter_public_tasks(tasks, query=query, status=status)
-    search = (
-        "<form action=\"/p/%s/search\" method=\"get\">"
-        '<input name="q" value="%s" placeholder="Title or summary">'
-        '<select name="status"><option value="">Any status</option>%s</select>'
-        "<button type=\"submit\">Search</button></form>"
-    ) % (
-        escape(project["slug"]),
-        escape(query),
-        "".join(
-            '<option value="%s"%s>%s</option>'
-            % (
-                escape(value),
-                " selected" if status == value else "",
-                escape(value),
-            )
-            for value in ("open", "in_progress", "blocked", "closed")
-        ),
-    )
-    return response_html(
-        200,
-        project["title"],
-        "<h1>%s</h1><p>%s</p>%s%s"
-        % (
-            escape(project["title"]),
-            escape(project["summary"]),
-            search,
-            task_cards(tasks),
-        ),
-    )
+def project_key(name):
+    return "agent-ops" if name.lower() in ("agent ops", "agent-ops") else name
 
 
-def task_page(project, issue, comments):
-    public = agentops_web.public_task(
-        project,
-        issue,
-        comments=comments,
-    )
-    comment_html = "".join(
-        '<article class="comment"><p>%s</p><p class="meta">%s · %s</p></article>'
-        % (
-            escape(comment["text"]).replace("\n", "<br>"),
-            escape(comment["author"]),
-            escape(comment["created_at"]),
-        )
-        for comment in public["comments"]
-    )
-    if not comment_html:
-        comment_html = "<p>No comments.</p>"
-    return response_html(
-        200,
-        public["title"],
-        (
-            '<p><a href="/p/%s">Back to project</a></p>'
-            "<h1>%s</h1><p>%s</p>"
-            '<p class="meta">%s · %s · updated %s</p><p>%s</p>'
-            "<h2>Comments</h2>%s"
-        )
-        % (
-            escape(project["slug"]),
-            escape(public["title"]),
-            escape(public["external_summary"]),
-            escape(public["kind"]),
-            escape(public["status"]),
-            escape(public["updated_at"]),
-            labels_html(public["labels"]),
-            comment_html,
-        ),
-    )
+def project_name(key):
+    return "Agent Ops" if key == "agent-ops" else key or "未分类"
+
+
+def path(key):
+    if key is None:
+        return "/"
+    return "/p/" + (quote(key, safe="").replace("~", "~~") if key else "~")
+
+
+def task(row):
+    meta = agentops_web.metadata_of(row)
+
+    def person(side, fallback):
+        for key in (side + "Role", side + "_role", side + "_actor", side + "Agent", side + "_agent", side):
+            value = clean(meta.get(key) or row.get(key))
+            if value:
+                return value
+        return clean(row.get(fallback)) or "未指定"
+
+    title = clean(row.get("title")) or "未命名"
+    alt = clean(meta.get("external_title"))
+    if alt and alt != title:
+        title += " · " + alt
+    summary = (meta.get("brief") or row.get("brief") or meta.get("summary") or meta.get("external_summary")
+               or row.get("summary") or row.get("description") or row.get("notes"))
+    if isinstance(summary, dict):
+        summary = " · ".join(clean(summary.get(k)) for k in ("summary", "instruction", "evidence", "next_action")
+                             if summary.get(k)) or row.get("description")
+    brief = " ".join(clean(summary).split())
+    return dict(id=clean(row.get("id")), title=title, brief=brief[:180] + ("…" if len(brief) > 180 else ""),
+                project=project_key(clean(meta.get("project"))), status=clean(row.get("status")) or "未知",
+                owner=person("owner", "owner"), worker=person("worker", "assignee"),
+                created=stamp(row.get("created_at")), updated=stamp(row.get("updated_at")),
+                labels=" ".join(clean(v) for v in row.get("labels") or []))
+
+
+def card(item):
+    project = item["project"]
+    link = path(project) + "/tasks/" + quote(item["id"], safe="")
+    state = STATES.get(item["status"], item["status"])
+    return (
+        '<article class="task"><div class="meta"><b>%s</b> · %s · %s</div>'
+        '<h2><a href="%s">%s</a></h2><p>%s</p>'
+        '<div>负责 · %s　执行 · %s</div><div class="meta"><time>创建 %s</time> <time>更新 %s</time></div></article>'
+    ) % tuple(map(escape, (state, item["id"], project_name(project), link, item["title"],
+                           item["brief"] or "暂无摘要", item["owner"], item["worker"], item["created"], item["updated"])))
+
+
+def board(items, groups, current, query, titles):
+    status = query.get("status", [""])[0]
+    term = clean(query.get("q", [""])[0])
+    rows = items if current is None else groups[current]
+    counts = Counter(t["status"] for t in rows)
+    labels = dict(STATES)
+    labels.update({s: s for s in counts if s not in STATES})
+    heading = "全部工作" if current is None else project_name(current)
+    body = ['<h1>%s · %d</h1>' % (escape(heading), len(rows)), '<nav class="projects">']
+    for key in [None] + sorted(groups, key=lambda k: (not k, k.lower())):
+        group = items if key is None else groups[key]
+        tally = Counter(t["status"] for t in group)
+        name = "全部工作" if key is None else project_name(key)
+        subtitle = titles.get(key)
+        stats = "　".join(f"{STATES.get(s, s)} {tally[s]}" for s in [*STATES, *sorted(tally.keys() - STATES.keys())])
+        body.append('<a href="%s" aria-current="%s"><strong>%s · %d</strong>%s<small>%s</small></a>' %
+                    (path(key), "page" if key == current else "false", escape(name), len(group),
+                     " · " + escape(subtitle) if subtitle and subtitle != name else "", escape(stats)))
+    body.append('</nav><form><input name="q" aria-label="搜索" placeholder="搜索任务、成员或标签" value="%s">'
+                '<select name="status" aria-label="状态"><option value="">全部状态</option>' % escape(term))
+    for key, label in labels.items():
+        body.append('<option value="%s"%s>%s %d</option>' %
+                    (escape(key), " selected" if key == status else "", escape(label), counts[key]))
+    body.append('</select><button>筛选</button> <a href="%s">清除筛选</a> · <a href="/">全部项目</a></form>' % path(current))
+    matches = [t for t in rows if (not status or t["status"] == status)
+               and term.casefold() in " ".join(t.values()).casefold()]
+    try:
+        page = max(1, min(int(query.get("page", ["1"])[0]), (len(matches) + PAGE - 1) // PAGE))
+    except ValueError:
+        page = 1
+    start = (page - 1) * PAGE
+    body.append('<p class="meta">匹配 %d 项 · 第 %d 页</p>' % (len(matches), page))
+    body.extend(card(t) for t in matches[start:start + PAGE])
+    for n, name in ((page - 1, "上一页"), (page + 1, "下一页")):
+        if 0 < n and (n - 1) * PAGE < len(matches):
+            body.append('<a href="?%s">%s</a> ' % (escape(urlencode(dict(q=term, status=status, page=n))), name))
+    return response_html(200, heading, "".join(body))
+
+
+def detail(item, comments):
+    body = ['<a href="%s">返回项目</a>' % path(item["project"]), card(item), "<h2>讨论</h2>"]
+    for row in comments:
+        message = str(row.get("text") or "")
+        if message.startswith(agentops_web.EXTERNAL_COMMENT_PREFIX):
+            message = message[len(agentops_web.EXTERNAL_COMMENT_PREFIX):]
+        body.append('<article class="comment"><b>%s · %s</b><p>%s</p></article>' %
+                    (escape(clean(row.get("author")) or "未署名"), stamp(row.get("created_at")), escape(clean(message))))
+    return response_html(200, item["title"], "".join(body) + ("" if comments else "<p>暂无讨论</p>"))
 
 
 def not_found():
@@ -219,40 +224,35 @@ class ReadApplication:
         query = parse_qs(parsed.query, keep_blank_values=True)
         try:
             issues = self.client.list_issues()
-            projects = agentops_web.project_records(issues)
+            groups, aliases, titles = {}, {}, {}
+            items = []
+            for row in issues:
+                item = task(row)
+                key = item["project"]
+                items.append(item)
+                groups.setdefault(key, []).append(item)
+                meta = agentops_web.metadata_of(row)
+                if meta.get("web_slug"):
+                    aliases[clean(meta["web_slug"])] = key
+                if meta.get("web_title"):
+                    titles[key] = clean(meta["web_title"])
+            current = None
+            if parts:
+                if len(parts) < 2 or parts[0] != "p":
+                    return not_found()
+                name = parts[1]
+                current = "" if name == "~" else project_key(name.replace("~~", "~"))
+                if current not in groups:
+                    current = aliases.get(name)
+                if current not in groups:
+                    return not_found()
+                if len(parts) == 4 and parts[2] == "tasks":
+                    for item in groups[current]:
+                        if item["id"] == parts[3]:
+                            return detail(item, self.client.comments(item["id"]))
+                    return not_found()
+                if len(parts) != 2 and parts[2:] != ["search"]:
+                    return not_found()
+            return board(items, groups, current, query, titles)
         except agentops_web.WebDataError:
-            return response_html(
-                503,
-                "Task board unavailable",
-                "<h1>Task board unavailable</h1>",
-            )
-        if not parts:
-            return project_picker(projects)
-        if len(parts) < 2 or parts[0] != "p":
-            return not_found()
-        project = agentops_web.find_project(projects, parts[1])
-        if project is None:
-            return not_found()
-        if len(parts) == 2:
-            return project_page(project, issues)
-        if len(parts) == 3 and parts[2] == "search":
-            return project_page(
-                project,
-                issues,
-                query=query.get("q", [""])[0],
-                status=query.get("status", [""])[0],
-            )
-        if len(parts) == 4 and parts[2] == "tasks":
-            issue = agentops_web.find_public_task(issues, project, parts[3])
-            if issue is None:
-                return not_found()
-            try:
-                comments = self.client.comments(parts[3])
-            except agentops_web.WebDataError:
-                return response_html(
-                    503,
-                    "Task board unavailable",
-                    "<h1>Task board unavailable</h1>",
-                )
-            return task_page(project, issue, comments)
-        return not_found()
+            return response_html(503, "看板暂不可用", "<h1>看板暂不可用</h1>")
