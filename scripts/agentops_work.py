@@ -66,7 +66,10 @@ def summary(issues, project=None):
         states[status if status in STATES else "unknown"] += 1
         if status != "closed":
             priorities[item["priority"]] += 1
-        if status == "open" and not item["blockers"] and not item["progress"] and not row.get("dependency_count"):
+        # A count alone cannot distinguish a parent link from an unresolved blocker.
+        count = text(row.get("dependency_count"))
+        incomplete = count.isdigit() and int(count) > len(row.get("dependencies") or [])
+        if status == "open" and not item["blockers"] and not item["progress"] and not incomplete:
             ready += 1
     return dict(total=sum(states.values()), unclosed=sum(priorities.values()), **states,
                 priority=dict(priorities), ready=ready)

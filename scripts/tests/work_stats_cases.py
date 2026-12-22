@@ -35,6 +35,8 @@ class StatsCases(unittest.TestCase):
                     for i in range(1000)]
             rows[0]["dependencies"] = [{"type": "blocks", "depends_on_id": "ao-2"}]
             rows[4]["metadata"] = {}
+            rows[8].update(dependency_count=1, dependencies=[{"type": "blocks", "depends_on_id": "ao-101"}])
+            rows[12].update(dependency_count=1, dependencies=[{"type": "parent-child", "depends_on_id": "ao-1"}])
             data.write_text(json.dumps(rows + [rows[0]], indent=2))
             raw = ao("--readonly", "list", "--all", "--json", "--limit", "0")
             legacy = ao("stats", "--json")
