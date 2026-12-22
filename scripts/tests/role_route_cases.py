@@ -69,6 +69,42 @@ class RoleRouteCases(unittest.TestCase):
             return SimpleNamespace(returncode=0, stdout="", stderr="")
         raise AssertionError(arguments)
 
+    def test_revoke_only_current_contact(self):
+        old = self.declare("retired", "fixture-private")
+        self.declare("other", "other-private")
+        snapshot = vault.load()
+        args = ["revoke", "retired", "--route-id", old["route_id"]]
+        with mock.patch.object(roles, "bd_run", return_value=SimpleNamespace(stdout="[]")), \
+                mock.patch("builtins.print") as out:
+            self.assertEqual(roles.main(args + ["--dry-run"]), 0)
+            self.assertEqual(vault.load(), snapshot)
+            self.assertEqual(roles.main(args), 0)
+            self.assertIsNone(vault.get_role_route("retired"))
+            self.assertEqual(vault.get_role_history("retired"), [old])
+            roles.main(["list"])
+            self.assertEqual([r["role"] for r in json.loads(out.call_args.args[0])["items"]], ["other"])
+            self.assertNotIn("fixture-private", str(out.call_args_list))
+            self.assertEqual(vault.load()["role_routes"]["other"], snapshot["role_routes"]["other"])
+            self.assertEqual(roles.main(args), 2)
+            new = self.declare("retired", "replacement")
+            self.assertEqual(roles.main(args), 2)
+            self.assertEqual(vault.get_role_route("retired"), new)
+
+    def test_revoke_refuses_busy_or_uncertain_contact(self):
+        old = self.declare("retired", "fixture-private")
+        args = ["revoke", "retired", "--route-id", old["route_id"]]
+        for payload in ("invalid", "{}", '[{"status":"in_progress","metadata":{"workerRole":"retired"}}]',
+                        '[{"status":"open","metadata":{"pending_notification_id":"n","pending_to":"retired"}}]'):
+            with mock.patch.object(roles, "bd_run", return_value=SimpleNamespace(stdout=payload)):
+                self.assertEqual(roles.main(args), 2)
+                self.assertEqual(vault.get_role_route("retired"), old)
+        for status in ("queued", "submitting", "delivering", "unconfirmed"):
+            vault.mutate_state(lambda data: data.update(role_notifications={"test": dict(
+                to_role="retired", target=old["route_id"], status=status)}))
+            with mock.patch.object(roles, "bd_run", return_value=SimpleNamespace(stdout="[]")):
+                self.assertEqual(roles.main(args), 2)
+                self.assertEqual(vault.get_role_route("retired"), old)
+
     def test_first_declaration_creates_qa_pm_ceo_and_last_wins(self):
         for role in ("qa", "pm", "ceo"):
             self.assertEqual(self.declare(role, role + "-1")["role"], role)

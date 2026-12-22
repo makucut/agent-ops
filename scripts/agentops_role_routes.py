@@ -329,6 +329,46 @@ def command_show(args):
     emit(bd_json(["show", args.task]))
 
 
+def command_revoke(args):
+    """Remove only a matching ordinary role contact; keep declarations intact."""
+    role = vault.normalize_role(args.role)
+    with vault.state_lock():
+        data = vault.load()
+        record = data["role_routes"].get(role) or {}
+        current = record.get("current") or {}
+        if not args.route_id or current.get("route_id") != args.route_id:
+            raise vault.VaultError("current route missing or changed")
+        if current.get("executor"):
+            raise vault.VaultError("executor contact; use executor removal")
+        for job in data.get("role_notifications", {}).values():
+            if (job.get("to_role") == role or job.get("target") == args.route_id) and job.get("status") not in ("received", "failed"):
+                raise vault.VaultError("pending or unconfirmed role notification")
+        try:
+            issues = json.loads(bd_run(["list", "--all", "--flat", "--brief", "--limit", "0", "--json"]).stdout)
+        except (ValueError, vault.VaultError):
+            raise vault.VaultError("cannot verify task bindings") from None
+        if not isinstance(issues, list) or not all(isinstance(i, dict) for i in issues):
+            raise vault.VaultError("invalid task list")
+        identities = {role, current.get("declared_by")} - {None, ""}
+        bound = {r.get("task") for r in data["routes"].values()
+                 if r.get("session") == current.get("session") and not r.get("revoked_at")}
+        for issue in issues:
+            meta = task_metadata(issue)
+            assigned = [issue.get("assignee")] + [meta.get(k) for k in (
+                "role", "workerRole", "ownerRole", "worker_role", "owner_role", "worker_actor",
+                "owner_actor", "coordinator_actor", "worker", "owner", "coordinator")]
+            linked = issue.get("id") in bound or any(name in assigned for name in identities)
+            if issue.get("status") == "in_progress" and linked:
+                raise vault.VaultError("role has work in progress")
+            if meta.get("pending_notification_id") and (linked or meta.get("pending_to") in identities
+                                                        or meta.get("pending_from") in identities):
+                raise vault.VaultError("pending task notification")
+        if not args.dry_run:
+            del record["current"]
+            vault.write(data)
+    emit({"role": role, "status": "would_revoke" if args.dry_run else "revoked"})
+
+
 def command_history(args):
     emit({
         "role": args.role,
@@ -344,7 +384,8 @@ def command_list(args):
     rows = []
     for role, record in sorted((vault.load().get("role_routes") or {}).items()):
         current = record.get("current") if isinstance(record, dict) else None
-        rows.append(public_route(current or {"role": role}))
+        if current:
+            rows.append(public_route(current))
     if getattr(args, "compact", False):
         from collections import Counter
         from agentops_web import metadata_of
@@ -377,6 +418,12 @@ def parser():
     declare.add_argument("--executor", action="store_true", help=argparse.SUPPRESS)
     declare.add_argument("--executor-cwd", default="", help=argparse.SUPPRESS)
     declare.set_defaults(handler=command_declare)
+
+    revoke = commands.add_parser("revoke", help="remove a matching current contact, preserving history")
+    revoke.add_argument("role")
+    revoke.add_argument("--route-id", required=True)
+    revoke.add_argument("--dry-run", action="store_true")
+    revoke.set_defaults(handler=command_revoke)
 
     remove = commands.add_parser("remove-executor")
     remove.add_argument("role")

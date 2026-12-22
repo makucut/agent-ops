@@ -175,7 +175,7 @@ Usage:
   agentops_bd.sh install [--bin-dir <path>] [--force]
   agentops_bd.sh help [task|role|handoff|project|web|executor|admin]
   agentops_bd.sh task create|list|show|claim|comment|reply|send|bind|close|heartbeat [...]
-  agentops_bd.sh role declare|show|history [...]
+  agentops_bd.sh role declare|revoke|show|history [...]
   agentops_bd.sh handoff inherit [...]
   agentops_bd.sh project register|current|list|message [...]
   agentops_bd.sh web [...]
@@ -240,6 +240,7 @@ Usage: ao role <command>
 
 Commands:
   declare     declaratively register the current contact; latest declaration wins
+  revoke      remove only the matching contact: <role> --route-id ID [--dry-run]
   list        list current role contacts
   show        show one current role contact
   history     show declaration history for a role
@@ -664,7 +665,7 @@ EOF
         role)
             shift
             case "${1:-}" in
-                declare) shift; exec "$script_path" role-route declare "$@" ;;
+                declare|revoke) exec "$script_path" role-route "$@" ;;
                 list) shift; exec "$script_path" role-route list "$@" ;;
                 history) shift; exec "$script_path" role-route history "$@" ;;
                 show) shift; exec "$script_path" role-route show-role "$@" ;;
@@ -674,6 +675,7 @@ Usage: ao role <command>
 
 Commands:
   declare     declaratively register a role contact; latest declaration wins
+  revoke      remove only the matching contact: <role> --route-id ID [--dry-run]
   list        list current role contacts
   show        show one current role contact
   history     show declaration history for a role
