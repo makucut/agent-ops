@@ -16,7 +16,7 @@ FINAL = {"failed", "received", "unconfirmed"}
 
 def public(row):
     return {k: row[k] for k in ("task", "to_role", "notification_id", "status",
-                                "attempts", "elapsed_ms", "reason")}
+                                "attempts", "elapsed_ms", "reason", "adapter_rc", "error_category") if k in row}
 
 
 def records(data):
@@ -163,8 +163,10 @@ def tick(identifier, now, read, deliver):
         return row
     began = time.monotonic()
     try:
-        outcome = deliver(route, row["task"])["status"]
+        result = deliver(route, row["task"])
+        outcome = result["status"]
     except Exception:
+        result = {}
         outcome = "unknown"
 
     def finish(data):
@@ -172,6 +174,17 @@ def tick(identifier, now, read, deliver):
         if job["status"] != "delivering" or job["attempts"] != row["attempts"]:
             return job
         at = now + time.monotonic() - began
+        rc = result.get("returncode")
+        if type(rc) is int and rc:
+            # A nonzero process exit never proves that the target missed the task.
+            command = result.get("command") or []
+            category = "signal" if rc < 0 else "ssh_exit" if command[:1] == ["ssh"] else "adapter_exit"
+            job.update(adapter_rc=rc, error_category=category)
+            return change(job, "delivering", "outcome_unknown", at)
+        if outcome == "unknown":
+            job["error_category"] = "adapter_exception"
+        elif outcome == "delivery_failed":
+            job["error_category"] = "adapter_error"
         if outcome == "adapter_not_available":
             return change(job, "failed", outcome, at)
         if outcome == "not_started_temporary":

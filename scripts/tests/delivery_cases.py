@@ -110,6 +110,22 @@ class JobCases(unittest.TestCase):
         self.assertNotIn("synthetic-private", json.dumps(result))
         self.assertNotIn("business", json.dumps(result))
 
+    def test_unknown_exit_diagnostics_are_safe_and_never_retried(self):
+        self.submit()
+        def deliver(*args):
+            self.attempts.append(1)
+            return dict(status="delivery_failed", returncode=255, command=["ssh", "private"],
+                        stderr="private", error="private")
+        for at in (0, 15, 30, 60, 120):
+            row = self.row()
+            result = jobs.tick(row["notification_id"], row["start"] + at, lambda _: self.issue, deliver)
+        self.assertEqual(self.attempts, [1])
+        self.assertEqual(result["status"], "unconfirmed")
+        self.assertEqual(result["events"][-2]["reason"], "outcome_unknown")
+        self.assertEqual(jobs.public(result)["adapter_rc"], 255)
+        self.assertEqual(jobs.public(result)["error_category"], "ssh_exit")
+        self.assertNotIn("private", json.dumps(result))
+
     def test_definite_prelaunch_only(self):
         self.submit()
         for at in (0, 15, 30, 60, 120):
