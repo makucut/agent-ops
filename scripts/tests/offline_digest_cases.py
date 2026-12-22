@@ -16,6 +16,30 @@ import agentops_offline_digest as digest
 
 
 class OfflineDigestCases(unittest.TestCase):
+    def test_delayed_window_and_recovery(self):
+        event = dict(task="ao-a", status="blocked", pending="是", role="qa", summary="等待授权")
+        recovered = dict(event, status="open", pending="否", summary="已恢复")
+        review = dict(recovered, task="ao-b", kind="review", summary="候选待验收")
+        blocked = dict(event, task="ao-c")
+        raw = digest.digest_message("test@example.invalid", [review, event, recovered, blocked],
+                                    "trace", "2026-12-20T15:15:00Z", "2026-12-20T16:55:00Z")
+        msg = Parser(policy=policy.default).parsestr(raw)
+        self.assertIn("12-20 23:15:00–12-21 00:55:00 +08:00", str(msg["Subject"]))
+        self.assertIn("3 项 · 待决 1", str(msg["Subject"]))
+        body = msg.get_content()
+        self.assertLess(body.index("ao-c"), body.index("ao-b"))
+        self.assertLess(body.index("ao-b"), body.index("ao-a"))
+        self.assertIn("已恢复", body)
+        self.assertEqual(body.count("ao-a"), 1)
+
+    def test_partial_batch_does_not_advance(self):
+        digest.offline(self.path, "test@example.invalid")
+        original = self.path.read_bytes()
+        with mock.patch.object(digest, "run_ao", side_effect=[[dict(id="ao-a", updated_at=digest.now_text())], []]):
+            with self.assertRaises(digest.DigestError):
+                digest.send_digest(self.path, "unused", None, dry_run=True)
+        self.assertEqual(self.path.read_bytes(), original)
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.path = pathlib.Path(self.temp.name) / "state.json"
@@ -52,7 +76,7 @@ class OfflineDigestCases(unittest.TestCase):
         items = [{"id": f"ao-{i}", "updated_at": "2026-12-20T04:01:00Z",
                   "status": "blocked", "notes": "cmd: " + "noise " * 100 +
                   "\nerror_summary: timeout\nnext_action: retry token=secret"} for i in range(47)]
-        with mock.patch.object(digest, "run_ao", side_effect=[items, *items]):
+        with mock.patch.object(digest, "run_ao", side_effect=[items, items[:40], items[40:]]):
             events = digest.collect_events("unused", "")
         events.append(dict(events[-1], brief="newest"))
         raw = digest.digest_message("test@example.invalid", events)
@@ -68,10 +92,10 @@ class OfflineDigestCases(unittest.TestCase):
     def test_brief_threshold_and_legacy_pending(self):
         events = [{"task": f"ao-{i}", "status": "open", "summary": "x" * 300,
                    "pending": "否"} for i in range(5)]
-        for count in (4, 5):
+        for count in (1, 4, 5):
             raw = digest.digest_message("test@example.invalid", events[:count])
             body = Parser(policy=policy.default).parsestr(raw).get_content()
-            self.assertEqual("x" * 100 in body, count == 4)
+            self.assertNotIn("x" * 100, body)
             self.assertEqual(body.count("ao-"), count)
 
     def test_client_forwards_all_commands_without_local_state(self):
@@ -235,7 +259,7 @@ class OfflineDigestCases(unittest.TestCase):
         message = Parser(policy=policy.default).parsestr(body)
         content = message.get_content()
         self.assertIn("任务: ao-x", content)
-        self.assertIn("最新回报: latest", content)
+        self.assertIn("latest", content)
         self.assertNotIn("comments", content)
         self.assertNotIn("session", content.lower())
 

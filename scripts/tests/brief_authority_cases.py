@@ -54,6 +54,12 @@ def authority_comments(task="ao-authority-1", project="agent-ops"):
 
 
 class BriefAuthorityCases(unittest.TestCase):
+    def test_string_metadata(self):
+        source = brief.AuthorityBriefSource(brief.BriefPolicy({"agent-ops"}),
+            backend=lambda task: {"id": task, "metadata": json.dumps({"project": "agent-ops"})},
+            comments_backend=lambda task: [])
+        self.assertEqual(source.read_task("ao-test")["project"], "agent-ops")
+
     def test_rejects_broad_and_unsafe_queries_before_backend(self):
         policy = brief.BriefPolicy({"agent-ops"})
 

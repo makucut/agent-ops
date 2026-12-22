@@ -5,6 +5,8 @@ from __future__ import annotations
 
 import argparse
 import email.message
+from agentops_progress import evidence
+from agentops_web import metadata_of
 import hashlib
 import importlib.util
 import json
@@ -25,7 +27,7 @@ DIGEST_SENDER = Path.home() / ".config/agent-ops/digest-sender"
 DEFAULT_INTERVAL = 15 * 60
 LEGACY_DEBUG_INTERVAL = 3 * 60
 DEBUG_CHECKS = 3
-BRIEF_THRESHOLD = 5
+
 TASK_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 SESSION = re.compile(r"(?i)\b(?:rt_[a-z0-9]+|nt_[a-z0-9]+|[0-9a-f]{8}-[0-9a-f-]{27,})\b")
 SECRET = re.compile(
@@ -149,7 +151,7 @@ def normalize_records(value: Any) -> list[dict[str, Any]]:
 def latest_comment(comments: list[dict[str, Any]]) -> dict[str, Any] | None:
     if not comments:
         return None
-    return max(comments, key=lambda row: text(row.get("created_at")))
+    return max(reversed(comments), key=lambda row: text(row.get("created_at")))
 
 
 def collect_events(
@@ -157,13 +159,14 @@ def collect_events(
     comment_counts: dict[str, int] | None = None,
 ) -> list[dict[str, str]]:
     rows = normalize_records(
-        run_ao(ao_bin, ["--readonly", "list", "--all", "--json", "--limit", "0"])
+        run_ao(ao_bin, ["--readonly", "list", "--all", "--brief", "--json", "--limit", "0"])
     )
     boundary = parse_time(cursor) if cursor else None
     sent = set(sent_keys or [])
     events: list[dict[str, str]] = []
     # A new comment does not necessarily advance the issue's updated_at.
     counts = comment_counts if comment_counts is not None else {}
+    candidates = []
     for row in rows:
         task_id = safe_task_id(row.get("id"))
         updated = text(row.get("updated_at") or row.get("created_at"))
@@ -175,19 +178,30 @@ def collect_events(
         changed = count != previous if previous is not None else task_id + "@[redacted]" in sent
         if boundary and parse_time(updated) < boundary and not changed:
             continue
-        detail = run_ao(ao_bin, ["--readonly", "show", task_id, "--json", "--include-comments"])
-        if isinstance(detail, list):
-            detail = detail[0] if detail else row
-        if not isinstance(detail, dict):
-            detail = row
+        candidates.append((task_id, updated, previous, changed))
+    records = {}
+    for pos in range(0, len(candidates), 40):
+        ids = [item[0] for item in candidates[pos:pos + 40]]
+        data = run_ao(ao_bin, ["--readonly", "show", *ids, "--json", "--include-comments"])
+        for detail in data if isinstance(data, list) else [data]:
+            if isinstance(detail, dict):
+                records[detail.get("id")] = detail
+        if not set(ids).issubset(records):
+            raise DigestError("incomplete task read; cursor unchanged")
+    for task_id, updated, previous, changed in candidates:
+        detail = records[task_id]
         comments = detail.get("comments")
         comments = comments if isinstance(comments, list) else []
         comment = latest_comment([item for item in comments if isinstance(item, dict)])
         commented = text((comment or {}).get("created_at"))
         if commented and (not updated or parse_time(commented) > parse_time(updated)):
             updated = commented
-        if not updated or (boundary and parse_time(updated) < boundary):
+        if not updated or (boundary and parse_time(updated) < boundary and not changed):
             continue
+        recent = [e for e in evidence(detail) if not boundary or not e["at"] or parse_time(e["at"]) >= boundary]
+        if changed and not recent:
+            recent = list(evidence(detail))[:1]
+        effective = next((e for e in recent if e["kind"] != "maintenance"), None)
         report = text((comment or {}).get("text") or detail.get("notes")
                       or detail.get("description") or "状态有更新")
         summary = sanitize(report)
@@ -204,11 +218,29 @@ def collect_events(
         if result and action:
             brief = sanitize(result, 38) + " → " + sanitize(action, 38)
         status = sanitize(detail.get("status") or "unknown", 80)
+        meta = metadata_of(detail)
+        role = meta.get("workerRole") or meta.get("worker_role") or meta.get("worker") or detail.get("assignee")
+        kind = recent[0]["kind"] if recent else "note"
+        if effective:
+            kind = effective["kind"]
+            brief = effective["text"] + (" → " + effective["next"] if effective["next"] else "")
+        if effective and kind not in ("resolved", "verdict") and status != "closed":
+            for prior in recent:
+                if prior["kind"] in ("resolved", "verdict"):
+                    break
+                if prior["kind"] == "attention" and prior != effective:
+                    brief = prior["text"] + " → " + brief
+                    kind = "attention"
+                    break
         pending = "是" if (
-            status.lower() in {"blocked", "in_progress"}
+            status.lower() == "blocked" or kind == "attention" or meta.get("wait_human") or meta.get("pending_decision")
             or any(word in summary.lower() for word in ("human", "decision", "pending", "待决"))
         ) else "否"
+        if kind == "resolved":
+            pending = "否"
         identity = text((comment or {}).get("id")) or updated
+        if commented and parse_time(updated) > parse_time(commented):
+            identity = updated
         legacy = sanitize("%s@%s" % (task_id, identity), 180)
         event_key = legacy
         if legacy != "%s@%s" % (task_id, identity):
@@ -225,6 +257,8 @@ def collect_events(
                 "status": status,
                 "summary": summary,
                 "brief": brief,
+                "role": sanitize(role, 40),
+                "kind": kind,
                 "pending": pending,
                 "updated_at": updated,
             }
@@ -233,35 +267,39 @@ def collect_events(
     return events
 
 
-def digest_message(recipient: str, events: list[dict[str, str]], trace_id: str = "") -> str:
+def digest_message(recipient: str, events: list[dict[str, str]], trace_id: str = "",
+                   start: str = "", end: str = "") -> str:
     message = email.message.EmailMessage()
     message["To"] = recipient
-    message["Subject"] = "Agent Ops 离线摘要"
-    lines = [
-        "Agent Ops 离线摘要",
-        "",
-        "发送成功仅表示 邮件服务接受邮件，不能证明协调人已收到。",
-        "",
-    ]
-    compact = len(events) >= BRIEF_THRESHOLD
-    if compact:
-        events = list({event["task"]: event for event in events}.values())
-        lines.append(f"任务简报 · {len(events)} 项")
-    for event in events:
-        if compact:
-            pending = " · 待决" if event["pending"] == "是" else ""
-            brief = sanitize(event.get("brief") or event["summary"], 80)
-            lines.append(f'{event["task"]} [{event["status"]}{pending}] {brief}')
+    zone = timezone(timedelta(hours=8))
+    end = end or now_text()
+    start = start or min((e.get("updated_at") or end for e in events), default=end)
+    times = [parse_time(t).astimezone(zone).strftime("%m-%d %H:%M:%S") for t in (start, end)]
+    unique = {}
+    for event in sorted(events, key=lambda e: e.get("updated_at", "")):
+        prior = unique.get(event["task"])
+        if prior and event.get("kind") == "maintenance" and prior.get("kind") != "maintenance":
             continue
-        lines.extend(
-            [
-                "任务: %s" % event["task"],
-                "状态: %s" % event["status"],
-                "最新回报: %s" % event["summary"],
-                "待决项: %s" % event["pending"],
-                "",
-            ]
-        )
+        if prior and prior["pending"] == "是" and event["pending"] != "是" and event["status"] != "closed":
+            if not re.search("恢复|解除|已解决|resolved", event.get("brief") or event["summary"], re.I):
+                event = dict(event, pending="是", brief=(prior.get("brief") or prior["summary"]) + " → " +
+                             (event.get("brief") or event["summary"]))
+        unique[event["task"]] = event
+    pending_count = sum(e["pending"] == "是" for e in unique.values())
+    message["Subject"] = (f"Agent Ops 离线摘要 {times[0]}–{times[1]} +08:00"
+                          f" · {len(unique)} 项 · 待决 {pending_count}")
+    lines = ["Agent Ops 离线摘要"]
+    maintenance = []
+    for event in sorted(unique.values(), key=lambda e: (e["pending"] != "是", e.get("kind") != "review")):
+        if event.get("kind") == "maintenance" and event["pending"] != "是":
+            maintenance.append(event["task"])
+            continue
+        label = "待决" if event["pending"] == "是" else "待验" if event.get("kind") == "review" else "进展"
+        brief = sanitize(event.get("brief") or event["summary"], 240 if event.get("brief") and label != "进展" else 80)
+        role = sanitize(event.get("role") or "未指定", 40)
+        lines.append(f'任务: {event["task"]} [{label} · {event["status"]} · {role}] {brief}')
+    if maintenance:
+        lines.append("维护 " + str(len(maintenance)) + " 项 · " + " ".join(maintenance))
     if trace_id:
         lines.append("AO 追踪编号: " + trace_id)
     message.set_content("\n".join(lines))
@@ -407,6 +445,7 @@ def send_digest(
             elapsed = (parse_time(now_text()) - parse_time(state["last_sent_at"])).total_seconds()
             if elapsed < interval:
                 return "interval: no digest sent"
+        cutoff = now_text()
         events = collect_events(
             ao_bin, text(state.get("cursor")), state.get("sent_keys") or [],
             text(state.get("last_sent_at")), state.setdefault("comment_counts", {}),
@@ -417,14 +456,15 @@ def send_digest(
             return "no-new-events: no digest sent"
         pending = {
             "events": events,
-            "cursor": max(item["updated_at"] for item in events),
+            "cursor": max(filter(None, [state.get("cursor")] + [item["updated_at"] for item in events]), key=parse_time),
             "recipient": target,
-            "created_at": now_text(),
+            "created_at": cutoff,
         }
         state["pending"] = pending
         if not dry_run:
             save_state(path, state)
-    body = digest_message(target, events, trace_id)
+    end = (pending or {}).get("created_at") if not remaining else None
+    body = digest_message(target, events, trace_id, text(state.get("cursor")), end)
     if dry_run:
         return body
     try:

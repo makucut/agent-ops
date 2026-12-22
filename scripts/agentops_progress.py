@@ -1,4 +1,5 @@
 """Local projections of existing task records and independent comment evidence."""
+import hashlib
 import re
 from datetime import datetime, timezone
 
@@ -21,10 +22,17 @@ def instant(value):
         return 0
 
 
+def reference(comment):
+    ref = str(comment.get("id") or "")
+    if not ref or clean(ref) != ref:
+        return "#" + hashlib.sha256((ref or str(comment)).encode()).hexdigest()[:16]
+    return ref
+
+
 def evidence(row):
     seen = set()
     comments = row.get("comments") or []
-    for index, c in sorted(enumerate(comments), key=lambda pair: (instant(pair[1].get("created_at")), pair[0]), reverse=True):
+    for _, c in sorted(enumerate(c for c in comments if isinstance(c, dict)), key=lambda pair: (instant(pair[1].get("created_at")), pair[0]), reverse=True):
         body = str(c.get("text") or "").strip()
         if not body or re.match(r"^(?:heartbeat|lease refreshed)(?:$|[: ])", body, re.I):
             continue
@@ -45,8 +53,10 @@ def evidence(row):
             kind = "maintenance"
         if re.search(r"(?i)delivery_failed|status:\s*(failed|blocked)|rc=[1-9]|待决|需要决策|阻塞|失败|暂停|撤回|改派|解除依赖|解除阻塞|进入 Now|升至 P0", body):
             kind = "attention"
+        if re.search("解除阻塞|已恢复|已解决|已解阻", body) and "待决" not in body:
+            kind = "resolved"
         summary = fields.get("error_summary") or fields.get("notes") or fields.get("goal") or body
-        yield dict(ref=clean(ref), at=clean(c.get("created_at")), source=clip(c.get("author"), 36),
+        yield dict(ref=reference(c), at=clean(c.get("created_at")), source=clip(c.get("author"), 36),
                    kind=kind, text=clip(summary), next=clip(fields.get("next_action"), 70))
 
 
@@ -55,7 +65,7 @@ def card(row, info, last=2):
     meta = metadata_of(row)
     events = list(evidence(row))
     selected = events[:last]
-    for kinds in (("dispatch",), ("review", "attention")):
+    for kinds in (("dispatch",), ("review",), ("attention",)):
         match = next((e for e in events if e["kind"] in kinds), None)
         if match and match not in selected:
             selected.append(match)
@@ -100,19 +110,122 @@ def details(read, ids):
     return result
 
 
-def focus(pairs, offset, limit):
-    selected, later = [], []
+def marker_state(token, state=None):
+    """Cache only fingerprints and counts. A read never consumes a marker."""
+    import json
+    import os
+    from pathlib import Path
+    import tempfile
+    base = Path.home() / ".cache/agent-ops/board"
+    if state is None:
+        if not re.fullmatch("[a-f0-9]{24}", token or ""):
+            return {}
+        try:
+            return json.loads((base / token).read_text())
+        except (OSError, ValueError):
+            return {}
+    raw = json.dumps(state, sort_keys=True, separators=(",", ":"))
+    token = hashlib.sha256(raw.encode()).hexdigest()[:24]
+    base.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(dir=base, mode="w", delete=False) as f:
+        f.write(raw)
+    os.replace(f.name, base / token)
+    files = [p for p in base.iterdir() if re.fullmatch("[a-f0-9]{24}", p.name)]
+    try:
+        for p in sorted(files, key=lambda p: p.stat().st_mtime, reverse=True)[64:]:
+            p.unlink(missing_ok=True)
+    except FileNotFoundError:
+        pass  # A concurrent reader already removed an old marker.
+    return token
+
+
+def focus(pairs, offset, limit, read, since):
+    import time
+    old = marker_state(since)
+    snapshot, fetch = {}, []
     for row, info in pairs:
-        if info["status"] == "closed":
+        key = row["id"]
+        meta = metadata_of(row)
+        fingerprint = [row.get("comment_count"), row.get("updated_at"), info["status"],
+                       info["priority"], info["roadmap"], bool(info["blockers"]),
+                       clip(meta.get("workerRole") or row.get("assignee"))]
+        before = old.get(key, {})
+        snapshot[key] = {"f": fingerprint}
+        if info["status"] == "closed" and (not old or before.get("f") == fingerprint):
             continue
-        if info["status"] == "blocked" or info["priority"] == "P0" or info["blockers"]:
-            selected.append((0, line(row, info)))
+        if row.get("comment_count") != 0 and (not before or before.get("f") != fingerprint
+                                               or before.get("watch") or row.get("comment_count") is None):
+            fetch.append(key)
+    records = details(read, fetch)
+    buckets, maintenance, next_rows = [], [], []
+    for row, info in pairs:
+        key = row["id"]
+        before = old.get(key, {})
+        after = snapshot[key]
+        previous, current = before.get("f"), after["f"]
+        events = list(evidence(records[key])) if key in records else []
+        def identity(event):
+            return hashlib.sha256(str(event).encode()).hexdigest()[:16]
+        seen = before.get("ids", [])
+        fresh = [e for e in events if identity(e) not in seen] if old else []
+        after["ids"] = [identity(e) for e in events] if key in records else seen
+        changes = []
+        if previous:
+            for col, value, label in ((2, "closed", "关闭"), (2, "deferred", "暂缓"),
+                                      (3, "P0", "升 P0"), (4, "Now", "进入 Now")):
+                if previous[col] != value and current[col] == value:
+                    changes.append(label)
+            if (previous[5] and not current[5]) or (previous[2] == "blocked" and current[2] != "blocked"):
+                changes.append("解阻")
+            if previous[6] != current[6]:
+                changes.append("改派")
+        if info["status"] == "closed" and not changes and not any(e["kind"] in ("review", "attention", "verdict") for e in fresh):
+            continue
+        meta = metadata_of(row)
+        heartbeat = instant(meta.get("last_heartbeat_at"))
+        if info["status"] == "in_progress" and heartbeat and time.time() - heartbeat > 3600:
+            changes.append("心跳过期待核")
+        if meta.get("wait_human") or meta.get("pending_decision"):
+            changes.append("待决")
+        active = []
+        for event in events:
+            if event["kind"] in ("verdict", "resolved"):
+                break
+            if event["kind"] in ("attention", "review"):
+                active.append(event)
+                break
+        after["watch"] = bool(active)
+        if info["blockers"]:
+            changes.append("依赖 " + clip(info["blockers"], 60))
+        urgent = bool(changes or active or info["status"] == "blocked" or info["priority"] == "P0" or current[5])
+        if not urgent and fresh and all(e["kind"] == "maintenance" for e in fresh):
+            maintenance.append(clean(key))
+            fresh = []
+        elif not urgent and old and previous != current and not fresh:
+            if previous and previous[:1] == current[:1] and previous[2] == current[2] and previous[3:5] != current[3:5]:
+                maintenance.append(clean(key))
+            elif not previous or previous[0] == current[0] or previous[2] != current[2]:
+                changes.append("变动待核")
+        notes = [e for e in fresh if e["kind"] != "maintenance"]
+        if active and active[0] not in notes:
+            notes.append(active[0])
+        notes.sort(key=lambda e: e["kind"] not in ("attention", "review"))
+        entry = line(row, info) + changes
+        entry.extend([e["kind"], e["ref"], e["at"], e["source"], e["text"], e["next"]] for e in notes[:3])
+        if len(notes) > 3:
+            entry.append(f"+{len(notes)-3} · --detail")
+        if urgent or notes or changes:
+            buckets.append((0 if urgent else 1, entry))
         elif info["roadmap"] == "Now":
-            selected.append((1, line(row, info)))
+            buckets.append((2, entry))
         elif info["roadmap"] == "Next":
-            later.append((2, line(row, info)))
-    selected.sort(key=lambda pair: pair[0])
-    return page([entry for _, entry in selected + later[:3]], offset, limit) | {"more_next": max(0, len(later) - 3)}
+            next_rows.append(entry)
+    buckets.sort(key=lambda pair: pair[0])
+    entries = [e for _, e in buckets] + next_rows[:3]
+    result = page(entries, offset, limit)
+    result.update(marker=marker_state(None, snapshot), reset=not bool(old),
+                  maintenance=len(maintenance), more_next=max(0, len(next_rows)-3))
+    return result
 
 
 def compact(args, read):
@@ -127,7 +240,7 @@ def compact(args, read):
         for key in ids:
             row = records[key]
             if args.evidence:
-                match = next((c for c in row.get("comments", []) if str(c.get("id")) == args.evidence), None)
+                match = next((c for c in row.get("comments", []) if reference(c) == args.evidence), None)
                 if not match:
                     raise SystemExit("compact: evidence not found")
                 output.append(dict(task=key, ref=args.evidence, text=clean(match.get("text"))))
@@ -135,7 +248,7 @@ def compact(args, read):
                 output.append(card(row, lookup.get(key) or next(work_rows([row]))[1], args.last))
         result = output[0] if len(ids) == 1 else output
     elif args.command == "board":
-        result = focus(pairs, args.offset, args.limit)
+        result = focus(pairs, args.offset, args.limit, read, args.since)
     else:
         rows = []
         for row, info in pairs:
@@ -143,7 +256,7 @@ def compact(args, read):
                 continue
             if args.status not in ("unclosed", "all", info["status"]):
                 continue
-            if args.project and project_key(args.project) != info["project"]:
+            if args.project and project_key("" if args.project == "~" else args.project) != info["project"]:
                 continue
             if args.role and args.role not in (task(row, info)["owner"], task(row, info)["worker"]):
                 continue

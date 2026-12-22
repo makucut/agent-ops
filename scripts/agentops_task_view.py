@@ -120,6 +120,7 @@ def main(argv=None):
     listing.add_argument("--offset", type=int, default=0)
     listing.set_defaults(handler=command_list)
     board = commands.add_parser("board")
+    board.add_argument("--since")
     board.add_argument("--limit", type=int)
     board.add_argument("--offset", type=int, default=0)
     for command in (listing, show, board):

@@ -14,6 +14,7 @@ import re
 import subprocess
 import sys
 import threading
+from agentops_web import metadata_of
 from typing import Any, Iterable
 
 MAX_ITEMS = 10
@@ -381,7 +382,7 @@ class AuthorityBriefSource:
         for record in records:
             if not isinstance(record, dict):
                 raise BriefError("authority index returned an invalid record")
-            metadata = record.get("metadata") or {}
+            metadata = metadata_of(record)
             if not isinstance(metadata, dict):
                 metadata = {}
             status = str(record.get("status") or "unknown")
@@ -449,7 +450,7 @@ class AuthorityBriefSource:
     def _authority_task(
         self, record: dict[str, Any], comments: list[dict[str, Any]]
     ) -> dict[str, Any]:
-        metadata = record.get("metadata") or {}
+        metadata = metadata_of(record)
         if not isinstance(metadata, dict):
             metadata = {}
         result = _latest_handoff_result(comments)
@@ -476,7 +477,7 @@ class AuthorityBriefSource:
     def _authority_events(
         self, record: dict[str, Any], comments: list[dict[str, Any]]
     ) -> list[dict[str, Any]]:
-        metadata = record.get("metadata") or {}
+        metadata = metadata_of(record)
         project = record.get("project") or metadata.get("project")
         task_id = str(record.get("id") or record.get("task") or "unknown")
         events = []

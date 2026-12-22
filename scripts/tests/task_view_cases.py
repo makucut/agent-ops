@@ -41,9 +41,48 @@ class TaskViewCases(unittest.TestCase):
         self.assertEqual(output("list", "--compact", "--role", "qa")["total"], 1)
         self.assertEqual(output("list", "--compact", "--limit", "1")["next_offset"], 1)
         self.assertEqual(len(output("show", "ao-4", "ao-5")), 2)
-        self.assertEqual(output("board", "--compact")["items"][0][0], "ao-4")
+        with tempfile.TemporaryDirectory() as home, mock.patch.dict(os.environ, HOME=home):
+            self.assertEqual(output("board", "--compact")["items"][0][0], "ao-4")
         with self.assertRaises(SystemExit):
             output("show", "ao-missing", "--compact")
+
+    def test_since_comments_and_maintenance(self):
+        from agentops_progress import focus, work_rows
+        rows = [dict(id=f"ao-{i}", status="open", comment_count=0, comments=[]) for i in range(81)]
+        def board(token=None):
+            return focus(list(work_rows(rows)), 0, 10, lambda args: rows, token)
+        with tempfile.TemporaryDirectory() as home, mock.patch.dict(os.environ, HOME=home):
+            initial = board("expired")
+            self.assertTrue(initial["reset"])
+            for i, row in enumerate(rows):
+                row["comments"].append(dict(id="one", text="PM maintenance: project", created_at="2026-01-01T00:00:00Z"))
+                row["comment_count"] = 1
+            rows[-1]["comments"].extend(dict(id=ref, text="阻塞 " + ref, created_at="2026-01-01T00:00:00Z")
+                                        for ref in ("two", "three"))
+            rows[-1]["comment_count"] = 3
+            changes = board(initial["marker"])
+            self.assertEqual(changes["maintenance"], 80)
+            self.assertEqual(changes["total"], 1)
+            self.assertEqual(changes, board(initial["marker"]))
+            self.assertIn("two", str(changes["items"]))
+            self.assertIn("three", str(changes["items"]))
+            self.assertEqual(board(changes["marker"])["total"], 1)
+            rows[-1]["comments"].append(dict(id="four", text="已恢复", created_at="2026-01-01T00:00:01Z"))
+            rows[-1]["comment_count"] += 1
+            resolved = board(changes["marker"])
+            self.assertEqual(board(resolved["marker"])["total"], 0)
+
+    def test_transitions_and_expired_heartbeat(self):
+        from agentops_progress import focus, work_rows
+        rows = [dict(id="ao-a", status="blocked", comment_count=0, metadata={}),
+                dict(id="ao-b", status="in_progress", comment_count=0,
+                     metadata={"last_heartbeat_at": "2020-01-02T00:00:00Z"})]
+        with tempfile.TemporaryDirectory() as home, mock.patch.dict(os.environ, HOME=home):
+            before = focus(list(work_rows(rows)), 0, 10, None, None)
+            rows[0].update(status="open", priority=0, metadata={"roadmap": "Now", "workerRole": "qa"})
+            after = focus(list(work_rows(rows)), 0, 10, None, before["marker"])
+            for term in ("解阻", "进入 Now", "升 P0", "改派", "心跳过期待核"):
+                self.assertIn(term, str(after["items"]))
 
     def setUp(self):
         self.rows = [
