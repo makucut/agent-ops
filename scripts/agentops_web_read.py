@@ -8,6 +8,7 @@ from datetime import datetime, timedelta, timezone
 from urllib.parse import parse_qs, quote, unquote, urlencode, urlsplit
 
 import agentops_web
+from agentops_work import PHASES, project_key, work_rows
 from agentops_web_http import WebResponse
 
 
@@ -69,7 +70,7 @@ def response_html(status, title, body, extra_headers=None):
     )
 
 
-STATES = {"open": "待办", "in_progress": "进行中", "blocked": "阻塞", "deferred": "暂缓", "closed": "已关闭"}
+STATES = {"open": "待办", "in_progress": "进行中", "blocked": "阻塞", "deferred": "暂缓", "closed": "已关闭", "unknown": "未知"}
 PAGE = 30
 SENSITIVE = re.compile(
     r"(?i)-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)"
@@ -93,10 +94,6 @@ def stamp(value):
     return dt.astimezone(timezone(timedelta(hours=8))).strftime("%Y-%m-%d %H:%M +08:00")
 
 
-def project_key(name):
-    return "agent-ops" if name.lower() in ("agent ops", "agent-ops") else name
-
-
 def project_name(key):
     return "Agent Ops" if key == "agent-ops" else key or "未分类"
 
@@ -107,7 +104,7 @@ def path(key):
     return "/p/" + (quote(key, safe="").replace("~", "~~") if key else "~")
 
 
-def task(row):
+def task(row, info):
     meta = agentops_web.metadata_of(row)
 
     def person(side, fallback):
@@ -128,7 +125,7 @@ def task(row):
                              if summary.get(k)) or row.get("description")
     brief = " ".join(clean(summary).split())
     return dict(id=clean(row.get("id")), title=title, brief=brief[:180] + ("…" if len(brief) > 180 else ""),
-                project=project_key(clean(meta.get("project"))), status=clean(row.get("status")) or "未知",
+                **{k: clean(v) for k, v in info.items()},
                 owner=person("owner", "owner"), worker=person("worker", "assignee"),
                 created=stamp(row.get("created_at")), updated=stamp(row.get("updated_at")),
                 labels=" ".join(clean(v) for v in row.get("labels") or []))
@@ -137,41 +134,59 @@ def task(row):
 def card(item):
     project = item["project"]
     link = path(project) + "/tasks/" + quote(item["id"], safe="")
+    badges = [item["roadmap"] if item["roadmap"] != "unset" else "路线未设置",
+              item["priority"] if item["priority"] != "unset" else "优先级未设置"]
+    if item["progress"]:
+        badges.append("子任务完成 " + item["progress"])
+    if item["blockers"]:
+        badges.append("阻塞依赖 " + item["blockers"])
     state = STATES.get(item["status"], item["status"])
     return (
         '<article class="task"><div class="meta"><b>%s</b> · %s · %s</div>'
         '<h2><a href="%s">%s</a></h2><p>%s</p>'
         '<div>负责 · %s　执行 · %s</div><div class="meta"><time>创建 %s</time> <time>更新 %s</time></div></article>'
-    ) % tuple(map(escape, (state, item["id"], project_name(project), link, item["title"],
+    ) % tuple(map(escape, (state, item["id"], project_name(project) + " · " + " · ".join(badges), link, item["title"],
                            item["brief"] or "暂无摘要", item["owner"], item["worker"], item["created"], item["updated"])))
 
 
 def board(items, groups, current, query, titles):
     status = query.get("status", [""])[0]
+    phase = query.get("roadmap", [""])[0]
+    priority = query.get("priority", [""])[0]
     term = clean(query.get("q", [""])[0])
     rows = items if current is None else groups[current]
     counts = Counter(t["status"] for t in rows)
     labels = dict(STATES)
     labels.update({s: s for s in counts if s not in STATES})
     heading = "全部工作" if current is None else project_name(current)
-    body = ['<h1>%s · %d</h1>' % (escape(heading), len(rows)), '<nav class="projects">']
+    body = ['<h1>%s · 未关 %d</h1>' % (escape(heading), len(rows) - counts['closed']), '<nav class="projects">']
     for key in [None] + sorted(groups, key=lambda k: (not k, k.lower())):
         group = items if key is None else groups[key]
         tally = Counter(t["status"] for t in group)
         name = "全部工作" if key is None else project_name(key)
         subtitle = titles.get(key)
         stats = "　".join(f"{STATES.get(s, s)} {tally[s]}" for s in [*STATES, *sorted(tally.keys() - STATES.keys())])
-        body.append('<a href="%s" aria-current="%s"><strong>%s · %d</strong>%s<small>%s</small></a>' %
-                    (path(key), "page" if key == current else "false", escape(name), len(group),
+        body.append('<a href="%s" aria-current="%s"><strong>%s · 未关 %d</strong> / 历史总数 %d%s<small>%s</small></a>' %
+                    (path(key), "page" if key == current else "false", escape(name), len(group) - tally["closed"], len(group),
                      " · " + escape(subtitle) if subtitle and subtitle != name else "", escape(stats)))
     body.append('</nav><form><input name="q" aria-label="搜索" placeholder="搜索任务、成员或标签" value="%s">'
-                '<select name="status" aria-label="状态"><option value="">全部状态</option>' % escape(term))
-    for key, label in labels.items():
-        body.append('<option value="%s"%s>%s %d</option>' %
-                    (escape(key), " selected" if key == status else "", escape(label), counts[key]))
-    body.append('</select><button>筛选</button> <a href="%s">清除筛选</a> · <a href="/">全部项目</a></form>' % path(current))
-    matches = [t for t in rows if (not status or t["status"] == status)
+                % escape(term))
+    for name, title, selected, values in (
+        ("status", "状态", status, {"": "未关闭", "all": "全部状态", **labels}),
+        ("roadmap", "路线图", phase, {"": "全部路线", **{v: v for v in PHASES}, "unset": "路线未设置"}),
+        ("priority", "优先级", priority, {"": "全部优先级", **{f"P{i}": f"P{i}" for i in range(5)}, "unset": "优先级未设置"}),
+    ):
+        body.append('<select name="%s" aria-label="%s">' % (name, title))
+        for key, label in values.items():
+            body.append('<option value="%s"%s>%s</option>' %
+                        (escape(key), " selected" if key == selected else "", escape(label)))
+        body.append("</select>")
+    body.append('<button>筛选</button> <a href="%s">清除筛选</a> · <a href="/">全部项目</a></form>' % path(current))
+    matches = [t for t in rows if (status == "all" or (t["status"] == status if status else t["status"] != "closed"))
+               and (not phase or t["roadmap"] == phase) and (not priority or t["priority"] == priority)
                and term.casefold() in " ".join(t.values()).casefold()]
+    if not phase:
+        matches.sort(key=lambda t: (*PHASES, "unset").index(t["roadmap"]))
     try:
         page = max(1, min(int(query.get("page", ["1"])[0]), (len(matches) + PAGE - 1) // PAGE))
     except ValueError:
@@ -181,7 +196,7 @@ def board(items, groups, current, query, titles):
     body.extend(card(t) for t in matches[start:start + PAGE])
     for n, name in ((page - 1, "上一页"), (page + 1, "下一页")):
         if 0 < n and (n - 1) * PAGE < len(matches):
-            body.append('<a href="?%s">%s</a> ' % (escape(urlencode(dict(q=term, status=status, page=n))), name))
+            body.append('<a href="?%s">%s</a> ' % (escape(urlencode(dict(q=term, status=status, roadmap=phase, priority=priority, page=n))), name))
     return response_html(200, heading, "".join(body))
 
 
@@ -226,8 +241,8 @@ class ReadApplication:
             issues = self.client.list_issues()
             groups, aliases, titles = {}, {}, {}
             items = []
-            for row in issues:
-                item = task(row)
+            for row, info in work_rows(issues):
+                item = task(row, info)
                 key = item["project"]
                 items.append(item)
                 groups.setdefault(key, []).append(item)

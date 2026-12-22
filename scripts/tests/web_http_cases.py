@@ -47,17 +47,47 @@ class HumanBoardCases(unittest.TestCase):
 
     def test_counts_and_filters(self):
         home = self.page("/")
-        self.assertIn("全部工作 · 72", home)
+        self.assertIn("全部工作 · 未关 57", home)
         self.assertEqual(home.count('class="task"'), 30)
         project = self.page("/p/agent-ops?status=closed")
-        self.assertIn("Agent Ops · 70", project)
+        self.assertIn("Agent Ops · 未关 56", project)
         for label in ("待办", "进行中", "阻塞", "暂缓", "已关闭"):
             self.assertIn(label + " 14", project)
         self.assertEqual(project.count('class="task"'), 14)
-        self.assertEqual(self.page("/p/Agent%20Ops?page=3").count('class="task"'), 10)
+        self.assertEqual(self.page("/p/Agent%20Ops?status=all&page=3").count('class="task"'), 10)
         self.assertIn("清除筛选", project)
         self.assertIn("未指定", self.page("/p/~"))
         self.assertIn("未归类任务", self.page("/p/~"))
+
+    def test_history_does_not_consume_active_pages(self):
+        self.rows[:0] = [dict(id=f"old-{i}", status="closed") for i in range(900)]
+        self.assertIn("匹配 57 项", self.page("/"))
+        self.assertEqual(self.page("/?page=2").count('class="task"'), 27)
+        self.assertIn("匹配 915 项", self.page("/?status=closed"))
+        self.assertIn("匹配 972 项", self.page("/?status=all"))
+        self.assertIn("匹配 901 项", self.page("/p/~?status=all"))
+
+    def test_roadmap_and_dependencies(self):
+        self.rows[0].update(priority=0, issue_type="epic")
+        self.rows[0]["metadata"]["roadmap"] = "now"
+        self.rows[1]["parent"] = "ao-0"
+        self.rows[2].update(parent="ao-0", dependencies=[{"type": "blocks", "depends_on_id": "ao-1"}])
+        self.rows[2]["metadata"]["roadmap"] = "Later"
+        self.rows[4]["dependencies"] = [{"type": "parent-child", "depends_on_id": "ao-0"}]
+        self.rows.append(self.rows[1])
+        now = self.page("/?roadmap=Now")
+        self.assertIn("匹配 2 项", now)
+        self.assertIn("子任务完成 1/3", now)
+        self.assertIn("P0", now)
+        self.assertIn("阻塞依赖 ao-1", self.page("/?roadmap=Later"))
+        self.assertIn("匹配 1 项", self.page("/?priority=P0"))
+        self.assertIn("匹配 56 项", self.page("/p/agent-ops"))
+        self.assertIn("匹配 14 项", self.page("/?status=deferred"))
+        self.assertNotIn("校对", self.page("/p/docs"))
+        self.assertIn("校对", self.page("/p/docs?status=closed"))
+        self.assertIn("匹配 57 项", self.page("/?page=2"))
+        self.rows.clear()
+        self.assertIn("匹配 0 项", self.page("/"))
 
     def test_card_fields_and_global_totals(self):
         self.rows[0].update(created_at="2026-12-01T00:00:00Z", updated_at="2026-12-01T10:00:00+08:00")
@@ -75,7 +105,7 @@ class HumanBoardCases(unittest.TestCase):
             self.assertIn(value, page)
         for value in ("fallback", "hidden", "ses_abcdef", "secret123"):
             self.assertNotIn(value, page)
-        self.assertIn("校对", self.page("/p/%E6%96%87%E6%A1%A3"))
+        self.assertIn("校对", self.page("/p/%E6%96%87%E6%A1%A3?status=all"))
         self.assertEqual(self.app.handle("POST", "/", {}, b"").status, 405)
 
 
