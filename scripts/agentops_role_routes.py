@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import errno
 from pathlib import Path
 import uuid
 import json
@@ -106,7 +107,7 @@ def claude_workspace(route, local):
     return None
 
 
-def deliver_route(route, task_id, runner=None, config=None):
+def deliver_route(route, task_id, runner=None, config=None, detached=False):
     """Run the existing Codex/Claude adapter and return a real delivery state."""
     route_obj = agentops_notify.Route(
         route.get("role", ""), route.get("signature", ""),
@@ -154,9 +155,9 @@ def deliver_route(route, task_id, runner=None, config=None):
             "returncode": getattr(result, "returncode", 1),
         }
     try:
-        if claude:
+        if claude or detached:
             env = os.environ.copy()
-            if route.get("executor") and transport["kind"] == "local":
+            if claude and route.get("executor") and transport["kind"] == "local":
                 env["AO_WORKER"] = route_obj.role
                 env["AGENTOPS_ACTOR"] = route_obj.role
             process = subprocess.Popen(
@@ -179,6 +180,10 @@ def deliver_route(route, task_id, runner=None, config=None):
     except subprocess.TimeoutExpired:
         return {"status": "delivery_timeout", "command": command}
     except OSError as exc:
+        if detached and isinstance(exc, PermissionError):
+            return {"status": "adapter_not_available"}
+        if detached and exc.errno in (errno.EAGAIN, errno.ENOMEM):
+            return {"status": "not_started_temporary"}
         return {"status": "delivery_failed", "command": command, "error": str(exc)}
     if completed.returncode == 0:
         return {"status": "delivery_delivered", "command": command}
@@ -267,6 +272,9 @@ def command_send(args):
     recipient_role = recipient_role or "coordinator"
     if not recipient_role:
         recipient_role = "unbound"
+    if getattr(args, "background", False):
+        from agentops_delivery import submit
+        return submit(args, task, recipient_role, sender_arg or actor())
     route = None
     if recipient_role != "unbound":
         try:
@@ -388,6 +396,8 @@ def parser():
     send.add_argument("--to", dest="to", default="")
     send.add_argument("--text", required=True)
     send.add_argument("--compact", action="store_true")
+    send.add_argument("--idempotency-key")
+    send.add_argument("--background", action="store_true", help=argparse.SUPPRESS)
     send.set_defaults(handler=command_send)
 
     show = commands.add_parser("show")

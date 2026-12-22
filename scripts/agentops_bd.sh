@@ -617,7 +617,8 @@ if [ "$role" = authority ] || [ "$role" = worker ]; then
                             fi
                             exec "$script_path" close "$@"
                             ;;
-                        send|bind) exec "$script_path" role-route "$command" "$@" ;;
+                        send) exec "$script_path" role-route send --background "$@" ;;
+                        bind) exec "$script_path" role-route "$command" "$@" ;;
                         heartbeat) exec "$script_path" heartbeat-safe "$@" ;;
                         notify) exec "$script_path" notify "$@" ;;
                     esac
