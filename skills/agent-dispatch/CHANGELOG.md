@@ -3,6 +3,13 @@
 Skill versions align with the `@viqun/agent-ops` CLI package release that last
 changed this skill.
 
+## 0.5.21 - 2026-12-22
+
+### Changed
+
+- Added the read-only overview and coordinator toolbox. Check numbered
+  receipts separately from queued work and execution evidence.
+
 ## 0.5.20 - 2026-12-22
 
 ### Changed

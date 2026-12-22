@@ -2,6 +2,27 @@
 
 All notable changes to `@viqun/agent-ops` are documented here.
 
+## 0.5.21 - 2026-12-22
+
+### Changed
+
+- Added compact task, role and incremental board reads. Use `ao board --compact`
+  then `--since MARKER`. Continue with the returned marker, snapshot and offset.
+  On restart, discard the drifting page and repeat from offset zero.
+- Added advisory handoff feedback and short offline decision digests.
+- Role sends now queue finite attempts. Reuse the same idempotency key for
+  the same instruction. Inspect `ao task delivery TASK` before any recovery.
+  A queued job, timeout or command exit cannot confirm receipt.
+- Upgrade the authority scripts together before clients. Keep pending jobs
+  intact and allow workers to finish before replacing or rolling back scripts.
+  Only the current target can acknowledge an identifiable notification using
+  its real session on stdin. Older clients may leave delivery unconfirmed.
+  See skills/agent-ops/delivery.md for acknowledgement and recovery.
+- Update CLI launchers separately from the three skills. The skills installer
+  reads the public repository, so publish the matching skill sources there
+  before refreshing local skills. The dispatch toolbox includes a read-only
+  overview of blocked and active work.
+
 ## 0.5.20 - 2026-12-22
 
 ### Changed

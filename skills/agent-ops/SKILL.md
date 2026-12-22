@@ -3,6 +3,7 @@ name: agent-ops
 description: >
   Use Agent Ops for board queries, task claims, handoff records, delegated or
   cross-session work, and recovery after context compaction.
+metadata: {version: "0.5.21"}
 ---
 
 # Agent Ops

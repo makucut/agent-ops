@@ -3,6 +3,7 @@ name: agent-worker
 description: >
   Execute an assigned Agent Ops task, record evidence, and report to the owner.
   Use after receiving an agent-to-agent task-ID handoff.
+metadata: {version: "0.5.21"}
 ---
 
 # Agent Worker
