@@ -2,6 +2,21 @@
 
 All notable changes to `@viqun/agent-ops` are documented here.
 
+## 0.5.20 - 2026-12-22
+
+### Changed
+
+- The board defaults to unclosed work, including deferred tasks. Select closed
+  or all for history. Filter by Now, Next, Later or unset and P0–P4. Children
+  inherit roadmap stages unless overridden. Cards show progress and blockers.
+- Use `ao stats --brief [--project NAME] [--json]` for authority-side counts.
+  Total and status counts include history. Priorities cover unclosed work.
+  The ready count is an estimate of open leaf tasks without unresolved blocking
+  edges. Incomplete dependency lists are excluded. Native Beads ready scheduling
+  rules are not evaluated. Existing route statistics are unchanged.
+- Offline digests summarize batches of five or more events by task and show
+  compact delivery logs and state summaries.
+
 ## 0.5.19 - 2026-12-22
 
 ### Fixed

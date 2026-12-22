@@ -3,6 +3,14 @@
 Skill versions align with the `@viqun/agent-ops` CLI package release that last
 changed this skill.
 
+## 0.5.20 - 2026-12-22
+
+### Changed
+
+- Aligned metadata with CLI 0.5.20. The board defaults to unclosed work and
+  supports roadmap filters. `ao stats --brief` estimates open leaves without
+  unresolved blockers, independently of native Beads ready scheduling.
+
 ## 0.5.19 - 2026-12-22
 
 ### Changed
