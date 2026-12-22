@@ -66,6 +66,24 @@ class OfflineDigestCases(unittest.TestCase):
         self.assertEqual(event["kind"], "review")
         self.assertIn("ready for review", event["brief"])
 
+    def test_waiting_context_keeps_outcome_and_decision(self):
+        for note, pending in (("等待人工确认", "是"), ("Waiting for decision", "是"),
+                              ("等待测试环境", "否"), ("等待解除阻塞", "否")):
+            for prior in (True, False):
+                comments = [{"id": "n", "text": note, "created_at": digest.now_text()}]
+                if prior:
+                    comments.insert(0, {"id": "r", "text": "handoff result\nnotes: ready for review",
+                                        "created_at": digest.now_text()})
+                row = dict(id="ao-a", status="open", updated_at=digest.now_text(), comments=comments)
+                with mock.patch.object(digest, "run_ao", side_effect=[[row], [row]]):
+                    event, = digest.collect_events("unused", "")
+                self.assertEqual(event["kind"], "review" if prior else "note")
+                self.assertEqual(event["pending"], pending)
+                body = Parser(policy=policy.default).parsestr(
+                    digest.digest_message("qa@example.invalid", [event])).get_content()
+                self.assertEqual("ready for review" in body, prior)
+                self.assertIn(note, body)
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.path = pathlib.Path(self.temp.name) / "state.json"

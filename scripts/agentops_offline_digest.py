@@ -202,10 +202,20 @@ def collect_events(
         recent = [e for e in evidence(detail) if not boundary or not e["at"] or parse_time(e["at"]) >= boundary]
         if changed and not recent:
             recent = list(evidence(detail))[:1]
-        effective = next((e for e in recent if e["kind"] != "maintenance"
-                          and e["text"].strip("。… .").lower() not in ("等待", "waiting")), None)
-        if not effective and recent:
+        # A waiting note adds context but cannot resolve an earlier report.
+        waiting = []
+        progress = []
+        for event in recent:
+            if re.match(r"^(?:等待|waiting\b)", event["text"], re.I) and event["kind"] not in ("review", "verdict"):
+                if not progress:
+                    waiting.append(event["text"])
+            elif event["kind"] != "maintenance":
+                progress.append(event)
+        effective = progress[0] if progress else None
+        if not effective and recent and not waiting:
             effective = recent[0]
+        decision = next((note for note in waiting if re.search(
+            r"人工|确认|审批|授权|决策|裁决|待决|decision|approval|confirmation|human", note, re.I)), "")
         report = text((comment or {}).get("text") or detail.get("notes")
                       or detail.get("description") or "状态有更新")
         summary = sanitize(report)
@@ -229,14 +239,20 @@ def collect_events(
             kind = effective["kind"]
             brief = effective["text"] + (" → " + effective["next"] if effective["next"] else "")
         if effective and kind not in ("resolved", "verdict") and status != "closed":
-            for prior in recent:
+            for prior in progress:
                 if prior["kind"] in ("resolved", "verdict"):
                     break
                 if prior["kind"] == "attention" and prior != effective:
                     brief = prior["text"] + " → " + brief
                     kind = "attention"
                     break
-        pending = "是" if (
+        if waiting:
+            context = decision or waiting[0]
+            if not effective or kind in ("resolved", "verdict"):
+                kind, brief = "note", context
+            elif context.strip("。… .").lower() not in ("等待", "waiting"):
+                brief = sanitize(brief, 120) + " → " + context
+        pending = "是" if (decision or
             status.lower() == "blocked" or kind == "attention" or meta.get("wait_human") or meta.get("pending_decision")
             or any(word in summary.lower() for word in ("human", "decision", "pending", "待决"))
         ) else "否"
