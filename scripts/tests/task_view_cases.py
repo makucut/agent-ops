@@ -84,6 +84,38 @@ class TaskViewCases(unittest.TestCase):
             for term in ("解阻", "进入 Now", "升 P0", "改派", "心跳过期待核"):
                 self.assertIn(term, str(after["items"]))
 
+    def test_insert_before_page_does_not_advance(self):
+        from agentops_progress import focus, work_rows
+        for mode in ("P0", "report"):
+            with tempfile.TemporaryDirectory() as home, mock.patch.dict(os.environ, HOME=home):
+                rows = [dict(id=f"ao-{i}", status="open", comment_count=0, comments=[]) for i in range(4)]
+                def read(mark=None, offset=0, **kwargs):
+                    return focus(list(work_rows(rows)), offset, 2, lambda args: rows, mark, **kwargs)
+                base = read()["marker"]
+                for row in rows[1:]:
+                    row.update(comment_count=1, comments=[dict(id="note", text="change")])
+                first = read(base)
+                self.assertEqual(first["next_offset"], 2)
+                if mode == "P0":
+                    rows[0].update(priority=0)
+                else:
+                    rows[0].update(comment_count=2, comments=[
+                        dict(id="one", text="handoff result\nstatus: blocked\nnotes: blocked evidence"),
+                        dict(id="two", text="等待")])
+                second = read(base, 2)
+                self.assertTrue(second.get("restart"))
+                self.assertEqual(second["marker"], base)
+                self.assertIn("ao-0", str(read(second["marker"])["items"]))
+                drift = read(base, 2, snapshot_id=first["snapshot"])
+                self.assertTrue(drift["restart"])
+                retry = read(drift["marker"])
+                if mode == "report":
+                    self.assertIn("blocked evidence", str(retry["items"]))
+                end = read(base, 2, snapshot_id=retry["snapshot"])
+                self.assertIsNone(end["next_offset"])
+                self.assertNotEqual(end["marker"], base)
+                self.assertNotIn("ao-3", str(read(end["marker"])["items"]))
+
     def setUp(self):
         self.rows = [
             {"id": "ao-open-1", "title": "Open 1", "status": "open", "updated_at": "2026-01-02", "metadata": {"project": "demo"}},

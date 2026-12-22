@@ -57,6 +57,15 @@ class OfflineDigestCases(unittest.TestCase):
             self.assertNotIn("ses_", digest.sanitize("X " + token, 7).lower())
             self.assertNotIn(token, digest.sanitize(token))
 
+    def test_waiting_note_preserves_result(self):
+        row = dict(id="ao-demo", status="open", updated_at=digest.now_text(), comments=[
+            dict(id="a", text="handoff result\nnotes: ready for review", created_at=digest.now_text()),
+            dict(id="b", text="等待", created_at=digest.now_text())])
+        with mock.patch.object(digest, "run_ao", side_effect=[[row], [row]]):
+            event, = digest.collect_events("unused", "")
+        self.assertEqual(event["kind"], "review")
+        self.assertIn("ready for review", event["brief"])
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.path = pathlib.Path(self.temp.name) / "state.json"

@@ -139,7 +139,7 @@ def marker_state(token, state=None):
     return token
 
 
-def focus(pairs, offset, limit, read, since):
+def focus(pairs, offset, limit, read, since, snapshot_id=None):
     import time
     old = marker_state(since)
     snapshot, fetch = {}, []
@@ -223,7 +223,22 @@ def focus(pairs, offset, limit, read, since):
     buckets.sort(key=lambda pair: pair[0])
     entries = [e for _, e in buckets] + next_rows[:3]
     result = page(entries, offset, limit)
-    result.update(marker=marker_state(None, snapshot), reset=not bool(old),
+    # Bind the continuation to the original baseline, page boundary and ordered output.
+    token = marker_state(None, snapshot)
+    baseline = since if old else "initial"
+
+    def continuation(position):
+        data = (baseline, token, position, entries)
+        return hashlib.sha256(repr(data).encode()).hexdigest()[:24]
+
+    if offset and snapshot_id != continuation(offset):
+        result.update(restart=True, reason="snapshot changed or missing; repeat from offset 0",
+                      marker=baseline, next_offset=None, reset=True)
+    elif result["next_offset"] is not None:
+        result.update(marker=baseline, snapshot=continuation(result["next_offset"]))
+    else:
+        result["marker"] = token
+    result.update(reset=result.get("reset", not bool(old)),
                   maintenance=len(maintenance), more_next=max(0, len(next_rows)-3))
     return result
 
@@ -248,7 +263,7 @@ def compact(args, read):
                 output.append(card(row, lookup.get(key) or next(work_rows([row]))[1], args.last))
         result = output[0] if len(ids) == 1 else output
     elif args.command == "board":
-        result = focus(pairs, args.offset, args.limit, read, args.since)
+        result = focus(pairs, args.offset, args.limit, read, args.since, getattr(args, "snapshot", None))
     else:
         rows = []
         for row, info in pairs:

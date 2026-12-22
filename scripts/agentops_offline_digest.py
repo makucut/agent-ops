@@ -202,7 +202,10 @@ def collect_events(
         recent = [e for e in evidence(detail) if not boundary or not e["at"] or parse_time(e["at"]) >= boundary]
         if changed and not recent:
             recent = list(evidence(detail))[:1]
-        effective = next((e for e in recent if e["kind"] != "maintenance"), None)
+        effective = next((e for e in recent if e["kind"] != "maintenance"
+                          and e["text"].strip("。… .").lower() not in ("等待", "waiting")), None)
+        if not effective and recent:
+            effective = recent[0]
         report = text((comment or {}).get("text") or detail.get("notes")
                       or detail.get("description") or "状态有更新")
         summary = sanitize(report)
