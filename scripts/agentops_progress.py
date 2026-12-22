@@ -140,7 +140,6 @@ def marker_state(token, state=None):
 
 
 def focus(pairs, offset, limit, read, since, snapshot_id=None):
-    import time
     import agentops_route_vault as vault
     old = marker_state(since)
     notifications = {}
@@ -194,9 +193,6 @@ def focus(pairs, offset, limit, read, since, snapshot_id=None):
         if info["status"] == "closed" and not changes and not any(e["kind"] in ("review", "attention", "verdict") for e in fresh):
             continue
         meta = metadata_of(row)
-        heartbeat = instant(meta.get("last_heartbeat_at"))
-        if info["status"] == "in_progress" and heartbeat and time.time() - heartbeat > 3600:
-            changes.append("心跳过期待核")
         if meta.get("wait_human") or meta.get("pending_decision"):
             changes.append("待决")
         active = []

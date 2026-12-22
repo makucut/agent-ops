@@ -11,10 +11,8 @@ Usage: agentops_heartbeat.sh <issue-id>
 Refresh the issue lease only when its assignee equals AGENTOPS_ACTOR.
 If the issue has no assignee, belongs to another actor, or changes owner
 before the heartbeat, the command stops with a non-zero exit status.
-Ownership mismatch exits 75. This is an optional safety aid, not a gate:
-claims and heartbeats remain fresh for one hour; invoke this command around
-long-running steps so maintenance can distinguish active work from an idle
-claim.
+Ownership mismatch exits 75. Heartbeats are optional activity records.
+Elapsed time does not change task status.
 EOF
 }
 

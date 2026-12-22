@@ -72,7 +72,7 @@ class TaskViewCases(unittest.TestCase):
             resolved = board(changes["marker"])
             self.assertEqual(board(resolved["marker"])["total"], 0)
 
-    def test_transitions_and_expired_heartbeat(self):
+    def test_transitions_ignore_heartbeat_age(self):
         from agentops_progress import focus, work_rows
         rows = [dict(id="ao-a", status="blocked", comment_count=0, metadata={}),
                 dict(id="ao-b", status="in_progress", comment_count=0,
@@ -81,7 +81,9 @@ class TaskViewCases(unittest.TestCase):
             before = focus(list(work_rows(rows)), 0, 10, None, None)
             rows[0].update(status="open", priority=0, metadata={"roadmap": "Now", "workerRole": "qa"})
             after = focus(list(work_rows(rows)), 0, 10, None, before["marker"])
-            for term in ("解阻", "进入 Now", "升 P0", "改派", "心跳过期待核"):
+            for result in (before, after):
+                self.assertNotIn("ao-b", str(result["items"]))
+            for term in ("解阻", "进入 Now", "升 P0", "改派"):
                 self.assertIn(term, str(after["items"]))
 
     def test_insert_before_page_does_not_advance(self):
