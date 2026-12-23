@@ -10,7 +10,9 @@ import agentops_notify as notify
 import agentops_route_vault as vault
 import agentops_role_routes as routes
 
-CHECKS = (15, 30, 60, 120)
+CHECK_ONLY_FROM = 120
+RECEIPT_DEADLINE = 300
+CHECKS = (15, 30, 60, CHECK_ONLY_FROM, RECEIPT_DEADLINE)
 FINAL = {"failed", "received", "unconfirmed"}
 
 
@@ -149,8 +151,11 @@ def tick(identifier, now, read, deliver):
         reason = "route_changed" if not route else stopped(issue) if issue else ""
         if reason:
             return change(row, "failed", reason, now), None
-        if age >= 120:
+        if age >= RECEIPT_DEADLINE:
             return change(row, "unconfirmed", "receipt_missing", now), None
+        # The extension allows receipts only, including after worker recovery.
+        if age >= CHECK_ONLY_FROM:
+            return row, None
         if issue is None:
             return change(row, row["status"], "task_read_failed", now), None
         if row["status"] != "queued" or age < row.get("due", 0):
@@ -208,7 +213,7 @@ def work(identifier):
         delay = row["start"] + due - time.time()
         if delay > 0:
             time.sleep(delay)
-        elif due and due != 120:
+        elif due and due != RECEIPT_DEADLINE:
             continue
         row = tick(identifier, time.time(), routes.bd_json,
                    lambda route, task: routes.deliver_route(route, task, detached=True))

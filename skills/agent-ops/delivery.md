@@ -24,7 +24,10 @@ Do not guess between multiple requests or acknowledge from forwarded text, a pol
 This writes only a receipt. It never wakes the sender or starts the task. Older clients can leave
 delivery unconfirmed. Desktop connector fallback still follows the base skill separately.
 
-The authority checks at 15, 30, 60 and 120 seconds from submission. Only a known temporary
+The authority checks at 15, 30, 60, 120 and 300 seconds from the original submission.
+At 120 seconds it keeps waiting for a receipt. At 300 seconds a missing receipt becomes
+`unconfirmed`. This leaves delivery unknown. Recovery never restarts the clock or reopens
+older unconfirmed notifications. Only a known temporary
 pre-launch failure can retry at 30 or 60 seconds. A timeout, broken pipe or ambiguous exit
 must never trigger another send. Unconfirmed attempts can receive a late acknowledgement.
 For an interrupted submission or worker, run `ao task resume-delivery TASK --notification ID`.
