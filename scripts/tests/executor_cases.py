@@ -285,6 +285,13 @@ raise SystemExit(int(os.environ.get("FAKE_CLAUDE_EXEC_RC", "0")))
         self.assertEqual(process.returncode, 0, process.stderr or process.stdout)
 
     def test_plan_has_required_sections(self):
+        if not os.path.isfile(PLAN) and not os.path.exists(os.path.join(ROOT, ".git")):
+            # A distribution includes the worker contract, not repository plans.
+            with open(os.path.join(ROOT, "skills", "agent-worker", "SKILL.md"), encoding="utf-8") as handle:
+                contract = handle.read()
+            self.assertIn("executor exec <role>", contract)
+            self.assertIn("does not create a profile or choose a model", contract)
+            return
         with open(PLAN, encoding="utf-8") as handle:
             plan = handle.read()
         for marker in (

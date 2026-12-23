@@ -58,7 +58,7 @@ def metadata(task):
 
 def summary(task):
     meta = metadata(task)
-    return sanitize({
+    result = sanitize({
         "id": task.get("id"),
         "title": task.get("title"),
         "status": task.get("status"),
@@ -70,6 +70,10 @@ def summary(task):
         "updated_at": task.get("updated_at"),
         "description": task.get("description"),
     })
+    if task.get("status") == "blocked":
+        from agentops_web_read import block_reason
+        result["blocked_reason"] = block_reason(task, task.get("comments") or []) or "原因待补"
+    return result
 
 
 def command_show(args):
@@ -113,6 +117,7 @@ def main(argv=None):
     show.add_argument("--detail", action="store_true")
     show.set_defaults(handler=command_show)
     listing = commands.add_parser("list", help="list open tasks")
+    listing.add_argument("--json", action="store_true")
     listing.add_argument("--status")
     listing.add_argument("--project")
     listing.add_argument("--role", help="filter by work role/scope")
@@ -120,6 +125,9 @@ def main(argv=None):
     listing.add_argument("--offset", type=int, default=0)
     listing.set_defaults(handler=command_list)
     board = commands.add_parser("board", allow_abbrev=False)
+    form = board.add_mutually_exclusive_group()
+    form.add_argument("--json", action="store_true")
+    form.add_argument("--text", action="store_true")
     board.add_argument("--since")
     board.add_argument("--snapshot", help="continuation from the previous board page")
     board.add_argument("--limit", type=int)
@@ -127,6 +135,18 @@ def main(argv=None):
     for command in (listing, show, board):
         command.add_argument("--compact", action="store_true")
     args = parser.parse_args(argv)
+    terminal = os.getenv("AO_VIEW_TTY") == "1" or sys.stdout.isatty()
+    if args.command in ("board", "list"):
+        args.json |= os.getenv("AO_VIEW_JSON") == "1"
+    if args.command == "list":
+        args.text = terminal and not (args.json or args.compact)
+        args.compact |= args.text
+    if args.command == "board":
+        args.text |= os.getenv("AO_VIEW_TEXT") == "1"
+        if args.json and args.text:
+            parser.error("choose either --text or --json")
+        if not args.json and not args.since and not args.snapshot:
+            args.text |= terminal or not (args.compact or args.offset or args.limit is not None)
     if args.command == "show":
         args.compact |= args.last is not None or bool(args.evidence) or len(args.task) > 1
         if args.compact and args.detail:
@@ -137,7 +157,10 @@ def main(argv=None):
         if not args.compact:
             args.task = args.task[0]
     else:
-        args.limit = args.limit if args.limit is not None else (10 if args.compact else 50)
+        if args.limit is None:
+            args.limit = 10 if args.compact or args.command == "board" else 50
+            if args.command == "board" and args.compact and args.text:
+                args.limit = 6
         if not 1 <= args.limit <= 200 or args.offset < 0:
             parser.error("limit must be 1..200 and offset must be non-negative")
         if args.command == "list":

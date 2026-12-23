@@ -2,6 +2,25 @@
 
 All notable changes to `@viqun/agent-ops` are documented here.
 
+## 0.5.22 - 2026-12-23
+
+### Changed
+
+- Maintenance still recomputes dependencies. Idle time alone no longer
+  blocks tasks, posts comments or triggers heartbeat age warnings.
+- The web board links unfinished prerequisites separately from manual block
+  reasons. Missing reasons and unresolved references are marked for review.
+- `ao board` shows a Chinese overview of unclosed work. Use `--detail` for
+  the previous Markdown with history. Migrate plain board Markdown consumers
+  before switching. `--compact` uses shorter text in a terminal and preserves
+  JSON in a pipe. Select `--text` or `--json` explicitly for predictable output.
+- Cold reads use one brief list with pending decisions. Use task details for
+  comment-only context. Continue incremental reads with the returned marker,
+  snapshot and offset. Fresh activity precedes historical closures.
+- Task cards show block reasons. Uncertain delivery retains safe adapter
+  exit diagnostics without retrying nonzero exits. The existing 120-second
+  receipt window is unchanged.
+
 ## 0.5.21 - 2026-12-22
 
 ### Changed
