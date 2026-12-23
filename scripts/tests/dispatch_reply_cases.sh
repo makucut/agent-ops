@@ -99,7 +99,7 @@ chmod +x "$BIN/bd"
 
 cat >"$BIN/python" <<FAKE_PYTHON_EOF
 #!/bin/sh
-if [ "\${1:-}" = "$AUTH/scripts/tasks_view.py" ]; then
+if [ "\${1:-}" = "$AUTH/scripts/agentops_task_view.py" ]; then
   exit 0
 fi
 exec "$REAL_PYTHON" "\$@"

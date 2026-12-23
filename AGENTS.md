@@ -104,8 +104,8 @@ rules. Keep command syntax and behavioral boundaries in the skill files.
   regenerate the view on the authority.
 - Do not commit local configuration, logs, databases, caches, backup archives,
   or generated launchd plists.
-- Maintenance jobs may mark stale work blocked. They must never assign, reclaim,
-  dispatch, or close automatically.
+- Maintenance recomputes native dependencies only. Never change task status
+  or post a comment because a claim or heartbeat is old.
 - If protocol and implementation disagree, reproduce the behavior in a test or
   reproduction command before changing either side.
 - Public release changes must pass `scripts/tests/public_release_audit.sh`.

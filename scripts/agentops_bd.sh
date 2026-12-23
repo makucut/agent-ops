@@ -183,7 +183,8 @@ Usage:
   agentops_bd.sh admin stats|config|workers|authority-route [...]
   Task show defaults to a brief summary; add --detail for full history.
   Task list defaults to open tasks; use --limit and --offset for pagination.
-  agentops_bd.sh board
+  agentops_bd.sh board [--compact] [--text|--json] [--since MARKER] [--offset N --snapshot TOKEN]
+  agentops_bd.sh board --detail   full Markdown including closed history
   agentops_bd.sh --readonly <bd-command ...>
   agentops_bd.sh <bd-command ...>
   agentops_bd.sh create|new [--id <issue-id>] [...]
@@ -281,6 +282,11 @@ esac
 if [ "${1:-}" = help ]; then
     print_usage
     exit 0
+fi
+
+# Carry display intent outside argv so older authorities can ignore it.
+if [ "${1:-}" = board ] || { [ "${1:-}" = task ] && [ "${2:-}" = list ]; }; then
+    if [ -t 1 ]; then export AO_VIEW_TTY=1; fi
 fi
 
 if [ "$#" -eq 0 ]; then
@@ -746,10 +752,10 @@ EOF
             ;;
         board)
             shift
-            if [ "$#" -gt 0 ]; then
-                exec "$python_cmd" "$repo_root/scripts/agentops_task_view.py" board "$@"
+            if [ "${AO_BOARD_HISTORY:-}" = 1 ] || { [ "$#" -eq 1 ] && [ "$1" = --detail ]; }; then
+                exec "$python_cmd" "$repo_root/scripts/tasks_view.py" --stdout
             fi
-            exec "$python_cmd" "$repo_root/scripts/tasks_view.py" --stdout ;;
+            exec "$python_cmd" "$repo_root/scripts/agentops_task_view.py" board "$@" ;;
         claim)
             shift
             issue_id=
@@ -1099,10 +1105,38 @@ case "$1" in
         fi
         ;;
 esac
-remote="$remote exec /bin/sh ./scripts/agentops_bd.sh --authority"
+# The .21 wrapper accepts compact reads, but not .22 display options.
+view=
+case "$1:${2:-}" in
+    board:*) view=board ;;
+    task:list) view=list ;;
+esac
+if [ -n "$view" ]; then
+    if [ "${AO_VIEW_TTY:-}" = 1 ]; then remote="$remote AO_VIEW_TTY=1"; fi
+    if [ "$view" = board ]; then
+        # Older wrappers recognize board options only after --compact or --since.
+        case "${2:-}" in
+            --detail)
+                if [ "$#" -eq 2 ]; then
+                    remote="$remote AO_BOARD_HISTORY=1"
+                    set -- board
+                fi ;;
+            --snapshot|--offset|--limit)
+                shift
+                set -- board --compact "$@" ;;
+        esac
+    fi
+fi
+remote_args=
 for arg do
-    remote="$remote $(quote_arg "$arg")"
+    case "$view:$arg" in
+        list:--json) remote="$remote AO_VIEW_JSON=1" ;;
+        board:--json) remote="$remote AO_VIEW_JSON=1"; remote_args="$remote_args '--compact'" ;;
+        board:--text) remote="$remote AO_VIEW_TEXT=1" ;;
+        *) remote_args="$remote_args $(quote_arg "$arg")" ;;
+    esac
 done
+remote="$remote exec /bin/sh ./scripts/agentops_bd.sh --authority$remote_args"
 if [ "$1" = task ] && [ "${2:-}" = list ] && [ -n "$work_role" ]; then
     # Older authority wrappers do not derive task-list filtering from
     # AO_WORK_ROLE. Preserve the explicit option across the SSH boundary.

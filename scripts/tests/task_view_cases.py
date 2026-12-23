@@ -72,7 +72,7 @@ class TaskViewCases(unittest.TestCase):
             resolved = board(changes["marker"])
             self.assertEqual(board(resolved["marker"])["total"], 0)
 
-    def test_transitions_and_expired_heartbeat(self):
+    def test_transitions_ignore_heartbeat_age(self):
         from agentops_progress import focus, work_rows
         rows = [dict(id="ao-a", status="blocked", comment_count=0, metadata={}),
                 dict(id="ao-b", status="in_progress", comment_count=0,
@@ -81,7 +81,9 @@ class TaskViewCases(unittest.TestCase):
             before = focus(list(work_rows(rows)), 0, 10, None, None)
             rows[0].update(status="open", priority=0, metadata={"roadmap": "Now", "workerRole": "qa"})
             after = focus(list(work_rows(rows)), 0, 10, None, before["marker"])
-            for term in ("解阻", "进入 Now", "升 P0", "改派", "心跳过期待核"):
+            for result in (before, after):
+                self.assertNotIn("ao-b", str(result["items"]))
+            for term in ("解阻", "进入 Now", "升 P0", "改派"):
                 self.assertIn(term, str(after["items"]))
 
     def test_insert_before_page_does_not_advance(self):
@@ -115,6 +117,99 @@ class TaskViewCases(unittest.TestCase):
                 self.assertIsNone(end["next_offset"])
                 self.assertNotEqual(end["marker"], base)
                 self.assertNotIn("ao-3", str(read(end["marker"])["items"]))
+
+    def test_pending_decisions_on_cold_and_warm_pages(self):
+        rows = [dict(id=f"ao-{i}", status="open" if i < 87 else "closed", priority=3,
+                     metadata={"roadmap": "Now"}, comment_count=3) for i in range(885)]
+        rows[10]["metadata"]["pending_decision"] = "confirm"
+        rows[11]["metadata"]["wait_human"] = True
+        rows[87]["metadata"]["wait_human"] = True
+        with tempfile.TemporaryDirectory() as home, mock.patch.dict(os.environ, HOME=home), \
+                mock.patch.object(view, "run", return_value=rows) as read, mock.patch("builtins.print") as out:
+            token = None
+            for flags in (["--json"], ["--compact", "--text"]):
+                for warm in (False, True):
+                    read.reset_mock()
+                    view.main(["board", *flags, *(["--since", token] if warm else [])])
+                    page = out.call_args.args[0]
+                    self.assertEqual(read.call_count, 1)
+                    self.assertEqual(page.count("待决"), 2)
+                    self.assertIn("ao-10", page)
+                    self.assertIn("ao-11", page)
+                    self.assertNotIn("ao-87", page)
+                    if not warm and "--json" in flags:
+                        token = json.loads(page)["marker"]
+
+    def test_board_cold_read(self):
+        rows = [dict(id=f"ao-{i}", status="closed" if i >= 87 else "open", priority=3,
+                     comment_count=4, title="示例", metadata={"brief": "摘要"}) for i in range(885)]
+        rows[85].update(status="blocked", blocked_reason="缺少授权", priority=0,
+                        dependencies=[{"type": "blocks", "depends_on_id": "ao-86"}])
+        with tempfile.TemporaryDirectory() as home, mock.patch.dict(os.environ, HOME=home), \
+                mock.patch.object(view, "run", return_value=rows) as read, mock.patch("builtins.print") as out:
+            view.main(["board", "--compact", "--json"])
+            result = json.loads(out.call_args.args[0])
+            self.assertEqual(result["total"], 87)
+            self.assertEqual(result["items"][0][0], "ao-85")
+            self.assertNotIn("closed", str(result["items"]))
+            self.assertIn("缺少授权", str(result["items"]))
+            self.assertEqual(read.call_count, 1)
+            view.main(["board", "--text"])
+            self.assertIn("等待 #ao-86", out.call_args.args[0])
+            self.assertIn("未关闭", out.call_args.args[0])
+            self.assertEqual(view.summary(rows[85])["blocked_reason"], "缺少授权")
+            view.main(["show", "ao-85", "--compact"])
+            self.assertEqual(json.loads(out.call_args.args[0])["blocked_reason"], "缺少授权")
+
+    def test_new_blocker_precedes_standing_priorities(self):
+        from agentops_progress import focus, work_rows
+        rows = [dict(id=f"ao-{i}", status="open", priority=0, comment_count=0) for i in range(15)]
+        rows[-1]["priority"] = 2
+        with tempfile.TemporaryDirectory() as home, mock.patch.dict(os.environ, HOME=home):
+            first = focus(list(work_rows(rows)), 0, 5, None, None, browse=True)
+            second = focus(list(work_rows(rows)), 5, 5, None, first["marker"], first["snapshot"], browse=True)
+            self.assertNotIn("restart", second)
+            rows[-1]["status"] = "blocked"
+            delta = focus(list(work_rows(rows)), 0, 5, None, first["marker"], browse=True)
+            self.assertEqual(delta["items"][0][0], "ao-14")
+
+    def test_closed_changes_follow_active_changes(self):
+        from agentops_progress import focus, work_rows
+        rows = [dict(id=f"ao-{i}", status="open", comment_count=0) for i in range(20)]
+        with tempfile.TemporaryDirectory() as home, mock.patch.dict(os.environ, HOME=home):
+            base = focus(list(work_rows(rows)), 0, 10, None, None, browse=True)
+            for row in rows[:-1]:
+                row["status"] = "closed"
+            rows[-1]["status"] = "blocked"
+            delta = focus(list(work_rows(rows)), 0, 1, None, base["marker"], browse=True)
+            self.assertEqual(delta["items"][0][0], "ao-19")
+            self.assertEqual(delta["next_offset"], 1)
+            self.assertEqual(delta["total"], 20)
+
+    def test_terminal_intent_and_legacy_pipe(self):
+        rows = [dict(id=f"ao-{i}", title="示例", description="long description",
+                     priority=0, status="open", metadata={"project": "demo", "workerRole": "qa"})
+                for i in range(55)]
+        rows.extend([dict(id="ao-b", status="blocked"), dict(id="ao-c", status="closed")])
+        def output(*flags):
+            with mock.patch.object(view, "run", return_value=rows), mock.patch("builtins.print") as out:
+                view.main(["list", *flags])
+                return out.call_args.args[0]
+        with mock.patch.object(sys.stdout, "isatty", return_value=False):
+            legacy = json.loads(output())
+            self.assertEqual(legacy["limit"], 50)
+            self.assertEqual(legacy["total"], 55)
+            with mock.patch.dict(os.environ, AO_VIEW_TTY="1"):
+                page = output()
+                self.assertEqual(len(page.splitlines()), 11)
+                self.assertIn("阻塞", page)
+                self.assertIn("共 56 项", page)
+                self.assertNotIn("long description", page)
+                self.assertEqual(json.loads(output("--json")), legacy)
+                self.assertEqual(len(json.loads(output("--compact"))["items"]), 10)
+                filtered = output("--role", "qa", "--project", "demo", "--limit", "3", "--offset", "3")
+                self.assertEqual(len(filtered.splitlines()), 4)
+                self.assertIn("--offset 6", filtered)
 
     def setUp(self):
         self.rows = [

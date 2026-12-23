@@ -3,6 +3,14 @@
 Skill versions align with the `@viqun/agent-ops` CLI package release that last
 changed this skill.
 
+## 0.5.22 - 2026-12-23
+
+### Changed
+
+- Use `ao board --json` for machine reads and `ao board --detail` for historical
+  Markdown. Cold summaries show pending decisions without scanning comments.
+  Idle time alone no longer indicates a blocked task.
+
 ## 0.5.21 - 2026-12-22
 
 ### Changed

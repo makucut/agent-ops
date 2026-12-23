@@ -9,7 +9,7 @@ Keep these operating rules intact unless the change explicitly revisits them:
 - Owners and humans can close tasks with or without an external verdict.
 - A human request to close a task must not be rejected.
 - Review and handoff diagnostics are advisory, not closure gates.
-- Stale claims become `blocked`; they are not reclaimed or auto-dispatched.
+- Maintenance recomputes dependencies. Idle time never changes task status.
 - The Reminders bridge is incremental and never deletes or rebuilds a list.
 - Machine-specific values belong in the ignored `config/agentops.conf` and
   `config/agentops-routes.json`.

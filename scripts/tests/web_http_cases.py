@@ -67,6 +67,40 @@ class HumanBoardCases(unittest.TestCase):
         self.assertIn("匹配 972 项", self.page("/?status=all"))
         self.assertIn("匹配 901 项", self.page("/p/~?status=all"))
 
+    def test_prerequisites_and_manual_block(self):
+        self.rows = [
+            dict(id="ao-target", title="交付", status="blocked", metadata={"project": "team", "blocked_reason": "等待授权"},
+                 dependencies=[{"type": "blocks", "depends_on_id": "ao-a"},
+                               {"dependency_type": "blocks", "id": "ao-b"},
+                               {"type": "blocks", "depends_on_id": "ao-missing"},
+                               {"type": "blocks", "depends_on_id": "ao-done"},
+                               {"type": "parent-child", "depends_on_id": "ao-parent"}]),
+            dict(id="ao-a", title="前置 <A>", status="open", metadata={"project": "Agent Ops"}),
+            dict(id="ao-b", title="确认范围", status="in_progress"),
+            dict(id="ao-done", title="已完成", status="closed")]
+        for url in ("/p/team", "/p/team/tasks/ao-target"):
+            html = self.page(url)
+            self.assertIn('href="/p/agent-ops/tasks/ao-a">等待 #ao-a 前置 &lt;A&gt;', html)
+            self.assertIn('href="/p/~/tasks/ao-b">等待 #ao-b 确认范围', html)
+            self.assertIn("等待 #ao-missing 待核", html)
+            self.assertNotIn("等待 #ao-parent", html)
+            self.assertNotIn("等待 #ao-done", html)
+            self.assertIn("阻塞原因：等待授权", html)
+        self.rows[1]["status"] = "closed"
+        self.assertNotIn("等待 #ao-a", self.page("/p/team"))
+        self.rows[0]["dependencies"] = []
+        self.assertIn("阻塞原因：等待授权", self.page("/p/team"))
+        self.rows[0]["metadata"].pop("blocked_reason")
+        self.rows[0]["notes"] = "reason: no result/release after yesterday; idle 86400s"
+        self.assertIn("原因待补", self.page("/p/team"))
+        self.assertNotIn("idle 86400s", self.page("/p/team"))
+        self.assertEqual(self.rows[0]["status"], "blocked")
+        self.rows[0]["comment_count"] = 2
+        self.comments = lambda key: [{"text": "blocked_reason: 等待人工确认"},
+                                     {"author": "agentops-bd-maintenance", "text": "blocked_reason: idle 86400s"}]
+        for url in ("/p/team", "/p/team/tasks/ao-target"):
+            self.assertIn("阻塞原因：等待人工确认", self.page(url))
+
     def test_roadmap_and_dependencies(self):
         self.rows[0].update(priority=0, issue_type="epic")
         self.rows[0]["metadata"]["roadmap"] = "now"
@@ -79,7 +113,7 @@ class HumanBoardCases(unittest.TestCase):
         self.assertIn("匹配 2 项", now)
         self.assertIn("子任务完成 1/3", now)
         self.assertIn("P0", now)
-        self.assertIn("阻塞依赖 ao-1", self.page("/?roadmap=Later"))
+        self.assertIn("等待 #ao-1 任务 1", self.page("/?roadmap=Later"))
         self.assertIn("匹配 1 项", self.page("/?priority=P0"))
         self.assertIn("匹配 56 项", self.page("/p/agent-ops"))
         self.assertIn("匹配 14 项", self.page("/?status=deferred"))
