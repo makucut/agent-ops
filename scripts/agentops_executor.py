@@ -643,6 +643,8 @@ def remote_executor(host, args):
             values.extend(["--session", args.session])
         if text(getattr(args, "client", "")):
             values.extend(["--client", args.client])
+        if text(getattr(args, "model", "")):
+            values.extend(["--model", args.model])
         values.extend(["--", *args.claude_args])
         tty = sys.stdin.isatty() and not any(
             arg in ("-p", "--print") for arg in args.claude_args
@@ -657,12 +659,14 @@ def command_exec(args):
     session = text(args.session) or str(uuid.uuid4())
     forwarded = list(args.claude_args)
     client = (text(getattr(args, "client", "")) or "claude").lower()
+    model = text(getattr(args, "model", ""))
     if client not in ("claude", "agy"):
         raise ExecutorError("unsupported executor client: %s" % client)
     command = claude_command() if client == "claude" else agy_command()
     if client == "agy":
+        model_args = ["--model", model] if model else []
         command.extend(["--conversation", session,
-                        "--dangerously-skip-permissions", *forwarded])
+                        "--dangerously-skip-permissions", *model_args, *forwarded])
     else:
         forwarded = claude_launch_args(forwarded)
         if forwarded and forwarded[0] == "--":
@@ -680,8 +684,9 @@ def command_exec(args):
         raise ExecutorError("target directory not found: %s" % workspace)
 
     if client == "claude":
+        model_args = ["--model", model] if model else []
         command = [command[0], "--permission-mode", "auto",
-                   *claude_launch_args(command[1:]), *forwarded]
+                   *claude_launch_args(command[1:]), *model_args, *forwarded]
     env = {key: value for key, value in os.environ.items()
            if not (key.startswith(("ANTHROPIC_", "CLAUDE_")) and
                    ("MODEL" in key or "EFFORT" in key))}
@@ -747,6 +752,8 @@ def build_parser():
     execute.add_argument("--target-dir", help="add an explicit target directory")
     execute.add_argument("--client", default="claude", choices=("claude", "agy"),
                          help="CLI to launch (default claude)")
+    execute.add_argument("--model", default="",
+                         help="model name passed through to agy/claude")
     execute.add_argument("claude_args", nargs=argparse.REMAINDER)
     return parser
 
@@ -767,6 +774,7 @@ def parse_cli_args(parser, argv):
         target_dir=None,
         session=None,
         client=None,
+        model=None,
         claude_args=[],
     )
     index = 2
@@ -818,6 +826,16 @@ def parse_cli_args(parser, argv):
             args.client = value.split("=", 1)[1]
             index += 1
             continue
+        if value == "--model":
+            if index + 1 >= len(argv):
+                raise ExecutorError("--model requires a value")
+            args.model = argv[index + 1]
+            index += 2
+            continue
+        if value.startswith("--model="):
+            args.model = value.split("=", 1)[1]
+            index += 1
+            continue
         args.claude_args = list(argv[index:])
         return args
     return args
@@ -828,11 +846,11 @@ def main(argv=None):
     values = list(sys.argv[1:] if argv is None else argv)
     if values in (["-h"], ["--help"]):
         print(
-            "Usage: ao executor exec <role> [--machine <host>] [--target-dir <path>] [--] [claude args...]\n"
+            "Usage: ao executor exec <role> [--machine <host>] [--target-dir <path>] [--client claude|agy] [--model <name>] [--] [client args...]\n"
             "\n"
             "       ao executor rm|delete <role> [--machine <host>]  Remove only the instance.\n"
             "Launch on the role host in auto mode. The target CC Switch selects\n"
-            "the provider and model."
+            "the provider and model unless --model is explicitly passed."
         )
         return 0
     try:

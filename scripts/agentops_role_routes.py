@@ -202,6 +202,21 @@ def deliver_route(route, task_id, runner=None, config=None, detached=False):
 
 
 def command_declare(args):
+    client = str(args.client or "").strip().lower()
+    preset_clients = agentops_notify.DESKTOP_CLIENTS | agentops_notify.HEADLESS_CLI_CLIENTS | {"codex"}
+    if client not in preset_clients:
+        print(
+            "ao role declare: warning: non-preset --client %r "
+            "(known: %s)" % (args.client, ", ".join(sorted(preset_clients))),
+            file=sys.stderr,
+        )
+    elif client in agentops_notify.HEADLESS_CLI_CLIENTS:
+        print(
+            "ao role declare: warning: --client %r is a CLI client; "
+            "verify this session is actually running in a CLI environment "
+            "(desktop sessions cannot receive direct delivery and must declare *-desktop)" % args.client,
+            file=sys.stderr,
+        )
     emit(public_route(vault.declare_role(
         args.role, args.session, args.client, args.machine, actor(),
         executor=getattr(args, "executor", False), executor_cwd=args.executor_cwd
@@ -305,6 +320,7 @@ def command_send(args):
     result = {
         "task": args.task,
         "from": sender,
+        "from_role": sender,
         "to_role": recipient_role,
         "status": states[-1],
         "states": states,
@@ -320,7 +336,7 @@ def command_send(args):
     if delivery.get("returncode") is not None:
         result["adapter_rc"] = delivery["returncode"]
     if getattr(args, "compact", False):
-        result = {k: result[k] for k in ("task", "to_role", "status", "adapter_rc") if k in result}
+        result = {k: result[k] for k in ("task", "from_role", "to_role", "status", "adapter_rc") if k in result}
         result["next"] = "verify receipt" if states[-1] in ("delivery_queued", "delivery_delivered") else "check route and adapter"
     emit(result)
 

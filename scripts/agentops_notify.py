@@ -33,9 +33,9 @@ EXIT_REJECTED = 73
 EXIT_BOOKKEEPING = 74
 
 
-DESKTOP_CLIENTS = frozenset({"codex-desktop", "antigravity-desktop", "claude-desktop"})
+DESKTOP_CLIENTS = frozenset({"codex-desktop", "antigravity-desktop", "claude-desktop", "antigravity"})
 HEADLESS_CLI_CLIENTS = frozenset({
-    "opencode", "claude", "claude-code", "agy", "antigravity", "antigravity-cli",
+    "opencode", "claude", "claude-code", "agy", "antigravity-cli",
 })
 DESKTOP_DELIVERY_HINT = (
     "AO 无法直接投递至桌面端，请由人类转发或用 ao executor 拉起 CLI 会话覆盖角色声明，"

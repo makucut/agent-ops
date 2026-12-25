@@ -17,7 +17,7 @@ FINAL = {"failed", "received", "unconfirmed"}
 
 
 def public(row):
-    return {k: row[k] for k in ("task", "to_role", "notification_id", "status",
+    return {k: row[k] for k in ("task", "from_role", "to_role", "notification_id", "status",
                                 "attempts", "elapsed_ms", "reason", "adapter_rc",
                                 "error_category", "hint") if k in row}
 
@@ -77,7 +77,7 @@ def submit(args, issue, role, sender):
                         raise vault.VaultError("idempotency key already used for a different request")
                     return existing
         route = data["role_routes"].get(role, {}).get("current") or {}
-        row = dict(task=task, to_role=role, notification_id=identifier, start=start,
+        row = dict(task=task, from_role=sender, to_role=role, notification_id=identifier, start=start,
                    target=route.get("route_id"), attempts=0, request=request, content=content,
                    pending_notification_id=identifier, pending_to=role)
         jobs[identifier] = change(row, "submitting", "comment_pending", start)
