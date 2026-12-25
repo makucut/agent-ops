@@ -124,7 +124,10 @@ def deliver_route(route, task_id, runner=None, config=None, detached=False):
             config = {}
     command = agentops_notify.adapter_command(route_obj, task_id, config=config)
     if not command:
-        return {"status": "adapter_not_available", "command": []}
+        result = {"status": "adapter_not_available", "command": []}
+        if route_obj.client in agentops_notify.DESKTOP_CLIENTS:
+            result["hint"] = agentops_notify.DESKTOP_DELIVERY_HINT
+        return result
     transport = agentops_notify.machine_transport(route_obj.machine, config)
     if not transport:
         return {"status": "adapter_not_available", "command": command}
@@ -168,7 +171,12 @@ def deliver_route(route, task_id, runner=None, config=None, detached=False):
             try:
                 rc = process.wait(timeout=10)
             except subprocess.TimeoutExpired:
-                return {"status": "delivery_running", "command": command}
+                running = {"status": "delivery_running", "command": command}
+                if agentops_notify.adapter_family(
+                        route_obj.client, route_obj.signature
+                ) in agentops_notify.HEADLESS_CLI_CLIENTS:
+                    running["hint"] = agentops_notify.CLI_RUNNING_HINT
+                return running
             return {"status": "delivery_failed" if rc else "adapter_completed",
                     "command": command, "returncode": rc}
         completed = subprocess.run(
@@ -307,6 +315,8 @@ def command_send(args):
         result["session_available"] = bool(route.get("session"))
     if delivery.get("command"):
         result["adapter"] = delivery["command"][0]
+    if delivery.get("hint"):
+        result["hint"] = delivery["hint"]
     if delivery.get("returncode") is not None:
         result["adapter_rc"] = delivery["returncode"]
     if getattr(args, "compact", False):

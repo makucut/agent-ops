@@ -16,7 +16,8 @@ FINAL = {"failed", "received", "unconfirmed"}
 
 def public(row):
     return {k: row[k] for k in ("task", "to_role", "notification_id", "status",
-                                "attempts", "elapsed_ms", "reason", "adapter_rc", "error_category") if k in row}
+                                "attempts", "elapsed_ms", "reason", "adapter_rc",
+                                "error_category", "hint") if k in row}
 
 
 def records(data):
@@ -147,9 +148,14 @@ def tick(identifier, now, read, deliver):
         route = current(data, row)
         age = now - row["start"]
         reason = "route_changed" if not route else stopped(issue) if issue else ""
+        if route and route.get("client") in notify.DESKTOP_CLIENTS:
+            row["hint"] = notify.DESKTOP_DELIVERY_HINT
         if reason:
             return change(row, "failed", reason, now), None
         if age >= 120:
+            if route.get("client") and notify.adapter_family(
+                    route["client"], "") in notify.HEADLESS_CLI_CLIENTS:
+                row["hint"] = notify.CLI_RUNNING_HINT
             return change(row, "unconfirmed", "receipt_missing", now), None
         if issue is None:
             return change(row, row["status"], "task_read_failed", now), None

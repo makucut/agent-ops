@@ -33,6 +33,21 @@ EXIT_REJECTED = 73
 EXIT_BOOKKEEPING = 74
 
 
+DESKTOP_CLIENTS = frozenset({"codex-desktop", "antigravity-desktop", "claude-desktop"})
+HEADLESS_CLI_CLIENTS = frozenset({
+    "opencode", "claude", "claude-code", "agy", "antigravity", "antigravity-cli",
+})
+DESKTOP_DELIVERY_HINT = (
+    "AO 无法直接投递至桌面端，请由人类转发或用 ao executor 拉起 CLI 会话覆盖角色声明，"
+    "勿重复发送"
+)
+CLI_RUNNING_HINT = (
+    "后台 CLI 可能仍在执行（120s 回执窗偏短），请先查任务板，勿盲目重发"
+)
+CLI_INVALID_SESSION_HINT = (
+    "会话无效或属桌面端目录，请用 ao executor 拉起新的 CLI 会话覆盖声明"
+)
+
 def adapter_family(client="", signature=""):
     client = str(client or "").strip().lower()
     aliases = {
@@ -299,7 +314,8 @@ def adapter_command(route, issue_id, config=None):
         return ["claude", "--permission-mode", "auto", "--resume", session, "-p", issue_id]
     if client in ("agy", "antigravity", "antigravity-cli"):
         binary = os.environ.get("AGENTOPS_AGY_BIN", "agy")
-        return [binary, "--conversation", session, "--print", issue_id]
+        return [binary, "--conversation", session,
+                "--dangerously-skip-permissions", "--print", issue_id]
     return None
 
 

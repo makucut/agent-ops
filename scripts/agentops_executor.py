@@ -19,6 +19,8 @@ from datetime import datetime, timezone
 
 from agentops_worker_tiers import claude_launch_args
 
+import sys as _dbg_sys
+
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(SCRIPT_DIR)
 DEFAULT_HOME = os.path.expanduser("~/.local/share/agent-ops/executor")
@@ -117,6 +119,10 @@ def npx_command():
 
 def claude_command():
     return command_parts("AGENTOPS_CLAUDE_BIN", "claude")
+
+
+def agy_command():
+    return command_parts("AGENTOPS_AGY_BIN", "agy")
 
 
 def process_timeout():
@@ -554,7 +560,7 @@ def command_presets(args):
     return 0
 
 
-def declare_executor_role(role, session, workspace):
+def declare_executor_role(role, session, workspace, client="claude-code"):
     actor = text(os.environ.get("AGENTOPS_ACTOR"))
     if not actor:
         actor = "executor-%s-%s" % (profile_name(role), socket.gethostname())
@@ -563,7 +569,9 @@ def declare_executor_role(role, session, workspace):
         [
             ao, "role", "declare", role,
             "--session", session,
-            "--client", "claude-code", "--executor", "--executor-cwd", workspace,
+            "--client", client,
+            *(["--executor", "--executor-cwd", workspace]
+              if client == "claude-code" else []),
             "--machine", socket.gethostname(),
         ],
         env={**os.environ, "AGENTOPS_ACTOR": actor},
@@ -635,6 +643,8 @@ def remote_executor(host, args):
             values.extend(["--target-dir", args.target_dir])
         if args.session:
             values.extend(["--session", args.session])
+        if text(getattr(args, "client", "")):
+            values.extend(["--client", args.client])
         values.extend(["--", *args.claude_args])
         tty = sys.stdin.isatty() and not any(
             arg in ("-p", "--print") for arg in args.claude_args
@@ -647,24 +657,33 @@ def remote_executor(host, args):
 def command_exec(args):
     profile_name(args.name)
     session = text(args.session) or str(uuid.uuid4())
-    command = claude_command()
     forwarded = list(args.claude_args)
-    forwarded = claude_launch_args(forwarded)
-    if forwarded and forwarded[0] == "--":
-        forwarded = forwarded[1:]
-    has_session_flag = any(
-        value in ("--session-id", "--resume", "--continue") or
-        value.startswith(("--session-id=", "--resume="))
-        for value in forwarded
-    )
-    if not has_session_flag:
-        command.extend(["--session-id", session])
+    client = (text(getattr(args, "client", "")) or "claude").lower()
+    if client not in ("claude", "agy"):
+        raise ExecutorError("unsupported executor client: %s" % client)
+    command = claude_command() if client == "claude" else agy_command()
+    if client == "agy":
+        command.extend(["--conversation", session,
+                        "--dangerously-skip-permissions", *forwarded])
+    else:
+        forwarded = claude_launch_args(forwarded)
+        if forwarded and forwarded[0] == "--":
+            forwarded = forwarded[1:]
+        has_session_flag = any(
+            value in ("--session-id", "--resume", "--continue") or
+            value.startswith(("--session-id=", "--resume="))
+            for value in forwarded
+        )
+        if not has_session_flag:
+            command.extend(["--session-id", session])
     selected_target = text(args.target_dir) or role_target_dir(args.name)
     workspace = os.path.abspath(os.path.expanduser(selected_target or os.getcwd()))
     if not os.path.isdir(workspace):
         raise ExecutorError("target directory not found: %s" % workspace)
 
-    command = [command[0], "--permission-mode", "auto", *claude_launch_args(command[1:]), *forwarded]
+    if client == "claude":
+        command = [command[0], "--permission-mode", "auto",
+                   *claude_launch_args(command[1:]), *forwarded]
     env = {key: value for key, value in os.environ.items()
            if not (key.startswith(("ANTHROPIC_", "CLAUDE_")) and
                    ("MODEL" in key or "EFFORT" in key))}
@@ -677,7 +696,9 @@ def command_exec(args):
             return process.returncode
         try:
             with instance_record(args.name) as path:
-                route = declare_executor_role(args.name, session, workspace)
+                route = declare_executor_role(
+                    args.name, session, workspace,
+                    "claude-code" if client == "claude" else "agy")
                 write_json_file(path, {"route_id": route})
                 inode = os.stat(path).st_ino
             while True:
@@ -695,9 +716,9 @@ def command_exec(args):
             process.wait()
             raise
     except FileNotFoundError as exc:
-        raise ExecutorError("Claude executable not found: %s" % command[0]) from exc
+        raise ExecutorError("executor executable not found: %s" % command[0]) from exc
     except PermissionError as exc:
-        raise ExecutorError("Claude executable is not runnable: %s" % command[0]) from exc
+        raise ExecutorError("executor executable is not runnable: %s" % command[0]) from exc
     except KeyboardInterrupt:
         return 130
 
@@ -726,6 +747,8 @@ def build_parser():
     for sub in (execute, remove):
         sub.add_argument("--machine", default="", help="local or SSH host alias")
     execute.add_argument("--target-dir", help="add an explicit target directory")
+    execute.add_argument("--client", default="claude", choices=("claude", "agy"),
+                         help="CLI to launch (default claude)")
     execute.add_argument("claude_args", nargs=argparse.REMAINDER)
     return parser
 
@@ -745,6 +768,7 @@ def parse_cli_args(parser, argv):
         machine="",
         target_dir=None,
         session=None,
+        client=None,
         claude_args=[],
     )
     index = 2
@@ -784,6 +808,16 @@ def parse_cli_args(parser, argv):
             continue
         if value.startswith("--session="):
             args.session = value.split("=", 1)[1]
+            index += 1
+            continue
+        if value == "--client":
+            if index + 1 >= len(argv):
+                raise ExecutorError("--client requires a value")
+            args.client = argv[index + 1]
+            index += 2
+            continue
+        if value.startswith("--client="):
+            args.client = value.split("=", 1)[1]
             index += 1
             continue
         args.claude_args = list(argv[index:])

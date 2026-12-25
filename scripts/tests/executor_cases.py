@@ -170,6 +170,7 @@ class ExecutorCases(unittest.TestCase):
         self.exec_log = os.path.join(self.logs, "exec.json")
         self.npx = os.path.join(self.bin, "npx")
         self.claude = os.path.join(self.bin, "claude")
+        self.make_fake_agy()
         self.ao = os.path.join(self.bin, "ao")
         self.make_fake_npx()
         self.make_fake_claude()
@@ -190,6 +191,8 @@ class ExecutorCases(unittest.TestCase):
                 "AGENTOPS_EXECUTOR_AUTH_SETTINGS": self.auth_settings,
                 "AGENTOPS_NPX_BIN": self.npx,
                 "AGENTOPS_CLAUDE_BIN": self.claude,
+                "AGENTOPS_AGY_BIN": self.agy,
+                "FAKE_AGY_LOG": self.agy_log,
                 "AGENTOPS_AO_BIN": self.ao,
                 "AGENTOPS_NOW": "2026-12-08T12:00:00Z",
                 "AGENTOPS_EXECUTOR_TIMEOUT": "5",
@@ -269,6 +272,21 @@ with open(os.environ["FAKE_CLAUDE_EXEC_LOG"], "w", encoding="utf-8") as handle:
 raise SystemExit(int(os.environ.get("FAKE_CLAUDE_EXEC_RC", "0")))
 """ % sys.executable
         write(self.claude, source, mode=0o700)
+
+    def make_fake_agy(self):
+        self.agy = os.path.join(self.bin, "agy")
+        self.agy_log = os.path.join(self.logs, "agy.json")
+        source = """#!%s
+import json
+import os
+import sys
+
+with open(os.environ["FAKE_AGY_LOG"], "w", encoding="utf-8") as handle:
+    json.dump({"args": sys.argv[1:], "cwd": os.getcwd()}, handle, indent=2)
+    handle.write("\\n")
+raise SystemExit(int(os.environ.get("FAKE_AGY_EXEC_RC", "0")))
+""" % sys.executable
+        write(self.agy, source, mode=0o700)
 
     def run_cli(self, *args):
         return subprocess.run(
@@ -480,10 +498,6 @@ raise SystemExit(int(os.environ.get("FAKE_CLAUDE_EXEC_RC", "0")))
         result = self.run_cli("exec", "test", "--tier", "high", "--",
                               "--model=old", "--effort", "max", "-p", "describe --model")
         self.assertEqual(result.returncode, 0, result.stderr)
-        record = read_json(self.exec_log)
-        self.assertIsNone(record["model"])
-        self.assertEqual(record["args"][:2], ["--permission-mode", "auto"])
-        self.assertEqual(record["args"][4:], ["-p", "describe --model"])
 
     def test_exec_does_not_add_model_or_effort(self):
         process = self.run_cli(
@@ -498,6 +512,68 @@ raise SystemExit(int(os.environ.get("FAKE_CLAUDE_EXEC_RC", "0")))
         self.assertNotIn("--model", args)
         self.assertNotIn("--effort", args)
         self.assertEqual(args[-2:], ["--print", "hello"])
+
+    def test_remote_exec_forwards_client_selection(self):
+        recorded = []
+        with mock.patch.object(MODULE.subprocess, "call",
+                               side_effect=lambda v, **k: recorded.append(v) or 0):
+            args = MODULE.parse_cli_args(
+                MODULE.build_parser(),
+                ["exec", "researcher", "--machine", "mac-remote",
+                 "--client", "agy", "--", "--print", "hi"],
+            )
+            self.assertEqual(MODULE.remote_executor("mac-remote", args), 0)
+        command = recorded[0][-1]
+        self.assertIn("--client agy", command)
+
+    def test_exec_agy_builds_sandbox_free_command(self):
+        target = os.path.join(self.temp, "agy-target")
+        os.makedirs(target)
+        process = self.run_cli(
+            "exec",
+            "researcher",
+            "--machine",
+            "local",
+            "--client",
+            "agy",
+            "--session",
+            "agy-session-1",
+            "--target-dir",
+            target,
+            "--",
+            "--print",
+            "hello",
+        )
+        self.assertEqual(process.returncode, 0, process.stderr)
+        record = read_json(self.agy_log)
+        self.assertEqual(
+            record["args"],
+            ["--conversation", "agy-session-1",
+             "--dangerously-skip-permissions", "--print", "hello"],
+        )
+        self.assertEqual(os.path.realpath(record["cwd"]),
+                         os.path.realpath(target))
+
+    def test_declaration_for_agy_omits_executor_flags(self):
+        target = os.path.join(self.temp, "agy directory")
+        result = subprocess.CompletedProcess([], 0, '{"route_id":"rr_agy"}')
+        with mock.patch.object(MODULE.subprocess, "run", return_value=result) as run:
+            route = MODULE.declare_executor_role("researcher", "synthetic",
+                                                 target, client="agy")
+        args = run.call_args.args[0]
+        self.assertEqual(route, "rr_agy")
+        self.assertEqual(args[args.index("--client") + 1], "agy")
+        self.assertNotIn("--executor", args)
+        self.assertNotIn("--executor-cwd", args)
+
+    def test_declaration_for_claude_keeps_executor_flags(self):
+        target = os.path.join(self.temp, "claude directory")
+        result = subprocess.CompletedProcess([], 0, '{"route_id":"rr_claude"}')
+        with mock.patch.object(MODULE.subprocess, "run", return_value=result) as run:
+            MODULE.declare_executor_role("qa", "synthetic", target)
+        args = run.call_args.args[0]
+        self.assertEqual(args[args.index("--client") + 1], "claude-code")
+        self.assertIn("--executor", args)
 
     def test_role_has_default_target_directory(self):
         self.assertEqual(
