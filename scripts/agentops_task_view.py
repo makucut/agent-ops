@@ -117,6 +117,7 @@ def main(argv=None):
     show.add_argument("--detail", action="store_true")
     show.set_defaults(handler=command_show)
     listing = commands.add_parser("list", help="list open tasks")
+    listing.add_argument("--json", action="store_true")
     listing.add_argument("--status")
     listing.add_argument("--project")
     listing.add_argument("--role", help="filter by work role/scope")
@@ -134,8 +135,18 @@ def main(argv=None):
     for command in (listing, show, board):
         command.add_argument("--compact", action="store_true")
     args = parser.parse_args(argv)
+    terminal = os.getenv("AO_VIEW_TTY") == "1" or sys.stdout.isatty()
+    if args.command in ("board", "list"):
+        args.json |= os.getenv("AO_VIEW_JSON") == "1"
+    if args.command == "list":
+        args.text = terminal and not (args.json or args.compact)
+        args.compact |= args.text
     if args.command == "board":
-        args.text = args.text or not (args.json or args.compact or args.since or args.snapshot or args.offset or args.limit is not None)
+        args.text |= os.getenv("AO_VIEW_TEXT") == "1"
+        if args.json and args.text:
+            parser.error("choose either --text or --json")
+        if not args.json and not args.since and not args.snapshot:
+            args.text |= terminal or not (args.compact or args.offset or args.limit is not None)
     if args.command == "show":
         args.compact |= args.last is not None or bool(args.evidence) or len(args.task) > 1
         if args.compact and args.detail:

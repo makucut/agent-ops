@@ -2,6 +2,23 @@
 
 All notable changes to `@viqun/agent-ops` are documented here.
 
+## Unreleased
+
+- Wait up to 300 seconds from submission for a role delivery receipt. The
+  120-second check remains. Retry limits and adapter timeouts are unchanged.
+
+## Unreleased
+
+- Add an agy executor client (`ao executor exec <role> --client agy`) and
+  send agy notifications with `--dangerously-skip-permissions`.
+- Surface readable hints for undeliverable desktop routes, headless CLI
+  deliveries that are still running, unconfirmed receipts, and fast adapter
+  failures.
+- Let `ao task claim --force` take over another worker's claim with a
+  takeover comment, and print a one-time hint (current assignee and lease
+  state) before refusing a plain claim.
+- Drop an unused debug import from the executor.
+
 ## 0.5.22 - 2026-12-23
 
 ### Changed

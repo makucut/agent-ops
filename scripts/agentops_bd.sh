@@ -224,8 +224,6 @@ Create flags:
 
 board, --help, stats and --readonly do not require AGENTOPS_ACTOR.
 claim also accepts AO_WORKER when --worker is omitted.
-claim also accepts --force to take over another worker's claim with an
-audit comment.
 All commands that can write require a valid AGENTOPS_ACTOR.
 --role <role> sets the work role and may appear before or after a command.
 EOF
@@ -286,12 +284,9 @@ if [ "${1:-}" = help ]; then
     exit 0
 fi
 
-# Preserve caller terminal intent across non-interactive SSH.
-if [ "${1:-}" = board ] && [ -t 1 ]; then
-    case " $* " in
-        *" --json "*|*" --text "*|*" --since "*|*" --snapshot "*|*" --detail "*) ;;
-        *" --compact "*) set -- "$@" --text ;;
-    esac
+# Carry display intent outside argv so older authorities can ignore it.
+if [ "${1:-}" = board ] || { [ "${1:-}" = task ] && [ "${2:-}" = list ]; }; then
+    if [ -t 1 ]; then export AO_VIEW_TTY=1; fi
 fi
 
 if [ "$#" -eq 0 ]; then
@@ -757,7 +752,7 @@ EOF
             ;;
         board)
             shift
-            if [ "$#" -eq 1 ] && [ "$1" = --detail ]; then
+            if [ "${AO_BOARD_HISTORY:-}" = 1 ] || { [ "$#" -eq 1 ] && [ "$1" = --detail ]; }; then
                 exec "$python_cmd" "$repo_root/scripts/tasks_view.py" --stdout
             fi
             exec "$python_cmd" "$repo_root/scripts/agentops_task_view.py" board "$@" ;;
@@ -768,12 +763,8 @@ EOF
             session=${AGENTOPS_SESSION:-}
             worker_client=
             worker_machine=
-            claim_force=
             while [ "$#" -gt 0 ]; do
                 case "$1" in
-                    --force)
-                        claim_force=1
-                        shift ;;
                     --worker)
                         if [ "$#" -lt 2 ]; then
                             echo "Agent Ops claim: --worker requires a value" >&2
@@ -833,49 +824,6 @@ EOF
                     worker_machine=${worker_machine:-${worker##*@}}
                     ;;
             esac
-            claim_state=$("$bd_cmd" show "$issue_id" --json 2>/dev/null | "$python_cmd" -c '
-import datetime
-import json
-import os
-import sys
-try:
-    data = json.load(sys.stdin)
-except ValueError:
-    raise SystemExit
-if isinstance(data, list):
-    data = data[0] if data else {}
-assignee = (data.get("assignee") or "").strip()
-if not assignee:
-    raise SystemExit
-now_raw = os.environ.get("AGENTOPS_NOW")
-now = datetime.datetime.now(datetime.timezone.utc)
-if now_raw:
-    try:
-        now = datetime.datetime.strptime(now_raw.replace("Z", "+0000"),
-                                         "%Y-%m-%dT%H:%M:%S%z")
-    except ValueError:
-        pass
-hb = (data.get("metadata") or {}).get("last_heartbeat_at") or ""
-state = "租约状态未知"
-if hb:
-    try:
-        t = datetime.datetime.strptime(hb.replace("Z", "+0000"),
-                                       "%Y-%m-%dT%H:%M:%S%z")
-        age = (now - t).total_seconds()
-        state = "租约已过期" if age > 300 else "租约未过期"
-    except ValueError:
-        pass
-print("%s\t%s" % (assignee, state))
-') || claim_state=""
-            if [ -n "$claim_state" ]; then
-                claim_assignee=${claim_state%%	*}
-                claim_lease=${claim_state#*	}
-                if [ "$claim_force" != "1" ] && [ "$claim_assignee" != "$actor" ]; then
-                    printf 'Agent Ops claim: 当前任务已被 %s 认领（%s），如需强制接管请加 --force\n' \
-                        "$claim_assignee" "$claim_lease" >&2
-                    exit 1
-                fi
-            fi
             claimed_at=${AGENTOPS_NOW:-$(date -u '+%Y-%m-%dT%H:%M:%SZ')}
             route_id=
             if [ -n "$session" ]; then
@@ -901,7 +849,6 @@ print(json.load(sys.stdin).get("route_id", ""))
                     exit 1
                 fi
                 if ! "$bd_cmd" --actor "$actor" update "$issue_id" --claim \
-                    ${claim_force:+--force} \
                     --set-metadata "worker=$worker" \
                     --set-metadata "worker_client=$worker_client" \
                     --set-metadata "worker_machine=$worker_machine" \
@@ -916,7 +863,6 @@ print(json.load(sys.stdin).get("route_id", ""))
                 fi
             else
                 if ! "$bd_cmd" --actor "$actor" update "$issue_id" --claim \
-                    ${claim_force:+--force} \
                     --set-metadata "worker=$worker" \
                     --set-metadata "worker_client=$worker_client" \
                     --set-metadata "worker_machine=$worker_machine" \
@@ -925,23 +871,6 @@ print(json.load(sys.stdin).get("route_id", ""))
                     --set-metadata "last_heartbeat_at=$claimed_at" \
                     --unset-metadata worker_session; then
                     echo "Agent Ops claim: issue claimed but worker metadata update failed" >&2
-                    exit 1
-                fi
-            fi
-            if [ "$claim_force" -eq 1 ] && [ -n "${claim_assignee:-}" ] \
-                && [ "${claim_assignee:-}" != "$actor" ]; then
-                takeover_note=$(printf '%s\n' \
-                    '```handoff takeover' \
-                    "task: $issue_id" \
-                    "from_assignee: $claim_assignee" \
-                    "to_worker: $worker" \
-                    "actor: $actor" \
-                    "lease: $claim_lease" \
-                    'mode: ao task claim --force' \
-                    '```')
-                if ! printf '%s\n' "$takeover_note" |
-                    "$bd_cmd" --actor "$actor" comment "$issue_id" --stdin; then
-                    echo "Agent Ops claim: takeover completed but comment failed" >&2
                     exit 1
                 fi
             fi
@@ -1176,10 +1105,38 @@ case "$1" in
         fi
         ;;
 esac
-remote="$remote exec /bin/sh ./scripts/agentops_bd.sh --authority"
+# The .21 wrapper accepts compact reads, but not .22 display options.
+view=
+case "$1:${2:-}" in
+    board:*) view=board ;;
+    task:list) view=list ;;
+esac
+if [ -n "$view" ]; then
+    if [ "${AO_VIEW_TTY:-}" = 1 ]; then remote="$remote AO_VIEW_TTY=1"; fi
+    if [ "$view" = board ]; then
+        # Older wrappers recognize board options only after --compact or --since.
+        case "${2:-}" in
+            --detail)
+                if [ "$#" -eq 2 ]; then
+                    remote="$remote AO_BOARD_HISTORY=1"
+                    set -- board
+                fi ;;
+            --snapshot|--offset|--limit)
+                shift
+                set -- board --compact "$@" ;;
+        esac
+    fi
+fi
+remote_args=
 for arg do
-    remote="$remote $(quote_arg "$arg")"
+    case "$view:$arg" in
+        list:--json) remote="$remote AO_VIEW_JSON=1" ;;
+        board:--json) remote="$remote AO_VIEW_JSON=1"; remote_args="$remote_args '--compact'" ;;
+        board:--text) remote="$remote AO_VIEW_TEXT=1" ;;
+        *) remote_args="$remote_args $(quote_arg "$arg")" ;;
+    esac
 done
+remote="$remote exec /bin/sh ./scripts/agentops_bd.sh --authority$remote_args"
 if [ "$1" = task ] && [ "${2:-}" = list ] && [ -n "$work_role" ]; then
     # Older authority wrappers do not derive task-list filtering from
     # AO_WORK_ROLE. Preserve the explicit option across the SSH boundary.

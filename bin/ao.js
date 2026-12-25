@@ -20,7 +20,7 @@ function helpProgram() {
   const task = program.command('task').description('Beads-backed task operations');
   for (const [name, description] of [
     ['create <title>', 'create a task with optional project and role metadata'],
-    ['list', 'list open tasks; --compact lists ten unclosed tasks'],
+    ['list', 'terminal: ten unclosed tasks; --json or pipe: legacy list; --compact: compact JSON'],
     ['show <task-id>', '--compact [--last N | --evidence ID], batch IDs or --detail'],
     ['claim <task-id>', 'claim or take over the current worker assignment'],
     ['comment <task-id>', 'write Beads evidence'],

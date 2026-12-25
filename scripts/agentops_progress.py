@@ -346,4 +346,17 @@ def compact(args, read):
             rows.append(line(row, info))
         rows.sort(key=lambda r: (r[3] not in ("blocked", "in_progress"), r[2], r[0]))
         result = page(rows, args.offset, args.limit)
+        if args.text:
+            from agentops_web_read import STATES
+            lines = []
+            for key, stage, priority, status, project, worker, title in result["items"]:
+                lines.append(" · ".join((key, STATES.get(status, status),
+                                         stage if stage != "unset" else "未排期",
+                                         priority if priority != "unset" else "未定级",
+                                         project or "未分类", worker, title)))
+            footer = f"共 {result['total']} 项"
+            if result["next_offset"] is not None:
+                footer += f" · 下一页 --offset {result['next_offset']}"
+            print("\n".join([*lines, footer]))
+            return
     print(json.dumps(result, ensure_ascii=False, separators=(",", ":")))

@@ -186,6 +186,31 @@ class TaskViewCases(unittest.TestCase):
             self.assertEqual(delta["next_offset"], 1)
             self.assertEqual(delta["total"], 20)
 
+    def test_terminal_intent_and_legacy_pipe(self):
+        rows = [dict(id=f"ao-{i}", title="示例", description="long description",
+                     priority=0, status="open", metadata={"project": "demo", "workerRole": "qa"})
+                for i in range(55)]
+        rows.extend([dict(id="ao-b", status="blocked"), dict(id="ao-c", status="closed")])
+        def output(*flags):
+            with mock.patch.object(view, "run", return_value=rows), mock.patch("builtins.print") as out:
+                view.main(["list", *flags])
+                return out.call_args.args[0]
+        with mock.patch.object(sys.stdout, "isatty", return_value=False):
+            legacy = json.loads(output())
+            self.assertEqual(legacy["limit"], 50)
+            self.assertEqual(legacy["total"], 55)
+            with mock.patch.dict(os.environ, AO_VIEW_TTY="1"):
+                page = output()
+                self.assertEqual(len(page.splitlines()), 11)
+                self.assertIn("阻塞", page)
+                self.assertIn("共 56 项", page)
+                self.assertNotIn("long description", page)
+                self.assertEqual(json.loads(output("--json")), legacy)
+                self.assertEqual(len(json.loads(output("--compact"))["items"]), 10)
+                filtered = output("--role", "qa", "--project", "demo", "--limit", "3", "--offset", "3")
+                self.assertEqual(len(filtered.splitlines()), 4)
+                self.assertIn("--offset 6", filtered)
+
     def setUp(self):
         self.rows = [
             {"id": "ao-open-1", "title": "Open 1", "status": "open", "updated_at": "2026-01-02", "metadata": {"project": "demo"}},
