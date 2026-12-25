@@ -2,7 +2,7 @@
 
 All notable changes to `@viqun/agent-ops` are documented here.
 
-## Unreleased
+## 0.5.23 - 2026-12-25
 
 - Wait up to 300 seconds from submission for a role delivery receipt. The
   120-second check remains. Retry limits and adapter timeouts are unchanged.
