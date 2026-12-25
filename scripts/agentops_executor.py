@@ -769,6 +769,11 @@ def command_exec(args):
                 )
                 return 1
             with instance_record(args.name) as path:
+                print(
+                    "ao executor: starting a new session for %s (replaces current route); "
+                    "use 'ao task send' or '--session <id>' to continue an existing session" % args.name,
+                    file=sys.stderr,
+                )
                 route = declare_executor_role(args.name, session, workspace, "agy")
                 write_json_file(path, {"route_id": route})
             return 0
@@ -788,6 +793,12 @@ def command_exec(args):
             return process.wait()
         try:
             with instance_record(args.name) as path:
+                if not text(args.session):
+                    print(
+                        "ao executor: starting a new session for %s (replaces current route); "
+                        "use 'ao task send' or '--session <id>' to continue an existing session" % args.name,
+                        file=sys.stderr,
+                    )
                 route = declare_executor_role(
                     args.name, session, workspace,
                     "claude-code" if client == "claude" else "agy")

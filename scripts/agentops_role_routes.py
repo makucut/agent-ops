@@ -11,6 +11,7 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
 
 import agentops_route_vault as vault
 import agentops_notify
@@ -163,22 +164,37 @@ def deliver_route(route, task_id, runner=None, config=None, detached=False):
             if claude and route.get("executor") and transport["kind"] == "local":
                 env["AO_WORKER"] = route_obj.role
                 env["AGENTOPS_ACTOR"] = route_obj.role
-            process = subprocess.Popen(
-                command, env=env, cwd=(workspace or ROOT) if transport["kind"] == "local" else ROOT,
-                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL, start_new_session=True,
-            )
+            err_file = tempfile.TemporaryFile(mode="w+b")
             try:
-                rc = process.wait(timeout=10)
-            except subprocess.TimeoutExpired:
-                running = {"status": "delivery_running", "command": command}
-                if agentops_notify.adapter_family(
-                        route_obj.client, route_obj.signature
-                ) in agentops_notify.HEADLESS_CLI_CLIENTS:
-                    running["hint"] = agentops_notify.CLI_RUNNING_HINT
-                return running
-            return {"status": "delivery_failed" if rc else "adapter_completed",
-                    "command": command, "returncode": rc}
+                process = subprocess.Popen(
+                    command, env=env, cwd=(workspace or ROOT) if transport["kind"] == "local" else ROOT,
+                    stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                    stderr=err_file, start_new_session=True,
+                )
+                try:
+                    rc = process.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    running = {"status": "delivery_running", "command": command}
+                    if agentops_notify.adapter_family(
+                            route_obj.client, route_obj.signature
+                    ) in agentops_notify.HEADLESS_CLI_CLIENTS:
+                        running["hint"] = agentops_notify.CLI_RUNNING_HINT
+                    return running
+                outcome = {"status": "delivery_failed" if rc else "adapter_completed",
+                           "command": command, "returncode": rc}
+                if rc:
+                    err_file.seek(0, os.SEEK_END)
+                    size = err_file.tell()
+                    err_file.seek(max(0, size - 512))
+                    snippet = err_file.read().decode("utf-8", errors="replace").strip()
+                    if route_obj.session:
+                        snippet = snippet.replace(route_obj.session, "[redacted]")
+                    if snippet:
+                        snippet = snippet[:200].replace("\n", " ")
+                        _log_delivery_error(task_id, route_obj.role, route_obj.route_id, rc, snippet)
+                return outcome
+            finally:
+                err_file.close()
         completed = subprocess.run(
             command, cwd=ROOT, capture_output=True, text=True,
             timeout=10, check=False,
@@ -195,10 +211,33 @@ def deliver_route(route, task_id, runner=None, config=None, detached=False):
         return {"status": "delivery_failed", "command": command, "error": str(exc)}
     if completed.returncode == 0:
         return {"status": "delivery_delivered", "command": command}
-    return {
+    failed = {
         "status": "delivery_failed", "command": command,
         "returncode": completed.returncode,
     }
+    snippet = (completed.stderr or "").strip()
+    if route_obj.session:
+        snippet = snippet.replace(route_obj.session, "[redacted]")
+    if snippet:
+        _log_delivery_error(task_id, route_obj.role, route_obj.route_id,
+                            completed.returncode, snippet[:200].replace("\n", " "))
+    return failed
+
+
+def _log_delivery_error(task_id, role, route_id, rc, snippet):
+    """Append redacted adapter stderr to a mode-0600 local diagnostic log."""
+    try:
+        log_dir = Path.home() / ".local" / "state" / "agent-ops"
+        log_dir.mkdir(parents=True, exist_ok=True)
+        log_path = log_dir / "delivery-errors.log"
+        fd = os.open(str(log_path), os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+        with os.fdopen(fd, "a", encoding="utf-8") as stream:
+            stream.write(json.dumps({
+                "task": task_id, "role": role, "route_id": route_id,
+                "rc": rc, "stderr": snippet,
+            }, ensure_ascii=False) + "\n")
+    except OSError:
+        pass
 
 
 def command_declare(args):
