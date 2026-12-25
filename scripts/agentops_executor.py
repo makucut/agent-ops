@@ -558,6 +558,30 @@ def command_presets(args):
     return 0
 
 
+def resolve_route_session(role, route_id):
+    actor = text(os.environ.get("AGENTOPS_ACTOR"))
+    if not actor:
+        actor = "executor-%s-%s" % (profile_name(role), socket.gethostname())
+    ao = os.environ.get("AGENTOPS_AO_BIN", "ao")
+    process = subprocess.run(
+        [ao, "role-route", "resolve-session", role, "--route-id", route_id],
+        env={**os.environ, "AGENTOPS_ACTOR": actor},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if process.returncode != 0:
+        detail = (process.stderr or process.stdout or "route resolution failed").strip()
+        raise ExecutorError("could not resolve route_id %s for %s: %s" % (route_id, role, detail[:300]))
+    try:
+        payload = json.loads(process.stdout)
+        if not text(payload.get("session")):
+            raise ValueError
+        return payload
+    except (ValueError, TypeError, AttributeError) as exc:
+        raise ExecutorError("resolved route is missing session ID") from exc
+
+
 def declare_executor_role(role, session, workspace, client="claude-code"):
     actor = text(os.environ.get("AGENTOPS_ACTOR"))
     if not actor:
@@ -641,6 +665,8 @@ def remote_executor(host, args):
             values.extend(["--target-dir", args.target_dir])
         if args.session:
             values.extend(["--session", args.session])
+        if text(getattr(args, "route_id", "")):
+            values.extend(["--route-id", args.route_id])
         if text(getattr(args, "client", "")):
             values.extend(["--client", args.client])
         if text(getattr(args, "model", "")):
@@ -693,11 +719,28 @@ def command_exec(args):
     prompt = text(getattr(args, "prompt", ""))
     if prompt:
         forwarded = ["-p", prompt, *forwarded]
-    client = (text(getattr(args, "client", "")) or "claude").lower()
+    route_id_arg = text(getattr(args, "route_id", ""))
+    if route_id_arg and text(args.session):
+        raise ExecutorError("cannot combine --session and --route-id")
+    resumed_route = None
+    if route_id_arg:
+        resumed_route = resolve_route_session(args.name, route_id_arg)
+    raw_client = text(getattr(args, "client", ""))
+    if not raw_client and resumed_route:
+        resolved_client = text(resumed_route.get("client")).lower()
+        if resolved_client in ("agy", "antigravity-cli"):
+            raw_client = "agy"
+        elif resolved_client in ("claude", "claude-code"):
+            raw_client = "claude"
+    client = (raw_client or "claude").lower()
     model = text(getattr(args, "model", ""))
     if client not in ("claude", "agy"):
         raise ExecutorError("unsupported executor client: %s" % client)
-    selected_target = text(args.target_dir) or role_target_dir(args.name)
+    selected_target = (
+        text(args.target_dir)
+        or (text(resumed_route.get("executor_cwd")) if resumed_route else "")
+        or role_target_dir(args.name)
+    )
     workspace = os.path.abspath(os.path.expanduser(selected_target or os.getcwd()))
     if not os.path.isdir(workspace):
         raise ExecutorError("target directory not found: %s" % workspace)
@@ -710,7 +753,10 @@ def command_exec(args):
                 "agy does not support -c/--continue in executor exec; "
                 "omit for a new session or pass --session <verified-id> to resume"
             )
-        explicit_session = text(args.session) or agy_conversation_flag(forwarded)
+        explicit_session = (
+            text(resumed_route.get("session")) if resumed_route
+            else (text(args.session) or agy_conversation_flag(forwarded))
+        )
         session = explicit_session
         model_args = ["--model", model] if model else []
         conv_args = (
@@ -730,7 +776,10 @@ def command_exec(args):
         command.extend([*conv_args, "--dangerously-skip-permissions",
                         *model_args, *format_args, *forwarded])
     else:
-        session = text(args.session) or str(uuid.uuid4())
+        if resumed_route:
+            session = text(resumed_route["session"])
+        else:
+            session = text(args.session) or str(uuid.uuid4())
         forwarded = claude_launch_args(forwarded)
         if forwarded and forwarded[0] == "--":
             forwarded = forwarded[1:]
@@ -740,7 +789,7 @@ def command_exec(args):
             for value in forwarded
         )
         if not has_session_flag:
-            command.extend(["--session-id", session])
+            command.extend(["--resume", session] if resumed_route else ["--session-id", session])
         model_args = ["--model", model] if model else []
         command = [command[0], "--permission-mode", "auto",
                    *claude_launch_args(command[1:]), *model_args, *forwarded]
@@ -771,19 +820,24 @@ def command_exec(args):
             with instance_record(args.name) as path:
                 print(
                     "ao executor: starting a new session for %s (replaces current route); "
-                    "use 'ao task send' or '--session <id>' to continue an existing session" % args.name,
+                    "use 'ao task send' or '--route-id <id>' to continue an existing session" % args.name,
                     file=sys.stderr,
                 )
                 route = declare_executor_role(args.name, session, workspace, "agy")
                 write_json_file(path, {"route_id": route})
+                print("ao executor: role=%s route_id=%s" % (args.name, route), file=sys.stderr)
             return 0
 
+        if resumed_route:
+            print("ao executor: resuming role=%s route_id=%s" % (args.name, route_id_arg), file=sys.stderr)
         process = subprocess.Popen(command, cwd=workspace, env=env)
         deadline = time.monotonic() + min(process_timeout(), 5.0)
         while process.poll() is None and time.monotonic() < deadline:
             time.sleep(0.1)
         if process.poll() is not None:
             return process.returncode
+        if resumed_route:
+            return process.wait()
         if client == "agy" and not session:
             print(
                 "ao executor: agy started without a verified session ID; "
@@ -796,13 +850,14 @@ def command_exec(args):
                 if not text(args.session):
                     print(
                         "ao executor: starting a new session for %s (replaces current route); "
-                        "use 'ao task send' or '--session <id>' to continue an existing session" % args.name,
+                        "use 'ao task send' or '--route-id <id>' to continue an existing session" % args.name,
                         file=sys.stderr,
                     )
                 route = declare_executor_role(
                     args.name, session, workspace,
                     "claude-code" if client == "claude" else "agy")
                 write_json_file(path, {"route_id": route})
+                print("ao executor: role=%s route_id=%s" % (args.name, route), file=sys.stderr)
                 inode = os.stat(path).st_ino
             while True:
                 try:
@@ -851,6 +906,7 @@ def build_parser():
         sub.add_argument("--machine", default="", help="local or SSH host alias")
     execute.add_argument("--target-dir", help="working directory for the launched CLI")
     execute.add_argument("--session", default="", help="verified existing session ID to resume")
+    execute.add_argument("--route-id", default="", help="existing role route ID to resume (no raw session ID needed)")
     execute.add_argument("--client", default="claude", choices=("claude", "agy"),
                          help="CLI to launch (default claude)")
     execute.add_argument("--model", default="",
@@ -877,6 +933,7 @@ def parse_cli_args(parser, argv):
         machine="",
         target_dir=None,
         session=None,
+        route_id=None,
         client=None,
         model=None,
         prompt=None,
@@ -921,6 +978,16 @@ def parse_cli_args(parser, argv):
             args.session = value.split("=", 1)[1]
             index += 1
             continue
+        if value == "--route-id":
+            if index + 1 >= len(argv):
+                raise ExecutorError("--route-id requires a value")
+            args.route_id = argv[index + 1]
+            index += 2
+            continue
+        if value.startswith("--route-id="):
+            args.route_id = value.split("=", 1)[1]
+            index += 1
+            continue
         if value == "--client":
             if index + 1 >= len(argv):
                 raise ExecutorError("--client requires a value")
@@ -961,7 +1028,7 @@ def main(argv=None):
     values = list(sys.argv[1:] if argv is None else argv)
     if values in (["-h"], ["--help"]):
         print(
-            "Usage: ao executor exec <role> [--machine <host>] [--target-dir <path>] [--session <id>] [--client claude|agy] [--model <name>] [-p|--print <prompt>] [--] [client args...]\n"
+            "Usage: ao executor exec <role> [--machine <host>] [--target-dir <path>] [--route-id <id> | --session <id>] [--client claude|agy] [--model <name>] [-p|--print <prompt>] [--] [client args...]\n"
             "\n"
             "       ao executor rm|delete <role> [--machine <host>]  Remove only the instance.\n"
             "Launch on the role host. For agy, new sessions do not pass a random --conversation\n"

@@ -435,6 +435,30 @@ def command_show_role(args):
     emit(public_route(vault.get_role_route(args.role) or {"role": args.role}))
 
 
+def command_resolve_session(args):
+    """Internal lookup returning session metadata for an exact (role, route_id)."""
+    actor()
+    role = vault.normalize_role(args.role)
+    record = (vault.load().get("role_routes") or {}).get(role) or {}
+    candidates = []
+    if isinstance(record.get("current"), dict):
+        candidates.append(record["current"])
+    for item in record.get("history") or []:
+        if isinstance(item, dict):
+            candidates.append(item)
+    for item in candidates:
+        if item.get("route_id") == args.route_id and item.get("session"):
+            emit({
+                "role": role,
+                "route_id": item["route_id"],
+                "session": item["session"],
+                "client": item.get("client", ""),
+                "executor_cwd": item.get("executor_cwd", ""),
+            })
+            return
+    raise vault.VaultError("route_id not found for role %s" % role)
+
+
 def command_list(args):
     rows = []
     for role, record in sorted((vault.load().get("role_routes") or {}).items()):
@@ -487,6 +511,11 @@ def parser():
     remove.set_defaults(handler=lambda args: emit({
         "status": vault.remove_executor(args.role, args.route_id, args.machine)
     }))
+
+    resolve = commands.add_parser("resolve-session", help=argparse.SUPPRESS)
+    resolve.add_argument("role")
+    resolve.add_argument("--route-id", required=True)
+    resolve.set_defaults(handler=command_resolve_session)
 
     create = commands.add_parser("create", help="create a Beads task with role metadata")
     create.add_argument("title")

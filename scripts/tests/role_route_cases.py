@@ -90,6 +90,16 @@ class RoleRouteCases(unittest.TestCase):
             self.assertEqual(roles.main(args), 2)
             self.assertEqual(vault.get_role_route("retired"), new)
 
+    def test_resolve_session_exact_match_in_current_and_history(self):
+        first = self.declare("devops", "sess-first")
+        second = self.declare("devops", "sess-second")
+        with mock.patch("builtins.print") as out:
+            self.assertEqual(roles.main(["resolve-session", "devops", "--route-id", first["route_id"]]), 0)
+            self.assertEqual(json.loads(out.call_args.args[0])["session"], "sess-first")
+            self.assertEqual(roles.main(["resolve-session", "devops", "--route-id", second["route_id"]]), 0)
+            self.assertEqual(json.loads(out.call_args.args[0])["session"], "sess-second")
+            self.assertEqual(roles.main(["resolve-session", "devops", "--route-id", "rr_missing"]), 2)
+
     def test_revoke_refuses_busy_or_uncertain_contact(self):
         old = self.declare("retired", "fixture-private")
         args = ["revoke", "retired", "--route-id", old["route_id"]]

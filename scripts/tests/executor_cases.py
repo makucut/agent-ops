@@ -707,6 +707,65 @@ raise SystemExit(int(os.environ.get("FAKE_AGY_EXEC_RC", "0")))
                 MODULE.command_exec(args)
             self.assertIn("-c/--continue", str(ctx.exception))
 
+    def test_exec_route_id_resumes_claude_without_redeclaring(self):
+        target = os.path.join(self.temp, "claude-route-resume")
+        os.makedirs(target)
+        args = MODULE.parse_cli_args(
+            MODULE.build_parser(),
+            ["exec", "devops", "--route-id", "rr_claude_1", "-p", "follow up"],
+        )
+        resolved = {"role": "devops", "route_id": "rr_claude_1",
+                    "session": "sess-secret-1", "client": "claude-code",
+                    "executor_cwd": target}
+        with mock.patch.dict(os.environ, {"AGENTOPS_CLAUDE_BIN": self.claude,
+                                          "AGENTOPS_EXECUTOR_HOME": self.executor_home,
+                                          "FAKE_CLAUDE_EXEC_LOG": self.exec_log}), \
+                mock.patch.object(MODULE, "resolve_route_session", return_value=resolved) as resolve, \
+                mock.patch.object(MODULE, "declare_executor_role") as declare:
+            rc = MODULE.command_exec(args)
+        self.assertEqual(rc, 0)
+        resolve.assert_called_once_with("devops", "rr_claude_1")
+        declare.assert_not_called()
+        recorded = read_json(self.exec_log)
+        self.assertIn("--resume", recorded["args"])
+        self.assertEqual(recorded["args"][recorded["args"].index("--resume") + 1], "sess-secret-1")
+        self.assertNotIn("--session-id", recorded["args"])
+        self.assertEqual(os.path.realpath(recorded["cwd"]), os.path.realpath(target))
+
+    def test_exec_route_id_resumes_agy_and_rejects_session_combo(self):
+        target = os.path.join(self.temp, "agy-route-resume")
+        os.makedirs(target)
+        fake_agy = os.path.join(self.temp, "fake-agy-route")
+        write(fake_agy, (
+            "#!/usr/bin/env python3\n"
+            "import json, sys\n"
+            f"open({self.agy_log!r}, 'w').write(json.dumps({{'args': sys.argv[1:]}}))\n"
+        ), 0o700)
+        args = MODULE.parse_cli_args(
+            MODULE.build_parser(),
+            ["exec", "researcher", "--route-id", "rr_agy_1", "-p", "follow up"],
+        )
+        resolved = {"role": "researcher", "route_id": "rr_agy_1",
+                    "session": "agy-secret-1", "client": "agy",
+                    "executor_cwd": target}
+        with mock.patch.dict(os.environ, {"AGENTOPS_AGY_BIN": fake_agy, "AGENTOPS_EXECUTOR_HOME": self.executor_home}), \
+                mock.patch.object(MODULE, "resolve_route_session", return_value=resolved), \
+                mock.patch.object(MODULE, "declare_executor_role") as declare:
+            rc = MODULE.command_exec(args)
+        self.assertEqual(rc, 0)
+        declare.assert_not_called()
+        recorded = read_json(self.agy_log)["args"]
+        self.assertEqual(recorded[:2], ["--conversation", "agy-secret-1"])
+        self.assertNotIn("--output-format", recorded)
+
+        bad_args = MODULE.parse_cli_args(
+            MODULE.build_parser(),
+            ["exec", "researcher", "--route-id", "rr_agy_1", "--session", "s1"],
+        )
+        with self.assertRaises(MODULE.ExecutorError) as ctx:
+            MODULE.command_exec(bad_args)
+        self.assertIn("cannot combine --session and --route-id", str(ctx.exception))
+
     def test_declaration_for_agy_omits_executor_flags(self):
         target = os.path.join(self.temp, "agy directory")
         result = subprocess.CompletedProcess([], 0, '{"route_id":"rr_agy"}')
