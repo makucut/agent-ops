@@ -5,7 +5,7 @@ description: >
   Use for project-scoped planning, task creation, dispatch comments, worker
   follow-up, review, and closure.
 metadata:
-  version: "0.5.22"
+  version: "0.5.24"
 ---
 
 # Agent Dispatch
@@ -140,7 +140,7 @@ ao task show ao-subtask --detail
 ao task close ao-subtask --reason "PASS: acceptance command passed"
 ```
 
-`ao create` is an authority or authority-routed command. Fill the comment from
+`ao create` is authority-routed (`ao task create` rejects `--project`/`--owner-role` as `unknown flag`; use `--metadata` as above). Fill the comment from
 the `handoff dispatch` template in `agent-ops`; include `rc=` in acceptance
 evidence when possible.
 
@@ -163,7 +163,7 @@ Use when: the coordinator can complete the work itself or with an internal subag
 Use when work requires another machine, browser/GUI, design tooling, research tools, or an isolated external CLI worker such as Claude Code or Antigravity.
 - Create as `kind=task` or `kind=subtask` under a human `main` task
 - Write a clear `handoff dispatch` comment with allow scope and acceptance criteria
-- Use `ao-dev executor exec <role> --target-dir <path>` for a temporary local role session. It does not create a profile or pass a model.
+- Use `ao executor exec <role> --target-dir <path> [--client claude|agy] [--model <name>] -- -p "<task>"` for a temporary local role session (no profile creation required). For `agy`, new sessions do not pass a random `--conversation` UUID and require `-p`/`--print` after `--`.
 - AO supports `{session}` in worker commands.
 Claude launches in auto mode. Only the human selects models and providers in
 CC Switch. Never pass model, tier, effort, or model-related environment overrides

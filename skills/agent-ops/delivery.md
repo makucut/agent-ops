@@ -6,7 +6,10 @@ Without a key each invocation is a new instruction. Only TASK enters the target 
 The one business comment carries the explanation and notification reference.
 
 Read `ao task delivery TASK --to ROLE` for the latest ten records, or add
-`--notification ID` for one timeline. A missing ID or queue record proves nothing.
+`--notification ID` for one timeline. Both `ao task send` (including `--compact`)
+and `ao task delivery` include `from_role`. A missing ID or queue record proves nothing.
+Pending or unconfirmed notifications block `ao role revoke` until acknowledged by the
+target via `ao task ack` or resolved.
 A queued record means stored. Delivering includes client startup and waiting for confirmation.
 Only received confirms receipt. Verify work and completion independently.
 

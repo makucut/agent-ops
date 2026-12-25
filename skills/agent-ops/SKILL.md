@@ -3,7 +3,7 @@ name: agent-ops
 description: >
   Use Agent Ops for board queries, task claims, handoff records, delegated or
   cross-session work, and recovery after context compaction.
-metadata: {version: "0.5.22"}
+metadata: {version: "0.5.24"}
 ---
 
 # Agent Ops
@@ -18,7 +18,7 @@ state, templates, and evidence.
 
 ## Current grouped command surface
 
-Use grouped `ao task` and `ao role` commands. `ao-dev --role <role>` is the current-checkout QA form for a work role and scope. `task show` is a brief by default and `--detail` reads full history. `task list` defaults to open and supports `--limit` and `--offset`. `claim` can take over without release. `comment` records Beads evidence. `send` resolves a role route and reports adapter state.
+Use grouped `ao task` and `ao role` commands. `ao-dev --role <role>` is the current-checkout QA form for a work role and scope. `task show` is a brief by default and `--detail` reads full history. `task list` defaults to open and supports `--limit` and `--offset`. `claim` can take over without release. `comment` records Beads evidence. `ao task send` (not `ao role send`) resolves a role route and reports adapter state including `from_role`; `ao task delivery` also includes `from_role`. `ao role revoke <role> --route-id ID [--dry-run]` removes a matching idle contact while preserving declaration history and refuses when pending/unconfirmed notifications remain (target must `ack` first).
 
 One role has one current session. `ao role declare` is declarative contact
 registration, and the latest declaration replaces the previous current contact.
@@ -106,6 +106,8 @@ ao web access register|list|revoke ...
 ao web serve|connect|status|board|claim|comment ...
 ```
 
+Note: `ao task create` returns `unknown flag` for `--project` and `--owner-role`; pass them via `--metadata` (for example `--metadata '{"kind":"subtask","owner":"...","project":"..."}'`).
+
 Project anchors are human main tasks with a unique project ID and canonical root.
 Project messages are signed coordinator handshakes whose envelopes fix
 `human-decision: false` and `authority: none`. A top-level message locks the
@@ -126,20 +128,13 @@ administer projects.
 
 ## Direct Claude executor
 
-The executor launches Claude directly without a profile and does not pass a model or tier.
-Claude launches in auto mode. Only the human selects models and providers in
-CC Switch. Never pass model, tier, effort, or model-related environment overrides
-to Claude executors. Claude dispatch skips tier selection and model probes.
-
+Launches Claude or AGY CLI directly without a profile; by default Claude launches in auto mode and does not pass a model or tier (explicit `--model <name>` overrides).
 ```sh
 ao executor exec <role>
 ao executor rm <role> [--machine <host>]  # alias: delete
-ao executor exec <role> --machine <host> --target-dir <project> -- --print "<task>"
+ao executor exec <role> --target-dir <project> --client agy --model <name> -- -p "<task>"
 ```
-
-Use exec directly. On paired hosts, infra and researcher default to the mini, other
-preset roles to the Air. Custom roles default to local. Use the same machine for rm.
-Paths and CC Switch settings belong to the target. Removal preserves role defaults and history.
+For `agy`, new sessions never pass a random `--conversation`; pass prompts via `-p`/`--print` after `--`. In print mode without `--output-format`, AO uses `--output-format json` to capture the real session ID; on failure, timeout, or missing ID, the existing route is unchanged. Pass `--session <id>` only to resume a verified session. On paired hosts, infra/researcher default to mini, others to Air, custom to local. Use the same machine for `rm`; removal preserves history.
 
 Claude Code sessions routed through a local LLM proxy may show an auto mode
 classifier notice. The proxy must forward Claude's `anthropic-beta` header and

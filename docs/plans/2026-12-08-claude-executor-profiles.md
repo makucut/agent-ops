@@ -1,5 +1,11 @@
 # Claude Executor Profiles
 
+> **Historical plan (not the current command surface).**
+> `ao executor create` and `ao executor doctor` described below are **not**
+> implemented in the current CLI. Current implemented commands are
+> `ao executor exec <role> [--machine <host>] [--target-dir <path>] [--session <id>] [--client claude|agy] [--model <name>] [--] [client args...]`
+> and `ao executor rm|delete <role> [--machine <host>]`.
+
 ## Goal and background
 
 Agent Ops needs a coordinator-friendly way to launch a narrow Claude Code
