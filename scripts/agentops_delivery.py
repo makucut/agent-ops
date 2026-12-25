@@ -119,7 +119,8 @@ def enqueue(identifier, issue):
         reason = stopped(issue)
         if not route:
             reason = "route_changed" if row["target"] else "undelivered"
-        elif route["client"] == "codex-desktop":
+        elif route.get("client") in notify.DESKTOP_CLIENTS:
+            row["hint"] = notify.DESKTOP_DELIVERY_HINT
             reason = "adapter_not_available"
         return change(row, "failed" if reason else "queued", reason or "pending", time.time())
 
@@ -148,8 +149,6 @@ def tick(identifier, now, read, deliver):
         route = current(data, row)
         age = now - row["start"]
         reason = "route_changed" if not route else stopped(issue) if issue else ""
-        if route and route.get("client") in notify.DESKTOP_CLIENTS:
-            row["hint"] = notify.DESKTOP_DELIVERY_HINT
         if reason:
             return change(row, "failed", reason, now), None
         if age >= 120:
@@ -167,6 +166,9 @@ def tick(identifier, now, read, deliver):
     row, route = vault.mutate_state(claim)
     if not route:
         return row
+    headless = notify.adapter_family(
+        route.get("client") or "", route.get("signature") or ""
+    ) in notify.HEADLESS_CLI_CLIENTS
     began = time.monotonic()
     try:
         result = deliver(route, row["task"])
@@ -186,11 +188,15 @@ def tick(identifier, now, read, deliver):
             command = result.get("command") or []
             category = "signal" if rc < 0 else "ssh_exit" if command[:1] == ["ssh"] else "adapter_exit"
             job.update(adapter_rc=rc, error_category=category)
+            if headless and at - job["start"] <= 10000:
+                job["hint"] = notify.CLI_INVALID_SESSION_HINT
             return change(job, "delivering", "outcome_unknown", at)
         if outcome == "unknown":
             job["error_category"] = "adapter_exception"
         elif outcome == "delivery_failed":
             job["error_category"] = "adapter_error"
+        if outcome == "delivery_running" and headless:
+            job["hint"] = notify.CLI_RUNNING_HINT
         if outcome == "adapter_not_available":
             return change(job, "failed", outcome, at)
         if outcome == "not_started_temporary":

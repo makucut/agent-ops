@@ -16,6 +16,7 @@ import sys
 sys.path.insert(0, str(ROOT / "scripts"))
 import agentops_role_routes as roles
 import agentops_route_vault as vault
+import agentops_notify as agentops_notify
 
 
 class RoleRouteCases(unittest.TestCase):
@@ -238,6 +239,33 @@ class RoleRouteCases(unittest.TestCase):
             config={"machine": "synthetic-machine"},
         )
         self.assertEqual(missing["status"], "adapter_not_available")
+
+    def test_desktop_send_forwards_readable_hint(self):
+        vault.declare_role("desk", "desk-session", "codex-desktop",
+                           "synthetic-machine", "actor")
+        with mock.patch.object(roles, "bd_run", side_effect=self.fake_bd):
+            with mock.patch.object(roles, "deliver_route", return_value={
+                "status": "adapter_not_available", "command": [],
+                "hint": agentops_notify.DESKTOP_DELIVERY_HINT,
+            }):
+                with mock.patch("builtins.print") as output:
+                    roles.command_send(SimpleNamespace(
+                        task="ao-t", sender="owner", to="desk", text="ctx"))
+        result = json.loads(output.call_args.args[0])
+        self.assertEqual(result["status"], "adapter_not_available")
+        self.assertIn("人类转发", result["hint"])
+        self.assertIn("ao executor", result["hint"])
+
+    def test_headless_running_delivery_carries_hint(self):
+        route = {"role": "qa", "session": "s", "client": "opencode",
+                 "machine": "local"}
+        with mock.patch.object(roles.subprocess, "Popen") as launch:
+            child = launch.return_value
+            child.wait.side_effect = subprocess.TimeoutExpired("opencode", 10)
+            result = roles.deliver_route(route, "ao-t", detached=True,
+                                         config={"machine": "local"})
+        self.assertEqual(result["status"], "delivery_running")
+        self.assertIn("勿盲目重发", result["hint"])
 
     def test_claude_executor_continues_in_workspace(self):
         route = vault.declare_role("science", "fake", "claude-code", "local", "actor",
