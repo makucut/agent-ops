@@ -462,6 +462,64 @@ else
 fi
 
 reset_authority
+RC=$(run_rc auth_env \
+  AGENTOPS_ACTOR=other-actor \
+  "$AUTH_WRAPPER" claim ao-cli --worker 'gpt-5/codex@server.local')
+expect_rc 1 "$RC" "claim by another actor refuses with hint"
+if grep -q '当前任务已被 claim-actor 认领' "$TMP/output" &&
+   grep -q '租约状态未知' "$TMP/output" &&
+   grep -q -- '--force' "$TMP/output" &&
+   ! grep -q 'update ao-cli --claim' "$BD_LOG"; then
+  ok "claimed hint names assignee, lease and --force without writes"
+else
+  fail "claimed hint or write boundary is wrong"
+fi
+
+reset_authority
+printf '%s\n' \
+  '{"id":"ao-cli","status":"in_progress","assignee":"claim-actor","metadata":{"last_heartbeat_at":"2026-12-07T10:00:00Z"}}' \
+  >"$STATE"
+RC=$(run_rc auth_env \
+  AGENTOPS_ACTOR=other-actor \
+  AGENTOPS_NOW=2026-12-07T12:00:00Z \
+  "$AUTH_WRAPPER" claim ao-cli --worker 'gpt-5/codex@server.local')
+expect_rc 1 "$RC" "expired lease is reported"
+if grep -q '租约已过期' "$TMP/output"; then
+  ok "expired lease stated in refusal hint"
+else
+  fail "expired lease not stated"
+fi
+
+reset_authority
+printf '%s\n' \
+  '{"id":"ao-cli","status":"open","assignee":null,"metadata":{}}' \
+  >"$STATE"
+RC=$(run_rc auth_env \
+  AGENTOPS_ACTOR=fresh-actor \
+  "$AUTH_WRAPPER" claim ao-cli --worker 'gpt-5/codex@server.local')
+expect_rc 0 "$RC" "unclaimed claim succeeds"
+if grep -Fq 'actor=fresh-actor update ao-cli --claim' "$BD_LOG" &&
+   ! grep -q -- '--force' "$BD_LOG"; then
+  ok "unclaimed claim stays a plain single write"
+else
+  fail "unclaimed claim was not a plain write"
+fi
+
+reset_authority
+RC=$(run_rc auth_env \
+  AGENTOPS_ACTOR=other-actor \
+  "$AUTH_WRAPPER" claim ao-cli --worker 'gpt-5/codex@server.local' --force)
+expect_rc 0 "$RC" "forced claim takes over"
+if grep -Fq 'update ao-cli --claim --force' "$BD_LOG" &&
+   grep -Fq 'from_assignee: claim-actor' "$COMMENT" &&
+   grep -Fq 'to_worker: gpt-5/codex@server.local' "$COMMENT" &&
+   grep -Fq 'handoff takeover' "$COMMENT"; then
+  ok "forced takeover writes audit comment naming both sides"
+else
+  fail "forced takeover lacked update or audit comment"
+fi
+
+reset_authority
 printf '%s\n' \
   '{"id":"ao-cli","status":"in_progress","assignee":"private-actor","metadata":{}}' \
   >"$STATE"
