@@ -645,29 +645,82 @@ def remote_executor(host, args):
             values.extend(["--client", args.client])
         if text(getattr(args, "model", "")):
             values.extend(["--model", args.model])
-        values.extend(["--", *args.claude_args])
+        values.extend(["--", *args.client_args])
         tty = sys.stdin.isatty() and not any(
-            arg in ("-p", "--print") for arg in args.claude_args
+            arg in ("-p", "--print") for arg in args.client_args
         )
     command = 'export PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH" && exec '
     return subprocess.call(["ssh", "-t" if tty else "-T", "-o", "BatchMode=yes",
                             "--", host, command + shlex.join(values)])
 
 
+def agy_conversation_flag(forwarded):
+    index = 0
+    while index < len(forwarded):
+        value = forwarded[index]
+        if value in ("--conversation", "--resume", "-r"):
+            return text(forwarded[index + 1]) if index + 1 < len(forwarded) else ""
+        if value.startswith(("--conversation=", "--resume=")):
+            return text(value.split("=", 1)[1])
+        index += 1
+    return ""
+
+
+def extract_agy_session_id(raw_text):
+    content = (raw_text or "").strip()
+    if not content:
+        return ""
+    candidates = [content] + [line.strip() for line in reversed(content.splitlines()) if line.strip().startswith("{")]
+    for item in candidates:
+        try:
+            payload = json.loads(item)
+        except ValueError:
+            continue
+        if not isinstance(payload, dict):
+            continue
+        for key in ("conversation_id", "conversationId", "session_id", "sessionId", "id"):
+            val = text(payload.get(key))
+            if val:
+                return val
+    return ""
+
+
 def command_exec(args):
     profile_name(args.name)
-    session = text(args.session) or str(uuid.uuid4())
-    forwarded = list(args.claude_args)
+    forwarded = list(args.client_args)
     client = (text(getattr(args, "client", "")) or "claude").lower()
     model = text(getattr(args, "model", ""))
     if client not in ("claude", "agy"):
         raise ExecutorError("unsupported executor client: %s" % client)
+    selected_target = text(args.target_dir) or role_target_dir(args.name)
+    workspace = os.path.abspath(os.path.expanduser(selected_target or os.getcwd()))
+    if not os.path.isdir(workspace):
+        raise ExecutorError("target directory not found: %s" % workspace)
+
     command = claude_command() if client == "claude" else agy_command()
+    capture_agy_json = False
     if client == "agy":
+        explicit_session = text(args.session) or agy_conversation_flag(forwarded)
+        session = explicit_session
         model_args = ["--model", model] if model else []
-        command.extend(["--conversation", session,
-                        "--dangerously-skip-permissions", *model_args, *forwarded])
+        conv_args = (
+            ["--conversation", explicit_session]
+            if explicit_session and not agy_conversation_flag(forwarded)
+            else []
+        )
+        is_print = any(value in ("-p", "--print", "--prompt") for value in forwarded)
+        has_output_format = any(
+            value == "--output-format" or value.startswith("--output-format=")
+            for value in forwarded
+        )
+        format_args = []
+        if not explicit_session and is_print and not has_output_format:
+            format_args = ["--output-format", "json"]
+            capture_agy_json = True
+        command.extend([*conv_args, "--dangerously-skip-permissions",
+                        *model_args, *format_args, *forwarded])
     else:
+        session = text(args.session) or str(uuid.uuid4())
         forwarded = claude_launch_args(forwarded)
         if forwarded and forwarded[0] == "--":
             forwarded = forwarded[1:]
@@ -678,25 +731,51 @@ def command_exec(args):
         )
         if not has_session_flag:
             command.extend(["--session-id", session])
-    selected_target = text(args.target_dir) or role_target_dir(args.name)
-    workspace = os.path.abspath(os.path.expanduser(selected_target or os.getcwd()))
-    if not os.path.isdir(workspace):
-        raise ExecutorError("target directory not found: %s" % workspace)
-
-    if client == "claude":
         model_args = ["--model", model] if model else []
         command = [command[0], "--permission-mode", "auto",
                    *claude_launch_args(command[1:]), *model_args, *forwarded]
+
     env = {key: value for key, value in os.environ.items()
            if not (key.startswith(("ANTHROPIC_", "CLAUDE_")) and
                    ("MODEL" in key or "EFFORT" in key))}
     try:
+        if capture_agy_json:
+            process = subprocess.Popen(
+                command, cwd=workspace, env=env,
+                stdout=subprocess.PIPE, text=True,
+            )
+            stdout_text, _ = process.communicate()
+            if stdout_text:
+                sys.stdout.write(stdout_text)
+                sys.stdout.flush()
+            if process.returncode != 0:
+                return process.returncode
+            session = extract_agy_session_id(stdout_text)
+            if not session:
+                print(
+                    "ao executor: agy exited without a verifiable session ID; "
+                    "role route not updated",
+                    file=sys.stderr,
+                )
+                return 1
+            with instance_record(args.name) as path:
+                route = declare_executor_role(args.name, session, workspace, "agy")
+                write_json_file(path, {"route_id": route})
+            return 0
+
         process = subprocess.Popen(command, cwd=workspace, env=env)
         deadline = time.monotonic() + min(process_timeout(), 5.0)
         while process.poll() is None and time.monotonic() < deadline:
             time.sleep(0.1)
         if process.poll() is not None:
             return process.returncode
+        if client == "agy" and not session:
+            print(
+                "ao executor: agy started without a verified session ID; "
+                "role route not updated",
+                file=sys.stderr,
+            )
+            return process.wait()
         try:
             with instance_record(args.name) as path:
                 route = declare_executor_role(
@@ -729,7 +808,7 @@ def command_exec(args):
 def build_parser():
     parser = argparse.ArgumentParser(
         prog="ao executor",
-        description="Launch Claude Code directly for an Agent Ops role.",
+        description="Launch Claude Code or AGY CLI directly for an Agent Ops role.",
     )
     commands = parser.add_subparsers(dest="command", metavar="exec")
 
@@ -745,16 +824,18 @@ def build_parser():
 
     remove = commands.add_parser("rm", aliases=["delete"], help="remove a local instance")
     remove.add_argument("name", metavar="role")
-    execute = commands.add_parser("exec", help="launch Claude directly")
-    execute.add_argument("name")
+    execute = commands.add_parser("exec", help="launch Claude or AGY CLI directly")
+    execute.add_argument("name", metavar="role", help="role name to launch and declare")
     for sub in (execute, remove):
         sub.add_argument("--machine", default="", help="local or SSH host alias")
-    execute.add_argument("--target-dir", help="add an explicit target directory")
+    execute.add_argument("--target-dir", help="working directory for the launched CLI")
+    execute.add_argument("--session", default="", help="verified existing session ID to resume")
     execute.add_argument("--client", default="claude", choices=("claude", "agy"),
                          help="CLI to launch (default claude)")
     execute.add_argument("--model", default="",
                          help="model name passed through to agy/claude")
-    execute.add_argument("claude_args", nargs=argparse.REMAINDER)
+    execute.add_argument("client_args", nargs=argparse.REMAINDER,
+                         help="arguments after -- (for agy, pass task prompt via -p/--print)")
     return parser
 
 
@@ -775,13 +856,13 @@ def parse_cli_args(parser, argv):
         session=None,
         client=None,
         model=None,
-        claude_args=[],
+        client_args=[],
     )
     index = 2
     while index < len(argv):
         value = argv[index]
         if value == "--":
-            args.claude_args = list(argv[index + 1 :])
+            args.client_args = list(argv[index + 1 :])
             return args
         if value == "--machine" or value.startswith("--machine="):
             if value == "--machine":
@@ -836,7 +917,7 @@ def parse_cli_args(parser, argv):
             args.model = value.split("=", 1)[1]
             index += 1
             continue
-        args.claude_args = list(argv[index:])
+        args.client_args = list(argv[index:])
         return args
     return args
 
@@ -846,11 +927,11 @@ def main(argv=None):
     values = list(sys.argv[1:] if argv is None else argv)
     if values in (["-h"], ["--help"]):
         print(
-            "Usage: ao executor exec <role> [--machine <host>] [--target-dir <path>] [--client claude|agy] [--model <name>] [--] [client args...]\n"
+            "Usage: ao executor exec <role> [--machine <host>] [--target-dir <path>] [--session <id>] [--client claude|agy] [--model <name>] [--] [client args...]\n"
             "\n"
             "       ao executor rm|delete <role> [--machine <host>]  Remove only the instance.\n"
-            "Launch on the role host in auto mode. The target CC Switch selects\n"
-            "the provider and model unless --model is explicitly passed."
+            "Launch on the role host. For agy, new sessions do not pass a random --conversation\n"
+            "and task prompts must be passed via -p/--print after --."
         )
         return 0
     try:
