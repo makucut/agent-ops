@@ -181,6 +181,22 @@ class JobCases(unittest.TestCase):
         self.assertEqual(jobs.public(result)["error_category"], "ssh_exit")
         self.assertNotIn("private", json.dumps(result))
 
+    def test_unconfirmed_preserves_hint_after_nonzero_adapter_rc(self):
+        vault.declare_role("cli", "cli-private", "claude-code", "local")
+        def write(args, body):
+            self.issue["comments"].append({"text": body})
+        with patch.object(roles, "bd_run", write):
+            jobs.submit(SimpleNamespace(task="ao-test", text="ctx", idempotency_key="hint-keep"),
+                        self.issue, "cli", "owner")
+        def deliver(*args):
+            return dict(status="delivery_failed", returncode=1, command=["ssh", "host"])
+        for at in (0, 15, 30, 60, 120, 300):
+            row = self.row()
+            result = jobs.tick(row["notification_id"], row["start"] + at, lambda _: self.issue, deliver)
+        self.assertEqual(result["status"], "unconfirmed")
+        self.assertEqual(result["adapter_rc"], 1)
+        self.assertEqual(result["hint"], jobs.notify.CLI_INVALID_SESSION_HINT)
+
     def test_desktop_route_fails_at_enqueue_with_hint(self):
         vault.declare_role("desk", "desk-private", "codex-desktop", "local")
         def write(args, body):

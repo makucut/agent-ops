@@ -154,8 +154,9 @@ def tick(identifier, now, read, deliver):
         if reason:
             return change(row, "failed", reason, now), None
         if age >= RECEIPT_DEADLINE:
-            if route.get("client") and notify.adapter_family(
-                    route["client"], "") in notify.HEADLESS_CLI_CLIENTS:
+            if (route.get("client") and notify.adapter_family(
+                    route["client"], "") in notify.HEADLESS_CLI_CLIENTS
+                    and not row.get("adapter_rc")):
                 row["hint"] = notify.CLI_RUNNING_HINT
             return change(row, "unconfirmed", "receipt_missing", now), None
         # The extension allows receipts only, including after worker recovery.
