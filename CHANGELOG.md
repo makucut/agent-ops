@@ -2,6 +2,18 @@
 
 All notable changes to `@viqun/agent-ops` are documented here.
 
+## 0.5.24 - 2026-12-25
+
+- Add `ao role revoke <role> --route-id ID [--dry-run]` to remove a matching
+  idle role contact while preserving declaration history.
+- Include `from_role` in `ao task send` (including `--compact`) and delivery
+  job records.
+- Add `--model` pass-through to `ao executor exec` for `agy` and `claude`.
+- Classify `"antigravity"` (without `-cli`) under desktop clients; keep only
+  `"agy"` and `"antigravity-cli"` in headless CLI clients.
+- Warn on non-preset `--client` values and remind CLI callers to verify they
+  are in a real CLI session when running `ao role declare`.
+
 ## 0.5.23 - 2026-12-25
 
 - Wait up to 300 seconds from submission for a role delivery receipt. The
