@@ -554,6 +554,120 @@ raise SystemExit(int(os.environ.get("FAKE_AGY_EXEC_RC", "0")))
         self.assertEqual(os.path.realpath(record["cwd"]),
                          os.path.realpath(target))
 
+    def test_exec_agy_new_session_uses_json_and_declares_real_id(self):
+        target = os.path.join(self.temp, "agy-new")
+        os.makedirs(target)
+        fake_agy = os.path.join(self.temp, "fake-agy-json")
+        write(fake_agy, (
+            "#!/usr/bin/env python3\n"
+            "import json, sys\n"
+            f"open({self.agy_log!r}, 'w').write(json.dumps({{'args': sys.argv[1:]}}))\n"
+            "print(json.dumps({'conversation_id': 'real-agy-conv-42', 'result': 'ok'}))\n"
+        ), 0o700)
+        args = MODULE.parse_cli_args(
+            MODULE.build_parser(),
+            ["exec", "researcher", "--machine", "local", "--client", "agy",
+             "--model", "gemini-helium", "--target-dir", target, "--", "-p", "hi"],
+        )
+        with mock.patch.dict(os.environ, {"AGENTOPS_AGY_BIN": fake_agy, "AGENTOPS_EXECUTOR_HOME": self.executor_home}), \
+                mock.patch.object(MODULE, "declare_executor_role", return_value="rr_real") as declare:
+            rc = MODULE.command_exec(args)
+        self.assertEqual(rc, 0)
+        recorded = read_json(self.agy_log)["args"]
+        self.assertNotIn("--conversation", recorded)
+        self.assertIn("--output-format", recorded)
+        self.assertEqual(recorded[recorded.index("--output-format") + 1], "json")
+        self.assertEqual(recorded[recorded.index("--model") + 1], "gemini-helium")
+        declare.assert_called_once_with("researcher", "real-agy-conv-42", os.path.abspath(target), "agy")
+
+    def test_exec_agy_nonzero_exit_does_not_declare_route(self):
+        target = os.path.join(self.temp, "agy-fail")
+        os.makedirs(target)
+        fake_agy = os.path.join(self.temp, "fake-agy-fail")
+        write(fake_agy, (
+            "#!/usr/bin/env python3\n"
+            "import json, sys\n"
+            "print(json.dumps({'conversation_id': 'should-not-register'}))\n"
+            "sys.exit(3)\n"
+        ), 0o700)
+        args = MODULE.parse_cli_args(
+            MODULE.build_parser(),
+            ["exec", "researcher", "--machine", "local", "--client", "agy",
+             "--target-dir", target, "--", "-p", "hi"],
+        )
+        with mock.patch.dict(os.environ, {"AGENTOPS_AGY_BIN": fake_agy, "AGENTOPS_EXECUTOR_HOME": self.executor_home}), \
+                mock.patch.object(MODULE, "declare_executor_role") as declare:
+            rc = MODULE.command_exec(args)
+        self.assertEqual(rc, 3)
+        declare.assert_not_called()
+
+    def test_exec_agy_missing_session_id_does_not_declare_route(self):
+        target = os.path.join(self.temp, "agy-noid")
+        os.makedirs(target)
+        fake_agy = os.path.join(self.temp, "fake-agy-noid")
+        write(fake_agy, (
+            "#!/usr/bin/env python3\n"
+            "import json\n"
+            "print(json.dumps({'result': 'no session id'}))\n"
+        ), 0o700)
+        args = MODULE.parse_cli_args(
+            MODULE.build_parser(),
+            ["exec", "researcher", "--machine", "local", "--client", "agy",
+             "--target-dir", target, "--", "--print", "hi"],
+        )
+        with mock.patch.dict(os.environ, {"AGENTOPS_AGY_BIN": fake_agy, "AGENTOPS_EXECUTOR_HOME": self.executor_home}), \
+                mock.patch.object(MODULE, "declare_executor_role") as declare:
+            rc = MODULE.command_exec(args)
+        self.assertEqual(rc, 1)
+        declare.assert_not_called()
+
+    def test_exec_agy_long_running_without_session_does_not_declare_route(self):
+        target = os.path.join(self.temp, "agy-long")
+        os.makedirs(target)
+        fake_agy = os.path.join(self.temp, "fake-agy-long")
+        write(fake_agy, "#!/bin/sh\nsleep 0.4\n", 0o700)
+        args = MODULE.parse_cli_args(
+            MODULE.build_parser(),
+            ["exec", "researcher", "--machine", "local", "--client", "agy",
+             "--target-dir", target],
+        )
+        with mock.patch.dict(os.environ, {
+            "AGENTOPS_AGY_BIN": fake_agy,
+            "AGENTOPS_EXECUTOR_HOME": self.executor_home,
+            "AGENTOPS_EXECUTOR_TIMEOUT": "0.1",
+        }), mock.patch.object(MODULE, "declare_executor_role") as declare:
+            rc = MODULE.command_exec(args)
+        self.assertEqual(rc, 0)
+        declare.assert_not_called()
+
+    def test_exec_agy_explicit_session_resumes_with_model(self):
+        target = os.path.join(self.temp, "agy-resume")
+        os.makedirs(target)
+        fake_agy = os.path.join(self.temp, "fake-agy-resume")
+        write(fake_agy, (
+            "#!/usr/bin/env python3\n"
+            "import json, sys\n"
+            f"open({self.agy_log!r}, 'w').write(json.dumps({{'args': sys.argv[1:]}}))\n"
+        ), 0o700)
+        args = MODULE.parse_cli_args(
+            MODULE.build_parser(),
+            ["exec", "researcher", "--machine", "local", "--client", "agy",
+             "--session", "agy-real-123", "--model", "gemini-helium",
+             "--target-dir", target, "--", "-p", "continue"],
+        )
+        with mock.patch.dict(os.environ, {"AGENTOPS_AGY_BIN": fake_agy, "AGENTOPS_EXECUTOR_HOME": self.executor_home}), \
+                mock.patch.object(MODULE, "declare_executor_role") as declare:
+            rc = MODULE.command_exec(args)
+        self.assertEqual(rc, 0)
+        recorded = read_json(self.agy_log)["args"]
+        self.assertEqual(
+            recorded,
+            ["--conversation", "agy-real-123", "--dangerously-skip-permissions",
+             "--model", "gemini-helium", "-p", "continue"],
+        )
+        self.assertNotIn("--output-format", recorded)
+        declare.assert_not_called()
+
     def test_declaration_for_agy_omits_executor_flags(self):
         target = os.path.join(self.temp, "agy directory")
         result = subprocess.CompletedProcess([], 0, '{"route_id":"rr_agy"}')

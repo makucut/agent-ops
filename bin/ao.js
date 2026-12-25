@@ -25,8 +25,8 @@ function helpProgram() {
     ['claim <task-id>', 'claim or take over the current worker assignment'],
     ['comment <task-id>', 'write Beads evidence'],
     ['reply <task-id>', 'reply between owner and worker routes'],
-    ['send <task-id>', 'queue one role notification [--idempotency-key KEY]'],
-    ['delivery <task-id>', 'inspect notification states [--notification ID] [--to ROLE]'],
+    ['send <task-id>', 'queue one role notification [--idempotency-key KEY] (returns from_role)'],
+    ['delivery <task-id>', 'inspect notification states (includes from_role)'],
     ['ack <task-id>', 'confirm receipt --to ROLE [--notification ID], session on stdin'],
     ['resume-delivery <task-id>', 'reconcile one interrupted job --notification ID'],
     ['bind <task-id>', 'update project and role metadata'],
@@ -44,7 +44,7 @@ function helpProgram() {
   program.command('handoff').description('legacy coordinator handoff tools');
   program.command('project').description('project registry and project messages');
   program.command('web').description('web service and access maintenance');
-  program.command('executor').description('launch Claude in auto mode');
+  program.command('executor').description('launch Claude or AGY CLI for a role');
   program.command('board').description('open work [--compact] [--text|--json] [--since MARKER] [--offset N --snapshot TOKEN]; --detail for Markdown history');
   program.command('stats').description('route statistics or --brief [--project NAME] [--json] for task counts');
   program.command('admin').description('authority and worker administration');

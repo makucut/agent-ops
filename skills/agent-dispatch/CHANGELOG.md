@@ -3,6 +3,18 @@
 Skill versions align with the `@viqun/agent-ops` CLI package release that last
 changed this skill.
 
+## 0.5.25 - 2026-12-25
+
+### Changed
+
+- Fix new `agy` executor sessions (no random `--conversation`; extract real
+  session ID via `--output-format json`; never overwrite route on failure or
+  missing ID) and unify `--help` across `executor`/`exec`, `role revoke`, and
+  `task send`/`delivery`.
+- Aligned skills with `ao executor exec --client agy --model <name> -- -p "<task>"`,
+  `ao role revoke` pending-notification guard (target must `ack` first),
+  `from_role` in `ao task send`/`delivery`, and `ao task create` using `--metadata`.
+
 ## 0.5.22 - 2026-12-23
 
 ### Changed
