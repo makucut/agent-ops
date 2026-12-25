@@ -2,6 +2,20 @@
 
 All notable changes to `@viqun/agent-ops` are documented here.
 
+## 0.5.25 - 2026-12-25
+
+- Fix new `agy` executor sessions: do not generate or pass a random
+  `--conversation` UUID; auto-add `--output-format json` in print mode to
+  extract and register the real session ID, and leave existing routes untouched
+  on failure, timeout, or missing verifiable session ID.
+- Unify `--help` across `executor`/`exec` (`client_args`, `--session`,
+  `--target-dir`, `--model`, `-p`/`--print`), `role revoke` (options under
+  `Options:`), and `task send`/`delivery` (`from_role`).
+- Align in-repo skills and mark `docs/plans/2026-12-08-claude-executor-profiles.md`
+  as a historical plan rather than current command surface.
+- Document that `ao task create` rejects `--project`/`--owner-role` as
+  `unknown flag` and standardize examples to `--metadata`.
+
 ## 0.5.24 - 2026-12-25
 
 - Add `ao role revoke <role> --route-id ID [--dry-run]` to remove a matching
