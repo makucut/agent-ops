@@ -19,8 +19,6 @@ from datetime import datetime, timezone
 
 from agentops_worker_tiers import claude_launch_args
 
-import sys as _dbg_sys
-
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(SCRIPT_DIR)
 DEFAULT_HOME = os.path.expanduser("~/.local/share/agent-ops/executor")
