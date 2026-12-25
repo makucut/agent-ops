@@ -645,8 +645,10 @@ def remote_executor(host, args):
             values.extend(["--client", args.client])
         if text(getattr(args, "model", "")):
             values.extend(["--model", args.model])
+        if text(getattr(args, "prompt", "")):
+            values.extend(["-p", args.prompt])
         values.extend(["--", *args.client_args])
-        tty = sys.stdin.isatty() and not any(
+        tty = sys.stdin.isatty() and not text(getattr(args, "prompt", "")) and not any(
             arg in ("-p", "--print") for arg in args.client_args
         )
     command = 'export PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH" && exec '
@@ -688,6 +690,9 @@ def extract_agy_session_id(raw_text):
 def command_exec(args):
     profile_name(args.name)
     forwarded = list(args.client_args)
+    prompt = text(getattr(args, "prompt", ""))
+    if prompt:
+        forwarded = ["-p", prompt, *forwarded]
     client = (text(getattr(args, "client", "")) or "claude").lower()
     model = text(getattr(args, "model", ""))
     if client not in ("claude", "agy"):
@@ -700,6 +705,11 @@ def command_exec(args):
     command = claude_command() if client == "claude" else agy_command()
     capture_agy_json = False
     if client == "agy":
+        if any(value in ("-c", "--continue") for value in forwarded):
+            raise ExecutorError(
+                "agy does not support -c/--continue in executor exec; "
+                "omit for a new session or pass --session <verified-id> to resume"
+            )
         explicit_session = text(args.session) or agy_conversation_flag(forwarded)
         session = explicit_session
         model_args = ["--model", model] if model else []
@@ -834,6 +844,8 @@ def build_parser():
                          help="CLI to launch (default claude)")
     execute.add_argument("--model", default="",
                          help="model name passed through to agy/claude")
+    execute.add_argument("-p", "--print", dest="prompt", default="",
+                         help="run a single non-interactive prompt (no -- required)")
     execute.add_argument("client_args", nargs=argparse.REMAINDER,
                          help="arguments after -- (for agy, pass task prompt via -p/--print)")
     return parser
@@ -856,6 +868,7 @@ def parse_cli_args(parser, argv):
         session=None,
         client=None,
         model=None,
+        prompt=None,
         client_args=[],
     )
     index = 2
@@ -917,6 +930,16 @@ def parse_cli_args(parser, argv):
             args.model = value.split("=", 1)[1]
             index += 1
             continue
+        if value in ("-p", "--print"):
+            if index + 1 >= len(argv):
+                raise ExecutorError("%s requires a value" % value)
+            args.prompt = argv[index + 1]
+            index += 2
+            continue
+        if value.startswith("--print="):
+            args.prompt = value.split("=", 1)[1]
+            index += 1
+            continue
         args.client_args = list(argv[index:])
         return args
     return args
@@ -927,7 +950,7 @@ def main(argv=None):
     values = list(sys.argv[1:] if argv is None else argv)
     if values in (["-h"], ["--help"]):
         print(
-            "Usage: ao executor exec <role> [--machine <host>] [--target-dir <path>] [--session <id>] [--client claude|agy] [--model <name>] [--] [client args...]\n"
+            "Usage: ao executor exec <role> [--machine <host>] [--target-dir <path>] [--session <id>] [--client claude|agy] [--model <name>] [-p|--print <prompt>] [--] [client args...]\n"
             "\n"
             "       ao executor rm|delete <role> [--machine <host>]  Remove only the instance.\n"
             "Launch on the role host. For agy, new sessions do not pass a random --conversation\n"

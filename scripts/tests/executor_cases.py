@@ -668,6 +668,45 @@ raise SystemExit(int(os.environ.get("FAKE_AGY_EXEC_RC", "0")))
         self.assertNotIn("--output-format", recorded)
         declare.assert_not_called()
 
+    def test_exec_agy_prompt_option_allows_ao_flags_after_p(self):
+        target = os.path.join(self.temp, "agy-prompt")
+        os.makedirs(target)
+        fake_agy = os.path.join(self.temp, "fake-agy-prompt")
+        write(fake_agy, (
+            "#!/usr/bin/env python3\n"
+            "import json, sys\n"
+            f"open({self.agy_log!r}, 'w').write(json.dumps({{'args': sys.argv[1:]}}))\n"
+            "print(json.dumps({'conversation_id': 'real-agy-prompt-1'}))\n"
+        ), 0o700)
+        args = MODULE.parse_cli_args(
+            MODULE.build_parser(),
+            ["exec", "researcher", "-p", "hello", "--client", "agy",
+             "--model", "gemini-helium", "--target-dir", target],
+        )
+        with mock.patch.dict(os.environ, {"AGENTOPS_AGY_BIN": fake_agy, "AGENTOPS_EXECUTOR_HOME": self.executor_home}), \
+                mock.patch.object(MODULE, "declare_executor_role", return_value="rr_prompt") as declare:
+            rc = MODULE.command_exec(args)
+        self.assertEqual(rc, 0)
+        recorded = read_json(self.agy_log)["args"]
+        self.assertEqual(
+            recorded,
+            ["--dangerously-skip-permissions", "--model", "gemini-helium",
+             "--output-format", "json", "-p", "hello"],
+        )
+        declare.assert_called_once_with("researcher", "real-agy-prompt-1", os.path.abspath(target), "agy")
+
+    def test_exec_agy_rejects_continue_flag(self):
+        target = os.path.join(self.temp, "agy-continue")
+        os.makedirs(target)
+        for flag in ("-c", "--continue"):
+            args = MODULE.parse_cli_args(
+                MODULE.build_parser(),
+                ["exec", "researcher", "--client", "agy", "--target-dir", target, "--", flag],
+            )
+            with self.assertRaises(MODULE.ExecutorError) as ctx:
+                MODULE.command_exec(args)
+            self.assertIn("-c/--continue", str(ctx.exception))
+
     def test_declaration_for_agy_omits_executor_flags(self):
         target = os.path.join(self.temp, "agy directory")
         result = subprocess.CompletedProcess([], 0, '{"route_id":"rr_agy"}')
