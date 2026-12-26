@@ -3,6 +3,14 @@
 Skill versions align with the `@viqun/agent-ops` CLI package release that last
 changed this skill.
 
+## 0.5.28 - 2026-12-26
+
+### Changed
+
+- Aligned skill versions with the 0.5.28 release, which adds `--client opencode`
+  to `ao executor exec` with `--model` passthrough, real `sessionID` capture,
+  automatic role declaration, and `--session`/`--route-id` resume.
+
 ## 0.5.27 - 2026-12-26
 
 ### Changed
