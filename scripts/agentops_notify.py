@@ -275,7 +275,7 @@ def machine_transport(machine, config):
 
     local_names = {
         key
-        for value in (local_machine(config), socket.gethostname(), socket.getfqdn())
+        for value in (local_machine(config), socket.gethostname())
         for key in machine_keys(value)
     }
     if machine_keys(target) & local_names:
