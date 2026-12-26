@@ -197,7 +197,7 @@ Usage:
   agentops_bd.sh reply <issue-id> --message <text>|--stdin [--session <id>]
   agentops_bd.sh config [--role coordinator|worker] [...]
   agentops_bd.sh workers list|add|enable|disable [...]
-  agentops_bd.sh executor exec <role> [--machine <host>] [--target-dir <path>] [--] [claude args...]
+  agentops_bd.sh executor exec <role> [--machine <host>] [--target-dir <path>] [--client claude|agy|opencode] [--model <name>] [-p|--print <prompt>] [--] [client args...]
   agentops_bd.sh notify <issue-id> --to coordinator|worker|reviewer
   agentops_bd.sh project register|current|list|inherit [...]
   agentops_bd.sh project message <project> --text <text> [--dry-run] [--json]

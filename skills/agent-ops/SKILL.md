@@ -128,13 +128,14 @@ administer projects.
 
 ## Direct Claude executor
 
-Launches Claude or AGY CLI directly without a profile; by default Claude launches in auto mode and does not pass a model or tier (explicit `--model <name>` overrides).
+Launches Claude, AGY, or OpenCode CLI directly without a profile; by default Claude launches in auto mode and does not pass a model or tier (explicit `--model <name>` overrides).
 ```sh
 ao executor exec <role>
 ao executor rm <role> [--machine <host>]  # alias: delete
 ao executor exec <role> --target-dir <project> --client agy --model <name> -- -p "<task>"
+ao executor exec <role> --client opencode --model <provider/model> -p "<task>"
 ```
-For `agy`, new sessions never pass a random `--conversation`; pass prompts via `-p`/`--print` after `--`. In print mode without `--output-format`, AO uses `--output-format json` to capture the real session ID; on failure, timeout, or missing ID, the existing route is unchanged. Pass `--session <id>` only to resume a verified session. On paired hosts, infra/researcher default to mini, others to Air, custom to local. Use the same machine for `rm`; removal preserves history.
+For `agy`, new sessions never pass a random `--conversation`; pass prompts via `-p`/`--print` after `--`. In print mode without `--output-format`, AO uses `--output-format json` to capture the real session ID; on failure, timeout, or missing ID, the existing route is unchanged. Pass `--session <id>` only to resume a verified session. For `opencode`, new sessions run `opencode run --format json --auto`, capture the real `sessionID` from the JSON event stream, and declare `client=opencode`; `--session <id>` or `--route-id <id>` resumes the same session. On paired hosts, infra/researcher default to mini, others to Air, custom to local. Use the same machine for `rm`; removal preserves history.
 
 Claude Code sessions routed through a local LLM proxy may show an auto mode
 classifier notice. The proxy must forward Claude's `anthropic-beta` header and
