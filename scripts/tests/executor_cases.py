@@ -436,24 +436,35 @@ raise SystemExit(int(os.environ.get("FAKE_AGY_EXEC_RC", "0")))
         self.assertFalse(os.path.exists(self.profiles))
 
     def test_role_machine_and_override(self):
-        with mock.patch.object(MODULE.socket, "gethostname", return_value="MacBook-Air.local"):
-            self.assertEqual(MODULE.executor_host("infra", ""), "mac-remote")
-            self.assertEqual(MODULE.executor_host("researcher", ""), "mac-remote")
-            self.assertEqual(MODULE.executor_host("infra", "local"), "")
-            self.assertEqual(MODULE.executor_host("custom", ""), "")
-        with mock.patch.object(MODULE.socket, "gethostname", return_value="macmini"):
-            self.assertEqual(MODULE.executor_host("infra", ""), "")
-            self.assertEqual(MODULE.executor_host("qa", ""), "mac-air")
+        cfg_path = os.path.join(self.temp, "routes.json")
+        write(cfg_path, json.dumps({
+            "machines": {
+                "host-a": {"host": "ssh-alias-a"},
+                "host-b": {"host": "ssh-alias-b"},
+            },
+            "roles": {
+                "infra": {"default_machine": "host-a", "target_dir": "~/workspace/infra"},
+                "qa": {"default_machine": "host-b", "target_dir": "~/workspace/example"},
+            },
+        }))
+        with mock.patch.dict(os.environ, {"AGENTOPS_ROUTE_CONFIG": cfg_path}):
+            with mock.patch.object(MODULE.socket, "gethostname", return_value="host-b.local"):
+                self.assertEqual(MODULE.executor_host("infra", ""), "ssh-alias-a")
+                self.assertEqual(MODULE.executor_host("infra", "local"), "")
+                self.assertEqual(MODULE.executor_host("custom", ""), "")
+            with mock.patch.object(MODULE.socket, "gethostname", return_value="host-a"):
+                self.assertEqual(MODULE.executor_host("infra", ""), "")
+                self.assertEqual(MODULE.executor_host("qa", ""), "ssh-alias-b")
 
     def test_remote_argv_and_failure_no_local_fallback(self):
         for op in ("exec", "rm", "delete"):
-            args = [op, "sample", "--machine", "mac-remote"]
+            args = [op, "sample", "--machine", "ssh-alias-a"]
             if op == "exec":
                 args += ["--target-dir", "~/a b", "--", "-p", "don't expand $(pwd)"]
             with mock.patch.object(MODULE.subprocess, "call", return_value=255) as call:
                 self.assertEqual(MODULE.main(args), 255)
                 command = call.call_args[0][0]
-                self.assertEqual(command[-2], "mac-remote")
+                self.assertEqual(command[-2], "ssh-alias-a")
                 self.assertEqual(shlex.split(command[-1].split("&& exec ")[1]),
                                  ["ao", "executor", op, "sample", "--machine", "local", *args[4:]])
 
@@ -519,10 +530,10 @@ raise SystemExit(int(os.environ.get("FAKE_AGY_EXEC_RC", "0")))
                                side_effect=lambda v, **k: recorded.append(v) or 0):
             args = MODULE.parse_cli_args(
                 MODULE.build_parser(),
-                ["exec", "researcher", "--machine", "mac-remote",
+                ["exec", "researcher", "--machine", "ssh-alias-a",
                  "--client", "agy", "--", "--print", "hi"],
             )
-            self.assertEqual(MODULE.remote_executor("mac-remote", args), 0)
+            self.assertEqual(MODULE.remote_executor("ssh-alias-a", args), 0)
         command = recorded[0][-1]
         self.assertIn("--client agy", command)
 
@@ -788,10 +799,15 @@ raise SystemExit(int(os.environ.get("FAKE_AGY_EXEC_RC", "0")))
         self.assertIn("--executor", args)
 
     def test_role_has_default_target_directory(self):
-        self.assertEqual(
-            MODULE.role_target_dir("qa"), "~/makucut-workspace/qa"
-        )
-        self.assertEqual(MODULE.role_target_dir("unknown"), "")
+        cfg_path = os.path.join(self.temp, "routes-dir.json")
+        write(cfg_path, json.dumps({
+            "roles": {"qa": {"target_dir": "~/workspace/example"}},
+        }))
+        with mock.patch.dict(os.environ, {"AGENTOPS_ROUTE_CONFIG": cfg_path}):
+            self.assertEqual(
+                MODULE.role_target_dir("qa"), "~/workspace/example"
+            )
+            self.assertEqual(MODULE.role_target_dir("unknown"), "")
 
     def test_remove_local_instance_preserves_preset_and_history(self):
         os.mkdir(os.path.join(self.temp, ".beads"))
@@ -818,7 +834,6 @@ raise SystemExit(int(os.environ.get("FAKE_AGY_EXEC_RC", "0")))
                 role = read_json(self.env["AGENTOPS_ROUTE_VAULT"])["role_routes"]["qa"]
                 self.assertNotIn("current", role)
                 self.assertEqual(len(role["history"]), 1)
-                self.assertTrue(MODULE.role_target_dir("qa"))
                 self.assertIn("No local", self.run_cli("delete", "qa", "--machine", "local").stdout)
             finally:
                 if child.poll() is None:

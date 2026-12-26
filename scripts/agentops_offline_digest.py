@@ -381,7 +381,23 @@ def send_mail(message: str, *, to: str) -> None:
 def load_dev_viewer_sender() -> Callable[..., None]:
     configured = os.environ.get("DEV_VIEWER_MANAGER", "").strip()
     if not configured:
-        configured = "~/cube/makucut-current/ops/mac-local/manage-test-viewer.py"
+        for candidate in (
+            os.environ.get("AGENTOPS_ROUTE_CONFIG", "").strip(),
+            os.environ.get("AGENTOPS_ROUTES_CONFIG", "").strip(),
+            os.path.expanduser("~/.agents/agentops-routes.json"),
+            str(ROOT / "config" / "agentops-routes.json"),
+        ):
+            if candidate and Path(candidate).is_file():
+                try:
+                    data = json.loads(Path(candidate).read_text(encoding="utf-8"))
+                    digest = data.get("digest") if isinstance(data, dict) else None
+                    if isinstance(digest, dict):
+                        configured = str(digest.get("viewer_script") or "").strip()
+                    break
+                except (OSError, ValueError):
+                    break
+    if not configured:
+        raise DigestError("dev-viewer SMTP manager is unavailable")
     module_path = Path(configured).expanduser()
     if not module_path.is_file():
         raise DigestError("dev-viewer SMTP manager is unavailable")
