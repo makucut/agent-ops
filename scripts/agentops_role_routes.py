@@ -498,7 +498,7 @@ def parser():
     declare.add_argument("--executor-cwd", default="", help=argparse.SUPPRESS)
     declare.set_defaults(handler=command_declare)
 
-    revoke = commands.add_parser("revoke", help="remove a matching current contact, preserving history")
+    revoke = commands.add_parser("revoke", help="remove a matching idle role contact while preserving history")
     revoke.add_argument("role", help="role name whose current contact to remove")
     revoke.add_argument("--route-id", required=True, help="current route ID that must match")
     revoke.add_argument("--dry-run", action="store_true", help="validate without removing the route")

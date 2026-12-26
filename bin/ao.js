@@ -36,7 +36,7 @@ function helpProgram() {
   const role = program.command('role').description('role route declarations');
   for (const [name, description] of [
     ['declare <role>', 'replace the current role route'],
-    ['revoke <role>', 'remove current contact --route-id ID [--dry-run], preserving history'],
+    ['revoke <role>', 'remove a matching idle role contact (requires --route-id; supports --dry-run)'],
     ['list', 'list declared roles'],
     ['show <role>', 'show the current route'],
     ['history <role>', 'show role declaration history'],

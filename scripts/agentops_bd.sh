@@ -240,7 +240,7 @@ Usage: ao role <command>
 
 Commands:
   declare     declaratively register the current contact; latest declaration wins
-  revoke      remove only the matching contact: <role> --route-id ID [--dry-run]
+  revoke      remove a matching idle role contact (requires --route-id; supports --dry-run)
   list        list current role contacts
   show        show one current role contact
   history     show declaration history for a role
@@ -675,7 +675,7 @@ Usage: ao role <command>
 
 Commands:
   declare     declaratively register a role contact; latest declaration wins
-  revoke      remove only the matching contact: <role> --route-id ID [--dry-run]
+  revoke      remove a matching idle role contact (requires --route-id; supports --dry-run)
   list        list current role contacts
   show        show one current role contact
   history     show declaration history for a role

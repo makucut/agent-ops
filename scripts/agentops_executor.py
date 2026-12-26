@@ -562,7 +562,9 @@ def resolve_route_session(role, route_id):
     actor = text(os.environ.get("AGENTOPS_ACTOR"))
     if not actor:
         actor = "executor-%s-%s" % (profile_name(role), socket.gethostname())
-    ao = os.environ.get("AGENTOPS_AO_BIN", "ao")
+    ao = os.environ.get("AGENTOPS_AO_BIN") or os.path.join(
+        os.path.dirname(os.path.abspath(__file__)), "agentops_bd.sh"
+    )
     process = subprocess.run(
         [ao, "role-route", "resolve-session", role, "--route-id", route_id],
         env={**os.environ, "AGENTOPS_ACTOR": actor},
