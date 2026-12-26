@@ -23,7 +23,18 @@ import agentops_route_vault as route_vault
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.environ.get("AGENTOPS_DATA_ROOT") or os.path.dirname(SCRIPT_DIR)
 DEFAULT_AO = os.path.join(SCRIPT_DIR, "agentops_bd.sh")
-DEFAULT_CONFIG = os.path.join(ROOT, "config", "agentops-routes.json")
+def default_route_config_path():
+    for key in ("AGENTOPS_ROUTE_CONFIG", "AGENTOPS_ROUTES_CONFIG"):
+        value = str(os.environ.get(key) or "").strip()
+        if value:
+            return value
+    user_path = os.path.expanduser("~/.agents/agentops-routes.json")
+    if os.path.isfile(user_path):
+        return user_path
+    return os.path.join(ROOT, "config", "agentops-routes.json")
+
+
+DEFAULT_CONFIG = default_route_config_path()
 ROLES = ("coordinator", "worker", "reviewer")
 
 EXIT_NO_ROUTE = 69
@@ -239,6 +250,16 @@ def local_machine(config):
     ).strip()
 
 
+def configured_machines(config):
+    if not isinstance(config, dict):
+        return {}
+    machines = config.get("machines")
+    if isinstance(machines, dict) and machines:
+        return machines
+    legacy = config.get("ssh")
+    return legacy if isinstance(legacy, dict) else {}
+
+
 def machine_transport(machine, config):
     target = str(machine or "").strip()
     if not target:
@@ -260,7 +281,7 @@ def machine_transport(machine, config):
     if machine_keys(target) & local_names:
         return {"kind": "local", "host": "", "repo": ""}
 
-    routes = config.get("ssh") or {}
+    routes = configured_machines(config)
     if not isinstance(routes, dict):
         return None
     selected = None

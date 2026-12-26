@@ -3,6 +3,14 @@
 Skill versions align with the `@viqun/agent-ops` CLI package release that last
 changed this skill.
 
+## 0.5.27 - 2026-12-26
+
+### Changed
+
+- Aligned skill versions with the 0.5.27 release, which externalizes role
+  routes and machine aliases into shared configuration and removes hardcoded
+  hostnames and private paths from executor and notification behavior.
+
 ## 0.5.26 - 2026-12-26
 
 ### Changed

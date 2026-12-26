@@ -26,23 +26,27 @@ DEFAULT_PRESETS = os.path.join(ROOT, "config", "executor-presets.json")
 DEFAULT_TIMEOUT = 30.0
 INVENTORY_VERSION = 1
 
-ROLE_TARGET_DIRS = {
-    "coordinator": "~/makucut-coordinator",
-    "pm": "~/makucut-pm",
-    "designer": "~/makucut-workspace/design",
-    "engine": "~/makucut-workspace/creative-engine",
-    "frontend": "~/makucut-workspace/makucut-ui",
-    "backend": "~/makucut",
-    "qa": "~/makucut-workspace/qa",
-    "devops": "~/makucut-release",
-    "infra": "~/scripts",
-    "researcher": "~/cube/repo-research",
-    "agent-ops": "~/agent-ops",
-    "keyrotator": "~/keyrotator",
-    "makucut-keys": "~/makucut-workspace/makucut-keys",
-    "skills": "~/makucut-workspace/skills",
-    "community": "~/social-publisher",
-}
+ROLE_TARGET_DIRS = {}
+
+
+def _route_config():
+    env_path = text(os.environ.get("AGENTOPS_ROUTE_CONFIG")) or text(os.environ.get("AGENTOPS_ROUTES_CONFIG"))
+    candidates = [env_path] if env_path else [
+        os.path.expanduser("~/.agents/agentops-routes.json"),
+        os.path.join(ROOT, "config", "agentops-routes.json"),
+    ]
+    for path in candidates:
+        if path and os.path.isfile(path):
+            return read_json_file(path, "route config")
+    return {}
+
+
+def _configured_machines(config):
+    machines = config.get("machines") if isinstance(config, dict) else None
+    if isinstance(machines, dict) and machines:
+        return machines
+    legacy = config.get("ssh") if isinstance(config, dict) else None
+    return legacy if isinstance(legacy, dict) else {}
 
 JWT_RE = re.compile(
     r"(?<![A-Za-z0-9_-])[A-Za-z0-9_-]{8,}(?:\.[A-Za-z0-9_-]{8,}){2,4}(?![A-Za-z0-9_.-])"
@@ -151,7 +155,13 @@ def configured_workdir(default):
 
 
 def role_target_dir(role):
-    return ROLE_TARGET_DIRS.get(text(role), "")
+    name = text(role)
+    if not name:
+        return ""
+    roles = _route_config().get("roles")
+    if isinstance(roles, dict) and isinstance(roles.get(name), dict):
+        return text(roles[name].get("target_dir"))
+    return ROLE_TARGET_DIRS.get(name, "")
 
 
 def discovery_workdir():
@@ -647,16 +657,27 @@ def command_remove(args):
 
 
 def executor_host(role, machine):
+    config = _route_config()
     local = socket.gethostname().lower().split(".")[0]
     target = machine.lower().removesuffix(".local")
-    if not target and role in ROLE_TARGET_DIRS and local in ("macmini", "macbook-air"):
-        target = "macmini" if role in ("infra", "researcher") else "macbook-air"
-    target = {"mac-remote": "macmini", "mac-air": "macbook-air"}.get(target, target)
+    if not target:
+        roles = config.get("roles")
+        entry = roles.get(text(role)) if isinstance(roles, dict) else None
+        if isinstance(entry, dict):
+            target = text(entry.get("default_machine")).lower().removesuffix(".local")
     if target in ("", "local", local):
         return ""
+    for name, value in _configured_machines(config).items():
+        norm_name = text(name).lower().removesuffix(".local")
+        host = text(value.get("host")) if isinstance(value, dict) else text(value)
+        if target in (norm_name, host.lower()):
+            if norm_name == local:
+                return ""
+            target = host or norm_name
+            break
     if not re.fullmatch(r"[a-z0-9][a-z0-9_.-]*", target):
         raise ExecutorError("invalid SSH machine name")
-    return {"macmini": "mac-remote", "macbook-air": "mac-air"}.get(target, target)
+    return target
 
 
 def remote_executor(host, args):

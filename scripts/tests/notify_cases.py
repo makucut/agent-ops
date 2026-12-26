@@ -200,26 +200,39 @@ class NotifyCases(unittest.TestCase):
 
     def test_codex_desktop_requires_app_connector(self):
         route = MODULE.Route(
-            "coordinator", "gpt-6.3/codex-desktop@MacBook-Air.local",
-            "thread", "codex-desktop", "MacBook-Air.local", "rr_desktop",
+            "coordinator", "gpt-6.3/codex-desktop@host-a.local",
+            "thread", "codex-desktop", "host-a.local", "rr_desktop",
         )
         self.assertIsNone(MODULE.adapter_command(route, "ao-test"))
 
     def test_machine_local_suffixes_are_equivalent(self):
         with mock.patch.dict(os.environ, {"AGENTOPS_MACHINE": "test-machine.local"}):
             transport = MODULE.machine_transport(
-                "MacBook-Air-remote",
+                "host-b-remote",
                 {"machine": "test-machine.local", "ssh": {
-                    "MacBook-Air-remote.local": {"host": "mac-air"}
+                    "host-b-remote.local": {"host": "ssh-alias-b"}
                 }},
             )
         self.assertEqual(transport["kind"], "ssh")
-        self.assertEqual(transport["host"], "mac-air")
+        self.assertEqual(transport["host"], "ssh-alias-b")
+
+    def test_machines_key_takes_precedence_over_legacy_ssh(self):
+        with mock.patch.dict(os.environ, {"AGENTOPS_MACHINE": "test-machine.local"}):
+            transport = MODULE.machine_transport(
+                "host-a",
+                {
+                    "machine": "test-machine.local",
+                    "machines": {"host-a": {"host": "ssh-alias-a"}},
+                    "ssh": {"host-a": {"host": "legacy-alias"}},
+                },
+            )
+        self.assertEqual(transport["kind"], "ssh")
+        self.assertEqual(transport["host"], "ssh-alias-a")
 
     def test_claude_resume_command_uses_print_prompt(self):
         route = MODULE.Route(
-            "devops", "claude-code/devops@MacBook-Air", "session", "claude-code",
-            "MacBook-Air", "rr_test",
+            "devops", "claude-code/devops@host-a", "session", "claude-code",
+            "host-a", "rr_test",
         )
         self.assertEqual(
             MODULE.adapter_command(route, "ao-test"),

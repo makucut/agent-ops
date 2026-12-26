@@ -183,12 +183,12 @@ class IncrementalAppleScriptTests(unittest.TestCase):
     def test_same_visible_id_in_different_projects_stays_separate(self):
         first = issue()
         second = issue()
-        second.update({"project": "makucut", "task": "different project"})
+        second.update({"project": "example", "task": "different project"})
         rows = SYNC.deduplicate_rows([first, second])
         self.assertEqual(len(rows), 2)
         script = SYNC.build_applescript(rows)
         self.assertIn('set taskTitleKey to "ao-test : agent-ops |"', script)
-        self.assertIn('set taskTitleKey to "ao-test : makucut |"', script)
+        self.assertIn('set taskTitleKey to "ao-test : example |"', script)
 
     def test_closed_task_uses_close_reason_over_nonstandard_result(self):
         row = issue()

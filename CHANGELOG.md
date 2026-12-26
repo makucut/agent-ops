@@ -2,6 +2,16 @@
 
 All notable changes to `@viqun/agent-ops` are documented here.
 
+## 0.5.27 - 2026-12-26
+
+- Externalize role routes, machine aliases, role target directories, and the
+  offline digest viewer script into a shared `agentops-routes.json` config
+  (`AGENTOPS_ROUTE_CONFIG` > `~/.agents/agentops-routes.json` > repo config).
+- Remove hardcoded hostnames, aliases, and private role paths from `ao executor`,
+  `ao notify`, and `agentops_offline_digest`; `machines` supersedes the legacy
+  `ssh` key and is backwards compatible.
+- Replace private host/path fixtures in tests with synthetic values.
+
 ## 0.5.26 - 2026-12-26
 
 - Add explicit `-p`/`--print` option to `ao executor exec` (no `--` required)

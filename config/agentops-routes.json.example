@@ -2,10 +2,24 @@
   "machine": "this-machine",
   "codex_bin": "codex",
   "opencode_bin": "opencode",
-  "ssh": {
-    "another-machine": {
-      "host": "agent-ops-client",
-      "repo": "~/workspace"
+  "machines": {
+    "host-a": {
+      "host": "ssh-alias-a",
+      "repo": "~/agent-ops"
+    },
+    "host-b": {
+      "host": "ssh-alias-b",
+      "repo": "~/agent-ops"
     }
+  },
+  "roles": {
+    "role-example": {
+      "default_machine": "host-a",
+      "target_dir": "~/workspace/example",
+      "health_check": true
+    }
+  },
+  "digest": {
+    "viewer_script": ""
   }
 }
