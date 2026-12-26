@@ -3,6 +3,15 @@
 Skill versions align with the `@viqun/agent-ops` CLI package release that last
 changed this skill.
 
+## 0.5.26 - 2026-12-26
+
+### Changed
+
+- Added explicit `-p`/`--print` and `--route-id <id>` resume on `ao executor exec`,
+  rejected `-c`/`--continue` for `agy`, preserved failure `hint` on non-zero
+  `adapter_rc`, logged redacted stderr to local `0600` log, and clarified
+  `ao role revoke` help text.
+
 ## 0.5.25 - 2026-12-25
 
 ### Changed

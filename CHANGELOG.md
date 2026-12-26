@@ -2,6 +2,22 @@
 
 All notable changes to `@viqun/agent-ops` are documented here.
 
+## 0.5.26 - 2026-12-26
+
+- Add explicit `-p`/`--print` option to `ao executor exec` (no `--` required)
+  and reject `-c`/`--continue` for `agy`.
+- Print `route_id` on `stderr` after declaring an executor route and support
+  `ao executor exec --route-id <id>` to resume without exposing raw session
+  IDs (resolved via the checkout's own `scripts/agentops_bd.sh`).
+- Warn on `stderr` when `ao executor exec` starts a new session that replaces
+  the current role route.
+- Log redacted adapter stderr tail on non-zero exit to local mode-`0600`
+  `~/.local/state/agent-ops/delivery-errors.log`.
+- Preserve failure `hint` when a job hits `unconfirmed` after a non-zero
+  `adapter_rc`.
+- Clarify `ao role revoke` help text across `bin/ao.js`, `agentops_bd.sh`, and
+  `agentops_role_routes.py`.
+
 ## 0.5.25 - 2026-12-25
 
 - Fix new `agy` executor sessions: do not generate or pass a random
