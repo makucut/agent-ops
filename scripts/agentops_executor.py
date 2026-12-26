@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Launch Claude Code directly for an Agent Ops role."""
+"""Launch Claude Code, AGY, or OpenCode CLI directly for an Agent Ops role."""
 
 import argparse
 import copy
@@ -125,6 +125,11 @@ def claude_command():
 
 def agy_command():
     return command_parts("AGENTOPS_AGY_BIN", "agy")
+
+
+def opencode_command():
+    configured = text(_route_config().get("opencode_bin"))
+    return command_parts("AGENTOPS_OPENCODE_BIN", configured or "opencode")
 
 
 def process_timeout():
@@ -736,6 +741,75 @@ def extract_agy_session_id(raw_text):
     return ""
 
 
+def opencode_session_flag(forwarded):
+    index = 0
+    while index < len(forwarded):
+        value = forwarded[index]
+        if value in ("--session", "-s"):
+            return text(forwarded[index + 1]) if index + 1 < len(forwarded) else ""
+        if value.startswith("--session="):
+            return text(value.split("=", 1)[1])
+        index += 1
+    return ""
+
+
+def opencode_prompt_args(forwarded):
+    """Convert executor -p/--print into the positional prompt used by opencode run."""
+    result = []
+    index = 0
+    while index < len(forwarded):
+        value = forwarded[index]
+        if value in ("-p", "--print"):
+            if index + 1 < len(forwarded):
+                result.append(forwarded[index + 1])
+                index += 2
+                continue
+            index += 1
+            continue
+        if value.startswith("--print="):
+            result.append(value.split("=", 1)[1])
+            index += 1
+            continue
+        result.append(value)
+        index += 1
+    return result
+
+
+def _opencode_session_from_payload(payload):
+    if not isinstance(payload, dict) or payload.get("error"):
+        return ""
+    for source in (payload, payload.get("part")):
+        if not isinstance(source, dict):
+            continue
+        for key in ("sessionID", "sessionId", "session_id"):
+            val = text(source.get(key))
+            if val and re.fullmatch(r"[A-Za-z0-9_-]+", val):
+                return val
+    return ""
+
+
+def extract_opencode_session_id(raw_text):
+    content = (raw_text or "").strip()
+    if not content:
+        return ""
+    for line in content.splitlines():
+        candidate = line.strip()
+        if not candidate.startswith("{"):
+            continue
+        try:
+            payload = json.loads(candidate)
+        except ValueError:
+            continue
+        found = _opencode_session_from_payload(payload)
+        if found:
+            return found
+    try:
+        payload = json.loads(content)
+    except ValueError:
+        return ""
+    return _opencode_session_from_payload(payload)
+
+
 def command_exec(args):
     profile_name(args.name)
     forwarded = list(args.client_args)
@@ -755,9 +829,11 @@ def command_exec(args):
             raw_client = "agy"
         elif resolved_client in ("claude", "claude-code"):
             raw_client = "claude"
+        elif resolved_client == "opencode":
+            raw_client = "opencode"
     client = (raw_client or "claude").lower()
     model = text(getattr(args, "model", ""))
-    if client not in ("claude", "agy"):
+    if client not in ("claude", "agy", "opencode"):
         raise ExecutorError("unsupported executor client: %s" % client)
     selected_target = (
         text(args.target_dir)
@@ -768,8 +844,13 @@ def command_exec(args):
     if not os.path.isdir(workspace):
         raise ExecutorError("target directory not found: %s" % workspace)
 
-    command = claude_command() if client == "claude" else agy_command()
+    command = (
+        claude_command() if client == "claude"
+        else agy_command() if client == "agy"
+        else opencode_command()
+    )
     capture_agy_json = False
+    capture_opencode_json = False
     if client == "agy":
         if any(value in ("-c", "--continue") for value in forwarded):
             raise ExecutorError(
@@ -798,6 +879,29 @@ def command_exec(args):
             capture_agy_json = True
         command.extend([*conv_args, "--dangerously-skip-permissions",
                         *model_args, *format_args, *forwarded])
+    elif client == "opencode":
+        explicit_session = (
+            text(resumed_route.get("session")) if resumed_route
+            else (text(args.session) or opencode_session_flag(forwarded))
+        )
+        session = explicit_session
+        model_args = ["--model", model] if model else []
+        session_args = (
+            ["--session", explicit_session]
+            if explicit_session and not opencode_session_flag(forwarded)
+            else []
+        )
+        has_format = any(
+            value == "--format" or value.startswith("--format=")
+            for value in forwarded
+        )
+        format_args = [] if has_format else ["--format", "json"]
+        auto_args = [] if "--auto" in forwarded else ["--auto"]
+        capture_opencode_json = not explicit_session
+        command.extend([
+            "run", *session_args, *model_args, *format_args, *auto_args,
+            *opencode_prompt_args(forwarded),
+        ])
     else:
         if resumed_route:
             session = text(resumed_route["session"])
@@ -821,7 +925,9 @@ def command_exec(args):
            if not (key.startswith(("ANTHROPIC_", "CLAUDE_")) and
                    ("MODEL" in key or "EFFORT" in key))}
     try:
-        if capture_agy_json:
+        capture_json = capture_agy_json or capture_opencode_json
+        if capture_json:
+            capture_client = "agy" if capture_agy_json else "opencode"
             process = subprocess.Popen(
                 command, cwd=workspace, env=env,
                 stdout=subprocess.PIPE, text=True,
@@ -832,11 +938,14 @@ def command_exec(args):
                 sys.stdout.flush()
             if process.returncode != 0:
                 return process.returncode
-            session = extract_agy_session_id(stdout_text)
+            session = (
+                extract_agy_session_id(stdout_text) if capture_agy_json
+                else extract_opencode_session_id(stdout_text)
+            )
             if not session:
                 print(
-                    "ao executor: agy exited without a verifiable session ID; "
-                    "role route not updated",
+                    "ao executor: %s exited without a verifiable session ID; "
+                    "role route not updated" % capture_client,
                     file=sys.stderr,
                 )
                 return 1
@@ -846,7 +955,7 @@ def command_exec(args):
                     "use 'ao task send' or '--route-id <id>' to continue an existing session" % args.name,
                     file=sys.stderr,
                 )
-                route = declare_executor_role(args.name, session, workspace, "agy")
+                route = declare_executor_role(args.name, session, workspace, capture_client)
                 write_json_file(path, {"route_id": route})
                 print("ao executor: role=%s route_id=%s" % (args.name, route), file=sys.stderr)
             return 0
@@ -861,10 +970,10 @@ def command_exec(args):
             return process.returncode
         if resumed_route:
             return process.wait()
-        if client == "agy" and not session:
+        if client in ("agy", "opencode") and not session:
             print(
-                "ao executor: agy started without a verified session ID; "
-                "role route not updated",
+                "ao executor: %s started without a verified session ID; "
+                "role route not updated" % client,
                 file=sys.stderr,
             )
             return process.wait()
@@ -878,7 +987,7 @@ def command_exec(args):
                     )
                 route = declare_executor_role(
                     args.name, session, workspace,
-                    "claude-code" if client == "claude" else "agy")
+                    "claude-code" if client == "claude" else client)
                 write_json_file(path, {"route_id": route})
                 print("ao executor: role=%s route_id=%s" % (args.name, route), file=sys.stderr)
                 inode = os.stat(path).st_ino
@@ -907,7 +1016,7 @@ def command_exec(args):
 def build_parser():
     parser = argparse.ArgumentParser(
         prog="ao executor",
-        description="Launch Claude Code or AGY CLI directly for an Agent Ops role.",
+        description="Launch Claude Code, AGY, or OpenCode CLI directly for an Agent Ops role.",
     )
     commands = parser.add_subparsers(dest="command", metavar="exec")
 
@@ -923,17 +1032,17 @@ def build_parser():
 
     remove = commands.add_parser("rm", aliases=["delete"], help="remove a local instance")
     remove.add_argument("name", metavar="role")
-    execute = commands.add_parser("exec", help="launch Claude or AGY CLI directly")
+    execute = commands.add_parser("exec", help="launch Claude, AGY, or OpenCode CLI directly")
     execute.add_argument("name", metavar="role", help="role name to launch and declare")
     for sub in (execute, remove):
         sub.add_argument("--machine", default="", help="local or SSH host alias")
     execute.add_argument("--target-dir", help="working directory for the launched CLI")
     execute.add_argument("--session", default="", help="verified existing session ID to resume")
     execute.add_argument("--route-id", default="", help="existing role route ID to resume (no raw session ID needed)")
-    execute.add_argument("--client", default="claude", choices=("claude", "agy"),
+    execute.add_argument("--client", default="claude", choices=("claude", "agy", "opencode"),
                          help="CLI to launch (default claude)")
     execute.add_argument("--model", default="",
-                         help="model name passed through to agy/claude")
+                         help="model name passed through to agy/claude/opencode")
     execute.add_argument("-p", "--print", dest="prompt", default="",
                          help="run a single non-interactive prompt (no -- required)")
     execute.add_argument("client_args", nargs=argparse.REMAINDER,
@@ -1051,11 +1160,12 @@ def main(argv=None):
     values = list(sys.argv[1:] if argv is None else argv)
     if values in (["-h"], ["--help"]):
         print(
-            "Usage: ao executor exec <role> [--machine <host>] [--target-dir <path>] [--route-id <id> | --session <id>] [--client claude|agy] [--model <name>] [-p|--print <prompt>] [--] [client args...]\n"
+            "Usage: ao executor exec <role> [--machine <host>] [--target-dir <path>] [--route-id <id> | --session <id>] [--client claude|agy|opencode] [--model <name>] [-p|--print <prompt>] [--] [client args...]\n"
             "\n"
             "       ao executor rm|delete <role> [--machine <host>]  Remove only the instance.\n"
             "Launch on the role host. For agy, new sessions do not pass a random --conversation\n"
-            "and task prompts must be passed via -p/--print after --."
+            "and task prompts must be passed via -p/--print after --. For opencode, new sessions\n"
+            "capture the real sessionID from --format json output and declare client=opencode."
         )
         return 0
     try:

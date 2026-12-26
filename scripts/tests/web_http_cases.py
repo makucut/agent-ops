@@ -10,7 +10,6 @@ import tempfile
 import textwrap
 import threading
 import unittest
-from http.server import ThreadingHTTPServer
 
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -19,6 +18,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 import agentops_web
 from agentops_web_http import make_handler
 from agentops_web_read import ReadApplication
+from agentops_web_server import LocalHTTPServer
 
 
 class HumanBoardCases(unittest.TestCase):
@@ -231,7 +231,7 @@ class WebHttpCases(unittest.TestCase):
         env["FAKE_COMMENTS"] = str(comments)
         client = agentops_web.BdClient(command=str(bd), env=env)
         application = ReadApplication(client=client, web_base_url="https://tasks.example")
-        self.server = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(application))
+        self.server = LocalHTTPServer(("127.0.0.1", 0), make_handler(application))
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
         self.thread.start()
 

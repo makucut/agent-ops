@@ -168,6 +168,7 @@ class ExecutorCases(unittest.TestCase):
 
         self.npx_log = os.path.join(self.logs, "npx.log")
         self.exec_log = os.path.join(self.logs, "exec.json")
+        self.oc_log = os.path.join(self.logs, "opencode.json")
         self.npx = os.path.join(self.bin, "npx")
         self.claude = os.path.join(self.bin, "claude")
         self.make_fake_agy()
@@ -717,6 +718,191 @@ raise SystemExit(int(os.environ.get("FAKE_AGY_EXEC_RC", "0")))
             with self.assertRaises(MODULE.ExecutorError) as ctx:
                 MODULE.command_exec(args)
             self.assertIn("-c/--continue", str(ctx.exception))
+
+    def test_exec_opencode_new_session_uses_json_and_declares_real_id(self):
+        target = os.path.join(self.temp, "oc-new")
+        os.makedirs(target)
+        fake_oc = os.path.join(self.temp, "fake-opencode-json")
+        write(fake_oc, (
+            "#!/usr/bin/env python3\n"
+            "import json, sys\n"
+            f"open({self.oc_log!r}, 'w').write(json.dumps({{'args': sys.argv[1:]}}))\n"
+            "print(json.dumps({'type': 'step_start', 'sessionID': 'ses_real_oc_42', 'part': {'type': 'step-start'}}))\n"
+            "print(json.dumps({'type': 'text', 'sessionID': 'ses_real_oc_42', 'part': {'type': 'text', 'text': 'ok'}}))\n"
+            "print(json.dumps({'type': 'step_finish', 'sessionID': 'ses_real_oc_42', 'part': {'type': 'step-finish'}}))\n"
+        ), 0o700)
+        args = MODULE.parse_cli_args(
+            MODULE.build_parser(),
+            ["exec", "researcher", "--machine", "local", "--client", "opencode",
+             "--model", "example-provider/sample-model", "--target-dir", target,
+             "-p", "hi"],
+        )
+        with mock.patch.dict(os.environ, {"AGENTOPS_OPENCODE_BIN": fake_oc,
+                                          "AGENTOPS_EXECUTOR_HOME": self.executor_home}), \
+                mock.patch.object(MODULE, "declare_executor_role", return_value="rr_oc") as declare:
+            rc = MODULE.command_exec(args)
+        self.assertEqual(rc, 0)
+        recorded = read_json(self.oc_log)["args"]
+        self.assertEqual(recorded, [
+            "run", "--model", "example-provider/sample-model",
+            "--format", "json", "--auto", "hi",
+        ])
+        declare.assert_called_once_with(
+            "researcher", "ses_real_oc_42", os.path.abspath(target), "opencode"
+        )
+        self.assertEqual(read_json(os.path.join(
+            self.executor_home, "instances", "researcher.json"
+        )), {"route_id": "rr_oc"})
+
+    def test_exec_opencode_nonzero_exit_does_not_declare_route(self):
+        target = os.path.join(self.temp, "oc-fail")
+        os.makedirs(target)
+        fake_oc = os.path.join(self.temp, "fake-opencode-fail")
+        write(fake_oc, (
+            "#!/usr/bin/env python3\n"
+            "import json, sys\n"
+            "print(json.dumps({'type': 'step_start', 'sessionID': 'ses_should_not_register'}))\n"
+            "sys.exit(4)\n"
+        ), 0o700)
+        args = MODULE.parse_cli_args(
+            MODULE.build_parser(),
+            ["exec", "researcher", "--machine", "local", "--client", "opencode",
+             "--target-dir", target, "-p", "hi"],
+        )
+        with mock.patch.dict(os.environ, {"AGENTOPS_OPENCODE_BIN": fake_oc,
+                                          "AGENTOPS_EXECUTOR_HOME": self.executor_home}), \
+                mock.patch.object(MODULE, "declare_executor_role") as declare:
+            rc = MODULE.command_exec(args)
+        self.assertEqual(rc, 4)
+        declare.assert_not_called()
+
+    def test_exec_opencode_missing_session_id_does_not_declare_route(self):
+        target = os.path.join(self.temp, "oc-noid")
+        os.makedirs(target)
+        fake_oc = os.path.join(self.temp, "fake-opencode-noid")
+        write(fake_oc, (
+            "#!/usr/bin/env python3\n"
+            "import json\n"
+            "print(json.dumps({'error': {'type': 'unknown', 'message': 'failed'}, 'content': []}))\n"
+        ), 0o700)
+        args = MODULE.parse_cli_args(
+            MODULE.build_parser(),
+            ["exec", "researcher", "--machine", "local", "--client", "opencode",
+             "--target-dir", target, "-p", "hi"],
+        )
+        with mock.patch.dict(os.environ, {"AGENTOPS_OPENCODE_BIN": fake_oc,
+                                          "AGENTOPS_EXECUTOR_HOME": self.executor_home}), \
+                mock.patch.object(MODULE, "declare_executor_role") as declare:
+            rc = MODULE.command_exec(args)
+        self.assertEqual(rc, 1)
+        declare.assert_not_called()
+
+    def test_exec_opencode_explicit_session_resumes_with_model(self):
+        target = os.path.join(self.temp, "oc-resume")
+        os.makedirs(target)
+        fake_oc = os.path.join(self.temp, "fake-opencode-resume")
+        write(fake_oc, (
+            "#!/usr/bin/env python3\n"
+            "import json, sys\n"
+            f"open({self.oc_log!r}, 'w').write(json.dumps({{'args': sys.argv[1:]}}))\n"
+        ), 0o700)
+        args = MODULE.parse_cli_args(
+            MODULE.build_parser(),
+            ["exec", "researcher", "--machine", "local", "--client", "opencode",
+             "--session", "ses_existing_1", "--model", "example-provider/sample-model",
+             "--target-dir", target, "--", "-p", "continue"],
+        )
+        with mock.patch.dict(os.environ, {"AGENTOPS_OPENCODE_BIN": fake_oc,
+                                          "AGENTOPS_EXECUTOR_HOME": self.executor_home}), \
+                mock.patch.object(MODULE, "declare_executor_role") as declare:
+            rc = MODULE.command_exec(args)
+        self.assertEqual(rc, 0)
+        recorded = read_json(self.oc_log)["args"]
+        self.assertEqual(recorded, [
+            "run", "--session", "ses_existing_1",
+            "--model", "example-provider/sample-model", "--format", "json",
+            "--auto", "continue",
+        ])
+        declare.assert_not_called()
+
+    def test_exec_route_id_resumes_opencode_without_redeclaring(self):
+        target = os.path.join(self.temp, "oc-route-resume")
+        os.makedirs(target)
+        fake_oc = os.path.join(self.temp, "fake-opencode-route")
+        write(fake_oc, (
+            "#!/usr/bin/env python3\n"
+            "import json, sys\n"
+            f"open({self.oc_log!r}, 'w').write(json.dumps({{'args': sys.argv[1:]}}))\n"
+        ), 0o700)
+        args = MODULE.parse_cli_args(
+            MODULE.build_parser(),
+            ["exec", "researcher", "--route-id", "rr_oc_1", "-p", "follow up"],
+        )
+        resolved = {"role": "researcher", "route_id": "rr_oc_1",
+                    "session": "ses_secret_oc_1", "client": "opencode",
+                    "executor_cwd": target}
+        with mock.patch.dict(os.environ, {"AGENTOPS_OPENCODE_BIN": fake_oc,
+                                          "AGENTOPS_EXECUTOR_HOME": self.executor_home}), \
+                mock.patch.object(MODULE, "resolve_route_session", return_value=resolved) as resolve, \
+                mock.patch.object(MODULE, "declare_executor_role") as declare:
+            rc = MODULE.command_exec(args)
+        self.assertEqual(rc, 0)
+        resolve.assert_called_once_with("researcher", "rr_oc_1")
+        declare.assert_not_called()
+        recorded = read_json(self.oc_log)["args"]
+        self.assertEqual(recorded[:2], ["run", "--session"])
+        self.assertEqual(recorded[2], "ses_secret_oc_1")
+        self.assertEqual(recorded[-1], "follow up")
+
+    def test_exec_opencode_uses_route_config_binary(self):
+        target = os.path.join(self.temp, "oc-config")
+        os.makedirs(target)
+        fake_oc = os.path.join(self.temp, "configured-opencode")
+        write(fake_oc, (
+            "#!/usr/bin/env python3\n"
+            "import json, sys\n"
+            f"open({self.oc_log!r}, 'w').write(json.dumps({{'args': sys.argv[1:]}}))\n"
+            "print(json.dumps({'type': 'step_start', 'sessionID': 'ses_cfg_1'}))\n"
+        ), 0o700)
+        cfg_path = os.path.join(self.temp, "routes.json")
+        write(cfg_path, json.dumps({"opencode_bin": fake_oc}))
+        args = MODULE.parse_cli_args(
+            MODULE.build_parser(),
+            ["exec", "researcher", "--machine", "local", "--client", "opencode",
+             "--target-dir", target, "-p", "hi"],
+        )
+        env = {key: value for key, value in os.environ.items()
+               if key != "AGENTOPS_OPENCODE_BIN"}
+        env.update(AGENTOPS_ROUTE_CONFIG=cfg_path,
+                   AGENTOPS_EXECUTOR_HOME=self.executor_home)
+        with mock.patch.dict(os.environ, env, clear=True), \
+                mock.patch.object(MODULE, "declare_executor_role", return_value="rr_cfg"):
+            rc = MODULE.command_exec(args)
+        self.assertEqual(rc, 0)
+        self.assertEqual(read_json(self.oc_log)["args"], ["run", "--format", "json", "--auto", "hi"])
+
+    def test_declaration_for_opencode_omits_executor_flags(self):
+        target = os.path.join(self.temp, "oc directory")
+        result = subprocess.CompletedProcess([], 0, '{"route_id":"rr_opencode"}')
+        with mock.patch.object(MODULE.subprocess, "run", return_value=result) as run:
+            route = MODULE.declare_executor_role("researcher", "synthetic",
+                                                 target, client="opencode")
+        args = run.call_args.args[0]
+        self.assertEqual(route, "rr_opencode")
+        self.assertEqual(args[args.index("--client") + 1], "opencode")
+        self.assertNotIn("--executor", args)
+        self.assertNotIn("--executor-cwd", args)
+
+    def test_exec_opencode_help_lists_client(self):
+        parser = MODULE.build_parser()
+        execute = parser._subparsers._group_actions[0].choices["exec"]
+        self.assertIn("opencode", execute._option_string_actions["--client"].choices)
+        help_process = subprocess.run(
+            [sys.executable, EXECUTOR, "--help"],
+            capture_output=True, text=True, check=False,
+        )
+        self.assertEqual(help_process.returncode, 0)
+        self.assertIn("claude|agy|opencode", help_process.stdout)
 
     def test_exec_route_id_resumes_claude_without_redeclaring(self):
         target = os.path.join(self.temp, "claude-route-resume")

@@ -2,6 +2,17 @@
 
 All notable changes to `@viqun/agent-ops` are documented here.
 
+## 0.5.28 - 2026-12-26
+
+- Add `--client opencode` to `ao executor exec` with `--model` passthrough,
+  `opencode run --format json --auto` execution, real `sessionID` extraction
+  from the JSON event stream, and automatic `client=opencode` role declaration.
+- Support `--session <id>` and `--route-id <id>` resume for opencode, using the
+  same configured `opencode_bin`, default machine, and target directory as
+  other executor clients.
+- Update executor help text and published skills; add offline tests for the
+  opencode adapter.
+
 ## 0.5.27 - 2026-12-26
 
 - Externalize role routes, machine aliases, role target directories, and the

@@ -10,7 +10,6 @@ import textwrap
 import threading
 import tempfile
 import unittest
-from http.server import ThreadingHTTPServer
 
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -20,6 +19,7 @@ import agentops_web
 import agentops_web_access
 from agentops_web_api import WriteApplication
 from agentops_web_http import make_handler
+from agentops_web_server import LocalHTTPServer
 
 
 def issue_data():
@@ -249,7 +249,7 @@ class ApiTestCase(unittest.TestCase):
             public_web_url="https://tasks.example",
             public_api_url="https://api.example",
         )
-        self.server = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(application))
+        self.server = LocalHTTPServer(("127.0.0.1", 0), make_handler(application))
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
         self.thread.start()
 

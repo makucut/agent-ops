@@ -5,7 +5,7 @@ description: >
   Use for project-scoped planning, task creation, dispatch comments, worker
   follow-up, review, and closure.
 metadata:
-  version: "0.5.27"
+  version: "0.5.28"
 ---
 
 # Agent Dispatch
@@ -163,7 +163,7 @@ Use when: the coordinator can complete the work itself or with an internal subag
 Use when work requires another machine, browser/GUI, design tooling, research tools, or an isolated external CLI worker such as Claude Code or Antigravity.
 - Create as `kind=task` or `kind=subtask` under a human `main` task
 - Write a clear `handoff dispatch` comment with allow scope and acceptance criteria
-- Use `ao executor exec <role> --target-dir <path> [--client claude|agy] [--model <name>] -- -p "<task>"` for a temporary local role session (no profile creation required). For `agy`, new sessions do not pass a random `--conversation` UUID and require `-p`/`--print` after `--`.
+- Use `ao executor exec <role> --target-dir <path> [--client claude|agy|opencode] [--model <name>] -- -p "<task>"` for a temporary local role session (no profile creation required). For `agy`, new sessions do not pass a random `--conversation` UUID and require `-p`/`--print` after `--`. For `opencode`, new sessions run `opencode run --format json --auto`, capture the real `sessionID`, declare `client=opencode`, and support `--session <id>` / `--route-id <id>` resume.
 - AO supports `{session}` in worker commands.
 Claude launches in auto mode. Only the human selects models and providers in
 CC Switch. Never pass model, tier, effort, or model-related environment overrides

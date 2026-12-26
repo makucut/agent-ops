@@ -5,6 +5,7 @@ import argparse
 import json
 import os
 import signal
+import socketserver
 import sys
 import threading
 from http.server import ThreadingHTTPServer
@@ -13,6 +14,16 @@ import agentops_web
 from agentops_web_api import WriteApplication
 from agentops_web_http import make_handler
 from agentops_web_read import ReadApplication
+
+
+class LocalHTTPServer(ThreadingHTTPServer):
+    """Avoid reverse-DNS socket.getfqdn() stalls when binding listeners."""
+
+    def server_bind(self):
+        socketserver.TCPServer.server_bind(self)
+        host, port = self.server_address[:2]
+        self.server_name = host
+        self.server_port = port
 
 
 class ServerError(Exception):
@@ -75,7 +86,7 @@ def load_config(path):
 def make_server(listener, application):
     host, port = listener
     try:
-        return ThreadingHTTPServer((host, port), make_handler(application))
+        return LocalHTTPServer((host, port), make_handler(application))
     except OSError as exc:
         raise ServerError(
             "could not bind %s:%s: %s" % (host, port, exc)
